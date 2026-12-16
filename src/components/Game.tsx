@@ -52,6 +52,7 @@ export const Game: React.FC<GameProps> = ({ universe, theme, chapterId, chapterI
   const [renderer, setRenderer] = useState<Renderer | null>(null);
   const [engine, setEngine] = useState<ShooterEngine | null>(null);
   const [gameLoop, setGameLoop] = useState<GameLoop | null>(null);
+  const gameLoopRef = useRef<GameLoop | null>(null);
   const [learningManager] = useState(() => new LearningStateManager(localProgressProvider));
   
   const [items, setItems] = useState<Item[]>([]);
@@ -563,9 +564,7 @@ export const Game: React.FC<GameProps> = ({ universe, theme, chapterId, chapterI
     initializeGame();
 
     return () => {
-      if (gameLoop) {
-        gameLoop.stop();
-      }
+      gameLoopRef.current?.stop();
     };
   }, [items, loadRound]);
   
@@ -768,17 +767,30 @@ export const Game: React.FC<GameProps> = ({ universe, theme, chapterId, chapterI
     engine.getShip().render(renderer);
   }, [renderer, engine, theme, chapterId, loadAllItems, chapterIds, universe]);
 
+  // Keep latest callbacks in refs so the loop is NOT recreated on state changes
+  const updateGameRef = useRef(updateGame);
+  const renderGameRef = useRef(renderGame);
+
   // Start game loop
+  useEffect(() => {
+    updateGameRef.current = updateGame;
+    renderGameRef.current = renderGame;
+  }, [updateGame, renderGame]);
+
   useEffect(() => {
     if (!renderer || !engine) return;
 
-    const loop = new GameLoop(updateGame, renderGame);
+    const loop = new GameLoop(
+      (deltaTime) => updateGameRef.current(deltaTime),
+      () => renderGameRef.current()
+    );
 
     loop.start();
+    gameLoopRef.current = loop;
     setGameLoop(loop);
 
     return () => loop.stop();
-  }, [renderer, engine, updateGame, renderGame]);
+  }, [renderer, engine]);
   
   // Stop game loop on game over or chapter complete
   useEffect(() => {

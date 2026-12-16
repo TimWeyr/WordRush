@@ -36,7 +36,7 @@ function estimateTextWidth(text: string): number {
   let width = 0;
   for (const char of text) {
     if (/[WMw@]/.test(char)) width += 1.5;
-    else if (/[iIl1\.,;:]/.test(char)) width += 0.5;
+    else if (/[iIl1.,;:]/.test(char)) width += 0.5;
     else if (/[0-9]/.test(char)) width += 0.8;
     else width += 1.0;
   }

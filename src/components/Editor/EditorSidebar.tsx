@@ -41,8 +41,9 @@ export function EditorSidebar({
 }: EditorSidebarProps) {
   const { showToast } = useToast();
   const isMobileNav = useEditorMobile();
-  const [navigationOpen, setNavigationOpen] = useState(() => useEditorMobileSectionInitiallyOpen());
-  const [statsOpen, setStatsOpen] = useState(() => useEditorMobileSectionInitiallyOpen());
+  const sectionInitiallyOpen = useEditorMobileSectionInitiallyOpen();
+  const [navigationOpen, setNavigationOpen] = useState(sectionInitiallyOpen);
+  const [statsOpen, setStatsOpen] = useState(sectionInitiallyOpen);
 
   useEffect(() => {
     setNavigationOpen(!isMobileNav);
@@ -139,7 +140,7 @@ export function EditorSidebar({
 
       setLoadingItems(true);
       try {
-        let allItems: Item[] = [];
+        const allItems: Item[] = [];
 
         if (searchScope === 'theme' && selectedTheme) {
           // Load all chapters in current theme

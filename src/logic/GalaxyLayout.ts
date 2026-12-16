@@ -11,22 +11,17 @@ import type { Theme, ChapterConfig, Item } from '@/types/content.types';
 const DEBUG_LAYOUT = false; // Disabled (set to true for debugging)
 
 /** Helper object for conditional debug logging */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const debugLog = DEBUG_LAYOUT ? {
   log: (...args: any[]): void => {
-    // eslint-disable-next-line no-console
     console.log('🪐✨🌓🌌', ...args);
   },
   group: (...args: any[]): void => {
-    // eslint-disable-next-line no-console
     console.group('🪐✨🌓🌌', ...args);
   },
   groupEnd: (): void => {
-    // eslint-disable-next-line no-console
     console.groupEnd();
   },
   warn: (...args: any[]): void => {
-    // eslint-disable-next-line no-console
     console.warn('🪐✨🌓🌌', ...args);
   },
 } : {
@@ -415,7 +410,7 @@ export function calculateMoonPositionsAdaptive(
     
     // Calculate angle using law of cosines
     const cosAngle = (a * a + b * b - c * c) / (2 * a * b);
-    let minAngle = Math.acos(Math.max(-1, Math.min(1, cosAngle)));
+    const minAngle = Math.acos(Math.max(-1, Math.min(1, cosAngle)));
     
     // Give moons with many levels extra angle space (up to 100% more - doubled from 50%)
     const maxLevelCount = Math.max(...sortedChapters.map(info => info.levelCount));

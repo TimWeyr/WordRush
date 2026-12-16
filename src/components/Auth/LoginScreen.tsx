@@ -20,7 +20,12 @@ export const LoginScreen = () => {
 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const redirectTo = searchParams.get('redirect') || '/';
+  // Only allow same-origin, absolute-path redirects (blocks e.g. `redirect=//evil.com`)
+  const rawRedirect = searchParams.get('redirect') || '/';
+  const redirectTo =
+    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.includes('\\')
+      ? rawRedirect
+      : '/';
 
   const { signIn, signUp, resetPassword } = useAuth();
   const { showToast } = useToast();

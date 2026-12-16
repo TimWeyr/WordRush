@@ -30,7 +30,8 @@ function EditorLayoutContent() {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
   const isEditorMobile = useEditorMobile();
-  const [metadataEditorOpen, setMetadataEditorOpen] = useState(() => useEditorMobileSectionInitiallyOpen());
+  const metadataInitiallyOpen = useEditorMobileSectionInitiallyOpen();
+  const [metadataEditorOpen, setMetadataEditorOpen] = useState(metadataInitiallyOpen);
 
   useEffect(() => {
     setMetadataEditorOpen(!isEditorMobile);

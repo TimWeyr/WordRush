@@ -804,7 +804,7 @@ export function renderTooltip(
           }
         }
         break;
-      case 'planet':
+      case 'planet': {
         clickHintText = 'Klick um den Planeten zu spielen';
         // Find planet color
         const planet = planetLayouts.find(p => p.id === hoveredElement.id);
@@ -812,6 +812,7 @@ export function renderTooltip(
           planetColor = planet.theme.colorPrimary;
         }
         break;
+      }
       default:
         clickHintText = '';
     }

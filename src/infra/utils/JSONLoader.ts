@@ -98,7 +98,7 @@ class JSONLoader {
       
       if (urlUniverseIds) {
         // Parse comma-separated list and remove array brackets/quotes if present
-        const cleaned = urlUniverseIds.replace(/[\[\]"']/g, '');
+        const cleaned = urlUniverseIds.replace(/[[\]"']/g, '');
         universeIds = cleaned.split(',').map(id => id.trim()).filter(id => id.length > 0);
       }
     }

@@ -134,7 +134,7 @@ export function adjustColorForContrast(
   
   // Adjust color in steps until contrast is sufficient
   let adjustedColor = textColor;
-  let step = 0.1;
+  const step = 0.1;
   let iterations = 0;
   const maxIterations = 10;
   

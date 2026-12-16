@@ -705,7 +705,6 @@ function WysiwygContextEditor({
     }
   // onDidSetInnerHTML intentionally excluded: we use the ref above so the effect
   // doesn't re-run (and reset innerHTML) just because the parent re-renders.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, collapsed, keyPrefix, placeholder, itemId]);
 
   const handleInput = () => {
@@ -788,10 +787,11 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
   const [activeContextRefKey, setActiveContextRefKey] = useState<string>('baseContext');
 
   const isMobileDetail = useEditorMobile();
-  const [mediaSectionOpen, setMediaSectionOpen] = useState(() => useEditorMobileSectionInitiallyOpen());
-  const [moveSectionOpen, setMoveSectionOpen] = useState(() => useEditorMobileSectionInitiallyOpen());
-  const [relatedSectionOpen, setRelatedSectionOpen] = useState(() => useEditorMobileSectionInitiallyOpen());
-  const [metaSectionOpen, setMetaSectionOpen] = useState(() => useEditorMobileSectionInitiallyOpen());
+  const sectionInitiallyOpen = useEditorMobileSectionInitiallyOpen();
+  const [mediaSectionOpen, setMediaSectionOpen] = useState(sectionInitiallyOpen);
+  const [moveSectionOpen, setMoveSectionOpen] = useState(sectionInitiallyOpen);
+  const [relatedSectionOpen, setRelatedSectionOpen] = useState(sectionInitiallyOpen);
+  const [metaSectionOpen, setMetaSectionOpen] = useState(sectionInitiallyOpen);
   /** Desktop: Visual/Spawn standard eingeklappt; Mobil unverändert per Toggle. */
   const [visualSectionOpen, setVisualSectionOpen] = useState(false);
 

@@ -80,45 +80,21 @@ export const ContextPauseOverlay: React.FC<ContextPauseOverlayProps> = ({
   // ============================================================================
   
   const calculatePopupPosition = (): React.CSSProperties => {
-    const isMobile = screenWidth < 768;
-    const popupWidth = isMobile ? screenWidth * 0.9 : 350;
-    const popupHeight = 400; // Approximate height
-    const padding = 20;
-    
-    if (isMobile) {
-      // Mobile: Center horizontally, position vertically based on event
-      return {
-        left: '50%',
-        transform: 'translateX(-50%)',
-        top: data.position.y < screenHeight / 2 
-          ? `${Math.max(padding, data.position.y + 50)}px` // Below event
-          : `${Math.min(screenHeight - popupHeight - padding, data.position.y - popupHeight - 50)}px` // Above event
-      };
-    }
-    
-    // Desktop: Position near event, stay within bounds
-    let left = data.position.x + 50; // Offset to the right
-    let top = data.position.y - popupHeight / 2; // Center vertically
-    
-    // Keep within horizontal bounds
-    if (left + popupWidth > screenWidth - padding) {
-      left = data.position.x - popupWidth - 50; // Position to the left instead
-    }
-    if (left < padding) {
-      left = padding;
-    }
-    
-    // Keep within vertical bounds
-    if (top < padding) {
-      top = padding;
-    }
-    if (top + popupHeight > screenHeight - padding) {
-      top = screenHeight - popupHeight - padding;
-    }
-    
+    // The card can grow as its settings expand. Keep all of it reachable even in landscape.
+    const padding = 12;
+    const compact = screenWidth < 768;
+    const height = Math.min(400, screenHeight - 2 * padding);
+    const preferred = compact
+      ? (data.position.y < screenHeight / 2 ? data.position.y + 50 : data.position.y - height - 50)
+      : data.position.y - height / 2;
+    const top = Math.max(padding, Math.min(preferred, screenHeight - height - padding));
+    const right = data.position.x + 50;
+    const left = right + 280 + padding <= screenWidth ? right : Math.max(padding, data.position.x - 330);
     return {
-      left: `${left}px`,
-      top: `${top}px`
+      top,
+      left: compact ? '50%' : left,
+      translate: compact ? '-50% 0' : undefined,
+      maxHeight: `calc(100% - ${top + padding}px)`,
     };
   };
   

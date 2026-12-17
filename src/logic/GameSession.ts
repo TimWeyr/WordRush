@@ -33,8 +33,6 @@ export interface HudSnapshot {
   contextText: string;
   contextVisible: boolean;
   contextEvent: ContextEventData | null;
-  warningText: string;
-  warningBlinks: number;
   gameOver: boolean;
   chapterComplete: boolean;
   finalScore: number;
@@ -93,8 +91,6 @@ function emptyHud(itemCount: number, index: number): HudSnapshot {
     contextText: '',
     contextVisible: false,
     contextEvent: null,
-    warningText: '',
-    warningBlinks: 0,
     gameOver: false,
     chapterComplete: false,
     finalScore: 0,
@@ -129,7 +125,6 @@ export class GameSession {
   private primaryTouchId: number | null = null;
   private fireHeld = false;
   private introTimer: ReturnType<typeof setTimeout> | null = null;
-  private warningTimer: ReturnType<typeof setTimeout> | null = null;
   private scoreTimer: ReturnType<typeof setTimeout> | null = null;
   private healthTimer: ReturnType<typeof setTimeout> | null = null;
   private roundTimer: ReturnType<typeof setTimeout> | null = null;
@@ -232,11 +227,8 @@ export class GameSession {
 
   dismissContext(): void {
     this.clearIntroTimer();
-    this.clearWarningTimer();
     this.hud.pausedByContext = false;
     this.hud.paused = false;
-    this.hud.warningText = '';
-    this.hud.warningBlinks = 0;
     this.hud.contextVisible = false;
     this.hud.contextEvent = null;
     this.emit();
@@ -493,14 +485,9 @@ export class GameSession {
     if (typeof data === 'string') {
       this.hud.contextText = data;
       this.hud.contextVisible = true;
-      this.hud.warningText = data;
-      this.hud.warningBlinks = 6;
       this.emit();
-      this.scheduleWarning();
       this.introTimer = setTimeout(() => {
         this.hud.contextVisible = false;
-        this.hud.warningText = '';
-        this.hud.warningBlinks = 0;
         this.introTimer = null;
         this.emit();
       }, 3000);
@@ -509,19 +496,6 @@ export class GameSession {
     this.hud.contextEvent = data;
     this.hud.pausedByContext = true;
     this.emit();
-  }
-
-  private scheduleWarning(): void {
-    this.clearWarningTimer();
-    const tick = (): void => {
-      this.warningTimer = setTimeout(() => {
-        if (this.stopped || this.hud.warningBlinks <= 0) return;
-        this.hud.warningBlinks = Math.max(0, this.hud.warningBlinks - 1);
-        this.emit();
-        tick();
-      }, 300);
-    };
-    tick();
   }
 
   private emit(): void {
@@ -533,14 +507,8 @@ export class GameSession {
     this.introTimer = null;
   }
 
-  private clearWarningTimer(): void {
-    if (this.warningTimer) clearTimeout(this.warningTimer);
-    this.warningTimer = null;
-  }
-
   private clearTimers(): void {
     this.clearIntroTimer();
-    this.clearWarningTimer();
     if (this.scoreTimer) clearTimeout(this.scoreTimer);
     if (this.healthTimer) clearTimeout(this.healthTimer);
     if (this.roundTimer) clearTimeout(this.roundTimer);

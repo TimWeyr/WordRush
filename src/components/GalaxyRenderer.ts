@@ -177,59 +177,31 @@ export function renderMoonLabel(
   
   ctx.save();
   
-  // Get moon name (chapter title or chapterId)
-  const moonName = moon.chapter?.title || moon.chapterId;
-  
-  const textColor = '#e3efff';
-  const shadowColor = '#03071a';
-  
-  // Responsive font size based on screen width (fixed size, not scaled by zoom)
-  const screenWidth = ctx.canvas.width;
-  const fontSize = screenWidth < 768 ? 13 : 15; // Slightly larger for better readability
-  
-  ctx.font = `700 ${fontSize}px Arial, sans-serif`; // Bold (700) for better contrast
+  const name = moon.chapter?.title || moon.chapterId;
+  const overview = camera.zoom <= 0.8;
+  const fontSize = ctx.canvas.width < 768 ? (overview ? 12 : 13) : 15;
+  ctx.font = '600 ' + fontSize + 'px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  
-  // Position text below moon
-  const textX = screenPos.x;
-  const textY = screenPos.y + moon.radius + 8;
-  
-  // Wrap text if too long (max 20 characters per line)
-  const maxCharsPerLine = 20;
-  const lines: string[] = [];
-  
-  if (moonName.length > maxCharsPerLine) {
-    const words = moonName.split(' ');
-    let currentLine = '';
-    
-    for (const word of words) {
-      const testLine = currentLine ? `${currentLine} ${word}` : word;
-      if (testLine.length <= maxCharsPerLine) {
-        currentLine = testLine;
-      } else {
-        if (currentLine) lines.push(currentLine);
-        currentLine = word;
-      }
-    }
-    if (currentLine) lines.push(currentLine);
-  } else {
-    lines.push(moonName);
+  const limit = Math.min(ctx.canvas.width - 16, overview ? 124 : 172);
+  const lines = wrapText(ctx, name, limit);
+  const width = Math.min(limit, Math.max(0, ...lines.map(line => ctx.measureText(line).width)));
+  const x = Math.max(width / 2 + 8, Math.min(ctx.canvas.width - width / 2 - 8, screenPos.x));
+  const below = screenPos.y + moon.radius + 11;
+  const above = screenPos.y - moon.radius - 11 - lines.length * (fontSize + 2);
+  const center = context.planetLayouts[0];
+  const y = overview && moon.y < center.y && above > 68 ? above : below;
+  if (screenPos.x >= 0 && screenPos.x <= ctx.canvas.width && y > 60 && y < ctx.canvas.height) {
+    ctx.strokeStyle = '#070e24ed';
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.fillStyle = '#dfedff';
+    lines.forEach((line, i) => {
+      const row = y + i * (fontSize + 2);
+      ctx.strokeText(line, x, row, limit);
+      ctx.fillText(line, x, row, limit);
+    });
   }
-  
-  // Render each line with accent color offset + main color
-  lines.forEach((line, index) => {
-    const lineY = textY + index * (fontSize + 2);
-    
-    // Background: Accent color slightly offset
-    ctx.fillStyle = shadowColor; // theme.colorAccent
-    ctx.fillText(line, textX + 1, lineY + 1);
-    
-    // Foreground: Main color
-    ctx.fillStyle = textColor; // theme.colorPrimary
-    ctx.fillText(line, textX, lineY);
-  });
-  
   ctx.restore();
 }
 
@@ -516,7 +488,7 @@ export function renderUniversePlanet(
 }
 
 /**
- * Render planet name label (top-right of screen)
+ * Keep the focused title away from the orbit in landscape.
  * @param planetName - Name of the focused planet
  * @param universe - Current universe (for color)
  * @param context - Render context
@@ -532,11 +504,12 @@ export function renderPlanetNameLabel(
   
   ctx.save();
   
-  const maxWidth = Math.max(1, canvas.width - 44);
-  const x = canvas.width / 2;
+  const wide = canvas.width >= canvas.height * 0.92;
   const compact = canvas.height < 500;
-  const y = compact ? 76 : Math.min(canvas.height * 0.28, 180);
-  const size = compact ? 16 : canvas.width < 600 ? 23 : 32;
+  const maxWidth = Math.max(1, wide ? canvas.width * 0.37 : canvas.width - 44);
+  const x = canvas.width * (wide ? 0.78 : 0.5);
+  const y = compact ? 81 : Math.min(canvas.height * (wide ? 0.22 : 0.235), 180);
+  const size = compact ? 16 : wide ? Math.min(32, Math.max(18, canvas.width * 0.028)) : 23;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.shadowColor = '#050921';

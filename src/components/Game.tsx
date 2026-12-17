@@ -45,8 +45,6 @@ const INITIAL_HUD: HudSnapshot = {
   contextText: '',
   contextVisible: false,
   contextEvent: null,
-  warningText: '',
-  warningBlinks: 0,
   gameOver: false,
   chapterComplete: false,
   finalScore: 0,
@@ -269,18 +267,8 @@ export const Game: React.FC<GameProps> = ({
         style={{ touchAction: 'none' }}
       />
 
-      {hud.contextVisible && (
-        <div className="context-display">
-          {hud.contextText}
-        </div>
-      )}
-
-      {hud.warningBlinks > 0 && !hud.pausedByContext && (
-        <div className={`warning-overlay ${hud.warningBlinks % 2 === 0 ? 'visible' : 'hidden'}`}>
-          <div className="warning-content">
-             {hud.warningText}
-          </div>
-        </div>
+      {hud.contextVisible && !hud.pausedByContext && (
+        <div className="context-display" role="status">{hud.contextText}</div>
       )}
 
       {hud.gameOver && (

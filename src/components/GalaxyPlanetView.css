@@ -4,8 +4,11 @@
   font-weight:600;
   min-width:0;
   overflow:hidden;
-  text-overflow:ellipsis;
-  white-space:nowrap;
+  overflow-wrap:anywhere;
+  line-height:1.2;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
   text-shadow:0 1px 5px #000;
 }
 .galaxy-planet-controls .back-button { white-space:nowrap }

@@ -155,7 +155,7 @@ canvas.game-canvas {
 .game-container .restart-button:first-child:not(.secondary) { background:#89e1f3; color:#081628 }
 .game-container .chapter-progress { margin-top:12px }
 .game-container .final-score { color:#9fefff; margin:22px 0; font-size:24px }
-.game-container .context-display, .game-container .warning-overlay {
+.game-container .context-display {
   position:absolute;
   z-index:100;
   pointer-events:none;
@@ -171,8 +171,6 @@ canvas.game-canvas {
   border-radius:14px;
   overflow-wrap:anywhere;
 }
-.game-container .warning-overlay { top:45%; border-color:#ffce85; color:#ffe4ae }
-.game-container .warning-overlay.hidden { visibility:hidden }
 .game-container .context-pause-content { background:#0d1832f0; border-color:#9fcafa66; box-shadow:0 12px 38px #05081866 }
 
 @media (max-width:760px), (max-height:480px) {

@@ -9,18 +9,20 @@ import { Game } from '@/components/Game';
 import { GameStartScreen } from '@/components/GameStartScreen';
 import { GalaxyPlanetView } from '@/components/GalaxyPlanetView';
 import { GalaxyUniverseView } from '@/components/GalaxyUniverseView';
+import type { Theme, Universe } from '@/types/content.types';
 import { randomSource } from '@/effects/DeepSpace';
 
 const scene = location.search.slice(1);
 const mobile = innerWidth < 500;
 if (mobile) Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 });
 Math.random = randomSource(923);
-const settings = { colorPrimary: '#8c7cfa', colorAccent: '#58d8ff', backgroundGradient: ['#482a97','#0b1c42'] };
-const universe = { ...settings, id: 'psychiatrie', name: 'Psychiatrie', available: true };
+const settings = { description: '', icon: '', available: true, language: 'de',
+  meta: { author:'fixture', version:'1', created:'2026-01-01' }, colorPrimary: '#8c7cfa', colorAccent: '#58d8ff', backgroundGradient: ['#482a97','#0b1c42'] };
+const universe: Universe = { ...settings, id: 'psychiatrie', name: 'Psychiatrie', themes: [] };
 const chapters = Object.fromEntries(['Wahrnehmung','Orientierung','Denken','Gedächtnis','Antrieb','Affektivität'].map((title, i) =>
-  ['c' + i, { ...settings, id:'c'+i, title, name:title }]));
+  ['c' + i, { ...settings, id:'c'+i, title, name:title, spawnRate:2.5 }]));
 const colors = ['#5b87fd','#67cbd4','#ff9f61','#ff719c','#aa93f2','#3bc7d8'];
-const themes = Array.from({length: 16}, (_, i) => ({
+const themes: Theme[] = Array.from({length: 16}, (_, i) => ({
   ...settings, id:'topic' + i, name: i === 0 ? 'Psychopathologischer Befund' : 'Thema ' + i,
   colorPrimary: colors[i % colors.length], chapters,
 }));
@@ -55,14 +57,14 @@ const tick = window.setInterval(() => {
   callbacks.clear();
   clock += 50;
   for (const fn of next) fn(clock);
-  if (++frames >= (innerHeight < 500 ? 47 : 82)) {
+  if (++frames >= (scene === 'pause' ? 22 : innerHeight < 500 ? 47 : scene === 'learn' ? 60 : 82)) {
     window.clearInterval(tick);
     if (scene === 'pause') document.querySelector<HTMLButtonElement>('.pause-button')?.click();
     setTimeout(() => { document.body.dataset.ready = 'yes'; }, 140);
   }
 }, 12);
 const noAction = () => {};
-const view = scene === 'galaxy' ? <GalaxyUniverseView onPlanetSelect={noAction}/>
+const view = scene === 'galaxy' ? <GalaxyUniverseView initialFocusedPlanetId="topic0" onPlanetSelect={noAction}/>
   : scene === 'planet' || scene === 'launch'
     ? <><GalaxyPlanetView universe={universe} theme={themes[0]} mode="shooter" onBack={noAction} onStart={noAction}/>
       {scene === 'launch' && <GameStartScreen name="Wahrnehmung" itemCount={12} colorPrimary={settings.colorPrimary}

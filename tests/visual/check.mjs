@@ -75,6 +75,7 @@ function connect() {
 const cases = [
   ['play',390,844], ['play',1100,700], ['learn',320,640], ['galaxy',390,844],
   ['galaxy',1100,700], ['planet',390,844], ['launch',390,844], ['pause',740,360],
+  ['context',740,360], ['launch',320,640],
 ];
 try {
   const {send,exceptions,start} = connect();
@@ -92,12 +93,22 @@ try {
       const result = await send('Runtime.evaluate',{expression:"document.body?.dataset.ready === 'yes'"}).catch(()=>null);
       if (result?.result?.value === true) {ok=true;break;}
     }
+    const selector = ({galaxy:'.galaxy-universe-canvas',planet:'.galaxy-planet-canvas',
+      launch:'.launch-button.primary',pause:'.pause-overlay .restart-button',
+      context:'.context-pause-content'})[view] ?? '.game-canvas';
     const report = await send('Runtime.evaluate',{expression:`JSON.stringify({
       w:innerWidth, h:innerHeight, scene:document.querySelector('canvas')?.className,
-      heading:document.body.innerText.slice(0,120), overflow:document.documentElement.scrollWidth>innerWidth
+      heading:document.body.innerText.slice(0,120),
+      valid:[document.querySelector('${selector}'), ...document.querySelectorAll('.preset-button')].every(node=>{
+        if (!node) return false;
+        const r=node.getBoundingClientRect();
+        return r.width>0 && r.height>0 && r.top>=0 && r.left>=0 && r.bottom<=innerHeight+1 &&
+          r.right<=innerWidth+1 && node.scrollWidth<=node.clientWidth+1;
+      }), overflow:document.documentElement.scrollWidth>innerWidth
     })`});
     console.log('VISUAL',view,width,ok,report.result.value,exceptions.slice(0,1));
-    if (!ok || exceptions.length || JSON.parse(report.result.value).overflow) failures++;
+    const result = JSON.parse(report.result.value);
+    if (!ok || exceptions.length || !result.valid || result.overflow) failures++;
     exceptions.length=0;
     const { data } = await send('Page.captureScreenshot',{format:'jpeg',quality:81});
     await writeFile(join(dir,view+width+'.jpg'),data,'base64');

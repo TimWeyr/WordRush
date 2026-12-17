@@ -36,7 +36,7 @@ import './GalaxyPlanetView.css';
 
 const ITEM_VISIBILITY_ZOOM_THRESHOLD = 1.8;
 const MOON_DIRECT_START_ZOOM_THRESHOLD = 1.8;
-const MOON_LABEL_ZOOM_THRESHOLD = 0.8; // Show moon labels when zoom > 1.2 (when zoomed in enough to see details)
+const MOON_LABEL_ZOOM_THRESHOLD = 0.8;
 const ITEM_HITBOX_RADIUS = 10;
 const LEVEL_RING_HITBOX_WIDTH = 5;
 const MOON_HITBOX_MULTIPLIER = 2;
@@ -463,9 +463,9 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     renderProgressArc(ctx, screenPos.x, screenPos.y, planet.radius, themeShare);
     ctx.restore();
     
-    // Layer 4: Moon labels (show when zoomed in)
-    // Show labels when zoom > MOON_LABEL_ZOOM_THRESHOLD (1.2)
-    if (camera.zoom > MOON_LABEL_ZOOM_THRESHOLD) {
+    // Show chapter names at the starting zoom in smaller systems.
+    const sparse = moonLayoutsRef.current.length <= (ctx.canvas.width < 600 ? 7 : 10);
+    if (camera.zoom > MOON_LABEL_ZOOM_THRESHOLD || (sparse && camera.zoom >= 0.65)) {
       for (const moon of moonLayoutsRef.current) {
         renderMoonLabel(moon, renderContext);
       }

@@ -1,0 +1,145 @@
+import type { CorrectEntry, DistractorEntry } from '@/types/content.types';
+
+export interface SpawnPlanInput {
+  correct: readonly CorrectEntry[];
+  distractors: readonly DistractorEntry[];
+  maxCorrect: number;
+  maxDistractors: number;
+  objectsPerSecond: number;
+  isZenMode: boolean;
+  random?: () => number;
+  universeId?: string;
+  mode?: 'lernmodus' | 'shooter';
+  roundIndex?: number;
+}
+
+/**
+ * Removable playtest. Odd psychiatrie shooter rounds use paired gaps.
+ * Delete this block and the `doubleWave` branch in `planSpawns` to restore even spacing.
+ */
+const DOUBLE_WAVE = {
+  universeId: 'psychiatrie',
+  mode: 'shooter' as const,
+  minObjects: 4,
+  tightGap: 0.7,
+  wideGap: 1.3,
+};
+
+export interface PlannedSpawn {
+  type: 'correct' | 'distractor';
+  entry: CorrectEntry | DistractorEntry;
+  spawnTime: number;
+}
+
+const ZEN_START = 1;
+const ZEN_SPACING = 0.3;
+
+type PlannedItem =
+  | { type: 'correct'; entry: CorrectEntry }
+  | { type: 'distractor'; entry: DistractorEntry };
+
+/** Order and spawn times for one round. Does not modify the input arrays or entries. */
+export function planSpawns(input: SpawnPlanInput): PlannedSpawn[] {
+  const random = input.random ?? Math.random;
+  const correct = input.correct.slice(0, input.maxCorrect).map(copyCorrect);
+  const distractors = input.distractors.slice(0, input.maxDistractors).map(copyDistractor);
+  const ordered = correct.some(entry => entry.collectionOrder !== undefined);
+  const mixed: PlannedItem[] = [
+    ...correct.map((entry): PlannedItem => ({ type: 'correct', entry })),
+    ...distractors.map((entry): PlannedItem => ({ type: 'distractor', entry })),
+  ];
+  const sequence = ordered ? interleave(correct, distractors, random) : fisherYates(mixed, random);
+
+  const zenClock = input.isZenMode || input.objectsPerSecond === 0;
+  const start = zenClock ? ZEN_START : 0;
+  const spacing = zenClock ? ZEN_SPACING : 1 / input.objectsPerSecond;
+  const wave = !zenClock && doubleWaveActive(input, sequence);
+  const waveTimes = wave ? doubleWaveTimes(sequence.length, spacing) : [];
+
+  return sequence
+    .map((item, index) => ({
+      type: item.type,
+      entry: item.entry,
+      spawnTime: wave
+        ? waveTimes[index]
+        : !zenClock && item.entry.spawnDelay !== undefined
+          ? item.entry.spawnDelay
+          : start + index * spacing,
+    }))
+    .sort((a, b) => a.spawnTime - b.spawnTime);
+}
+
+function doubleWaveActive(input: SpawnPlanInput, sequence: readonly PlannedItem[]): boolean {
+  if (input.universeId !== DOUBLE_WAVE.universeId || input.mode !== DOUBLE_WAVE.mode) return false;
+  if ((input.roundIndex ?? 0) % 2 === 0) return false;
+  if (input.objectsPerSecond <= 0 || sequence.length < DOUBLE_WAVE.minObjects) return false;
+  if (sequence.some(item => item.entry.spawnDelay !== undefined)) return false;
+  return !sequence.some(item => item.type === 'correct' && item.entry.collectionOrder !== undefined);
+}
+
+/** Gaps alternate 0.7d and 1.3d. An even count keeps the final gap at d, so the wave ends with the even stream. */
+function doubleWaveTimes(count: number, spacing: number): number[] {
+  const times = [0];
+  for (let gap = 0; gap < count - 1; gap += 1) {
+    const lastGap = gap === count - 2;
+    const evenCount = count % 2 === 0;
+    const factor = lastGap && evenCount
+      ? 1
+      : gap % 2 === 0 ? DOUBLE_WAVE.tightGap : DOUBLE_WAVE.wideGap;
+    times.push(times[times.length - 1] + factor * spacing);
+  }
+  return times;
+}
+
+function copyCorrect(entry: CorrectEntry): CorrectEntry {
+  return {
+    ...entry,
+    entry: { ...entry.entry },
+    visual: { ...entry.visual },
+  };
+}
+
+function copyDistractor(entry: DistractorEntry): DistractorEntry {
+  return {
+    ...entry,
+    entry: { ...entry.entry },
+    visual: { ...entry.visual },
+  };
+}
+
+/** Ordered solutions stay in slice order. Distractors are shuffled and woven between them. */
+function interleave(
+  correct: readonly CorrectEntry[],
+  distractors: readonly DistractorEntry[],
+  random: () => number,
+): PlannedItem[] {
+  const mixed = fisherYates(distractors.map(entry => ({ type: 'distractor' as const, entry })), random);
+  const markers = fisherYates([
+    ...correct.map(() => 'c' as const),
+    ...mixed.map(() => 'd' as const),
+  ], random);
+  const result: PlannedItem[] = [];
+  let correctIndex = 0;
+  let distractorIndex = 0;
+  for (const marker of markers) {
+    if (marker === 'c') {
+      result.push({ type: 'correct', entry: correct[correctIndex] });
+      correctIndex += 1;
+    } else {
+      result.push(mixed[distractorIndex]);
+      distractorIndex += 1;
+    }
+  }
+  return result;
+}
+
+function fisherYates<T>(items: readonly T[], random: () => number): T[] {
+  const copy = items.slice();
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(random() * (index + 1));
+    const current = copy[index];
+    copy[index] = copy[swapIndex];
+    copy[swapIndex] = current;
+  }
+  return copy;
+}

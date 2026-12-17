@@ -41,6 +41,15 @@ export function scoreCorrectShot(basePoints: number): ScoredAction {
   return { result: 'incorrect', points: -basePoints };
 }
 
+/**
+ * A correct word that falls through the base.
+ * It is not a collect, adds no streak and scores nothing.
+ * The result field is not used for painting.
+ */
+export function scoreCorrectReachedBase(): ScoredAction {
+  return { result: 'bonus', points: 0 };
+}
+
 export interface StreakStep {
   streak: number;
   activateShield: boolean;
@@ -82,4 +91,52 @@ export function recordsForRound(perfect: boolean, roundScore: number): LearningR
     { kind: 'attempt', success: perfect },
     { kind: 'item-score', score: roundScore },
   ];
+}
+
+/** How one played object ended. Kept for a later rematch, not stored yet. */
+export type RoundResult =
+  | 'collected'
+  | 'correct_shot'
+  | 'correct_missed'
+  | 'distractor_shot'
+  | 'distractor_hit_ship'
+  | 'distractor_hit_shield'
+  | 'distractor_hit_base'
+  | 'distractor_missed';
+
+/**
+ * Active mistake: the player shot a solution or a distractor hit the ship.
+ * Miss: the object was not cleared and the streak rules do not treat it as a mistake.
+ * Shield contact is a miss because it costs neither health nor streak.
+ */
+export type DecisionClass = 'success' | 'mistake' | 'miss';
+
+export function decisionClass(result: RoundResult): DecisionClass {
+  if (result === 'collected' || result === 'distractor_shot') return 'success';
+  if (result === 'correct_shot' || result === 'distractor_hit_ship') return 'mistake';
+  return 'miss';
+}
+
+/** Perfect means at least one played object and every one of them resolved successfully. */
+export function isPerfectRound(results: readonly RoundResult[]): boolean {
+  return results.length > 0 && results.every(result => decisionClass(result) === 'success');
+}
+
+export interface OrderedPlay {
+  collectionOrder: number;
+  result?: RoundResult;
+}
+
+/**
+ * Double the round only when every played ordered solution was collected
+ * as 1, 2, 3, ... Collecting the first of several is not enough.
+ */
+export function collectionOrderBonusApplies(input: {
+  ordered: readonly OrderedPlay[];
+  collectedSequence: readonly number[];
+}): boolean {
+  if (input.ordered.length === 0) return false;
+  if (input.ordered.some(item => item.result !== 'collected')) return false;
+  if (input.collectedSequence.length !== input.ordered.length) return false;
+  return input.collectedSequence.every((value, index) => value === index + 1);
 }

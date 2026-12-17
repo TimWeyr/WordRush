@@ -84,7 +84,7 @@ function roundItem(id: string, corrects: CorrectEntry[], distractors: Distractor
   };
 }
 
-function config(): ShooterConfig {
+function config(shotCooldown = 0): ShooterConfig {
   return {
     screenWidth: 800,
     screenHeight: 600,
@@ -95,7 +95,7 @@ function config(): ShooterConfig {
       radius: 30,
       smoothFactor: 1,
       maxSpeed: 0,
-      shotCooldown: 10,
+      shotCooldown,
     },
     laserSpeed: 600,
     laserColor: '#ffffff',
@@ -106,8 +106,8 @@ function config(): ShooterConfig {
   };
 }
 
-function engine(mode: 'shooter' | 'lernmodus' = 'shooter') {
-  return new ShooterEngine(config(), mode);
+function engine(mode: 'shooter' | 'lernmodus' = 'shooter', shotCooldown = 0) {
+  return new ShooterEngine(config(shotCooldown), mode);
 }
 
 function collectAll(game: InstanceType<typeof ShooterEngine>, reaction: 'none' | 'full') {
@@ -220,4 +220,285 @@ describe('ShooterEngine rules', () => {
     collectAll(game, 'none');
     expect(game.getShip().isShielded).toBe(false);
   });
+
+  it('pays 20 for a collected 200-point word in lernmodus and 200 plus reaction bonus in shooter', () => {
+    const learningGame = engine('lernmodus');
+    learningGame.loadRound(roundItem('learn200', [correct('a', 200)]), learning());
+    collectAll(learningGame, 'full');
+    expect(learningGame.getRoundScore()).toBe(20);
+
+    const slow = engine();
+    slow.loadRound(roundItem('slow200', [correct('a', 200)]), learning());
+    collectAll(slow, 'none');
+    expect(slow.getRoundScore()).toBe(200);
+
+    const fast = engine();
+    fast.loadRound(roundItem('fast200', [correct('a', 200)]), learning());
+    collectAll(fast, 'full');
+    expect(fast.getRoundScore()).toBeGreaterThanOrEqual(299);
+    expect(fast.getRoundScore()).toBeLessThanOrEqual(300);
+  });
+
+  it('scores a correct word that falls through as zero and does not grow the streak', () => {
+    const game = engine();
+    let perfect = true;
+    game.setOnRoundComplete((_score, wasPerfect) => { perfect = wasPerfect; });
+    game.loadRound(roundItem('miss', [correct('a', 200)]), learning());
+    spawn(game);
+    dropWord(game, 'a');
+
+    expect(game.getRoundScore()).toBe(0);
+    expect(game.getShip().health).toBe(game.getShip().maxHealth);
+    expect(perfect).toBe(false);
+    expect(game.getRoundDecisions()[0]).toMatchObject({
+      word: 'a',
+      result: 'correct_missed',
+      kind: 'miss',
+    });
+
+    game.loadRound(roundItem('four', [correct('a'), correct('b'), correct('c'), correct('d')]), learning());
+    collectAll(game, 'none');
+    expect(game.getShip().isShielded).toBe(false);
+  });
+
+  it('rejects a perfect round after shooting a solution even while health stays full', () => {
+    const game = engine();
+    let perfect = true;
+    game.setOnRoundComplete((_score, wasPerfect) => { perfect = wasPerfect; });
+    game.loadRound(roundItem('shot', [correct('a', 100)]), learning());
+    spawn(game);
+    shootWord(game, 'a');
+
+    expect(game.getShip().health).toBe(game.getShip().maxHealth);
+    expect(game.getRoundScore()).toBe(-100);
+    expect(perfect).toBe(false);
+    expect(game.getRoundDecisions()[0]).toMatchObject({
+      result: 'correct_shot',
+      kind: 'mistake',
+    });
+  });
+
+  it('marks the next clean round perfect even when the ship was already damaged', () => {
+    const game = engine();
+    game.getShip().takeDamage(2);
+    let perfect = false;
+    game.setOnRoundComplete((_score, wasPerfect) => { perfect = wasPerfect; });
+    game.loadRound(roundItem('clean', [correct('a')]), learning());
+    collectAll(game, 'none');
+
+    expect(perfect).toBe(true);
+    expect(game.getShip().health).toBe(3);
+  });
+
+  it('keeps health and streak when the shield absorbs a hit, without calling the round perfect', () => {
+    const game = engine();
+    game.loadRound(
+      roundItem('five', [correct('a'), correct('b'), correct('c'), correct('d'), correct('e')]),
+      learning(),
+    );
+    collectAll(game, 'none');
+    expect(game.getShip().isShielded).toBe(true);
+
+    game.loadRound(roundItem('extra', [correct('f')]), learning());
+    collectAll(game, 'none');
+    expect(game.getShip().isShielded).toBe(true);
+
+    let perfect = true;
+    game.setOnRoundComplete((_score, wasPerfect) => { perfect = wasPerfect; });
+    game.loadRound(roundItem('blocked', [], [distractor('falsch')]), learning());
+    spawn(game);
+    const incoming = byWord(game, 'falsch');
+    incoming.position.x = game.getShip().position.x;
+    incoming.position.y = game.getShip().position.y;
+    game.update(0.016, null);
+
+    expect(game.getShip().isShielded).toBe(false);
+    expect(game.getShip().health).toBe(game.getShip().maxHealth);
+    expect(perfect).toBe(false);
+    expect(game.getRoundDecisions()[0]).toMatchObject({
+      result: 'distractor_hit_shield',
+      kind: 'miss',
+    });
+
+    game.loadRound(roundItem('later', [correct('a'), correct('b'), correct('c'), correct('d')]), learning());
+    collectAll(game, 'none');
+    expect(game.getShip().isShielded).toBe(true);
+  });
+
+  it('counts a redirect as a shot while the correction is still visible', () => {
+    const game = engine();
+    const wrong = distractor('falsch');
+    wrong.redirect = 'richtig';
+    let perfect: boolean | null = null;
+    game.setOnRoundComplete((_score, wasPerfect) => { perfect = wasPerfect; });
+    game.loadRound(roundItem('redirect', [], [wrong]), learning());
+    spawn(game);
+    shootWord(game, 'falsch');
+
+    const flying = byWord(game, 'falsch');
+    expect(flying).toBeInstanceOf(DistractorObject);
+    expect((flying as DistractorObject).isRedirected).toBe(true);
+    expect(flying.active).toBe(true);
+    expect(perfect).toBeNull();
+    expect(game.getRoundScore()).toBe(50);
+    expect(game.getRoundDecisions()[0]).toMatchObject({
+      result: 'distractor_shot',
+      kind: 'success',
+    });
+
+    game.update(1.3, null);
+    expect(perfect).toBe(true);
+  });
+
+  it('scores only the concluding hit when two lasers meet a two-hit distractor in one frame', () => {
+    const game = engine('shooter', 0);
+    const tough = distractor('falsch');
+    tough.hp = 2;
+    tough.redirect = '';
+    game.loadRound(roundItem('hp', [], [tough]), learning());
+    spawn(game);
+    const obj = byWord(game, 'falsch');
+    obj.position.x = 80;
+    obj.position.y = 80;
+    game.shoot();
+    game.shoot();
+    expect(game.getLasers()).toHaveLength(2);
+    for (const laser of game.getLasers()) {
+      laser.position.x = 80;
+      laser.position.y = 80;
+    }
+    game.update(0, null);
+
+    expect(game.getRoundScore()).toBe(50);
+    expect(game.getRoundDecisions().filter(decision => decision.result === 'distractor_shot')).toHaveLength(1);
+  });
+
+  it('does not double the score when only the first ordered solution is collected', () => {
+    const game = engine();
+    const first = correct('A', 100);
+    const second = correct('B', 100);
+    first.collectionOrder = 1;
+    second.collectionOrder = 2;
+    game.loadRound(roundItem('order', [first, second]), learning());
+    spawn(game);
+    collectWord(game, 'A');
+    dropWord(game, 'B');
+
+    expect(game.getRoundScore()).toBe(100);
+    expect(game.getSessionScore()).toBe(100);
+  });
+
+  it('doubles the session score only when every ordered solution is collected in order', () => {
+    const game = engine();
+    const first = correct('A', 100);
+    const second = correct('B', 100);
+    first.collectionOrder = 1;
+    second.collectionOrder = 2;
+    let perfect = false;
+    game.setOnRoundComplete((_score, wasPerfect) => { perfect = wasPerfect; });
+    game.loadRound(roundItem('order', [first, second]), learning());
+    spawn(game);
+    collectWord(game, 'A');
+    collectWord(game, 'B');
+
+    expect(game.getRoundScore()).toBe(200);
+    expect(game.getSessionScore()).toBe(400);
+    expect(perfect).toBe(true);
+
+    const reversed = engine();
+    const early = correct('A', 100);
+    const late = correct('B', 100);
+    early.collectionOrder = 1;
+    late.collectionOrder = 2;
+    reversed.loadRound(roundItem('reversed', [early, late]), learning());
+    spawn(reversed);
+    collectWord(reversed, 'B');
+    collectWord(reversed, 'A');
+    expect(reversed.getRoundScore()).toBe(200);
+    expect(reversed.getSessionScore()).toBe(200);
+  });
+
+  it('keeps the played object and its item uuid, and clears them for the next round', () => {
+    const game = engine();
+    const entry = correct('Manie', 100);
+    entry.uuid = 'item-manie';
+    game.loadRound(roundItem('uuid', [entry]), learning());
+    spawn(game);
+    const decision = game.getRoundDecisions()[0];
+
+    expect(decision.itemUuid).toBe('item-manie');
+    expect(decision.object).toBe(game.getObjects()[0]);
+    expect(decision.word).toBe('Manie');
+    expect(decision.role).toBe('correct');
+
+    game.loadRound(roundItem('next', [], [distractor('falsch')]), learning());
+    spawn(game);
+    expect(game.getRoundDecisions()).toHaveLength(1);
+    expect(game.getRoundDecisions()[0]).toMatchObject({
+      word: 'falsch',
+      role: 'distractor',
+      itemUuid: undefined,
+      result: undefined,
+    });
+  });
+
+  it('uses an even stream on round 0 and a double wave on round 1 in psychiatrie shooter', () => {
+    const game = new ShooterEngine({
+      ...config(),
+      objectsPerSecond: 2,
+      isZenMode: false,
+      universeId: 'psychiatrie',
+    }, 'shooter');
+    const round = roundItem('wave', [correct('A'), correct('B')], [distractor('X'), distractor('Y')]);
+
+    game.loadRound(round, learning(), false, 0);
+    expect(cents(game.getSpawnSchedule())).toEqual([0, 0.5, 1, 1.5]);
+
+    game.loadRound(round, learning(), false, 1);
+    expect(cents(game.getSpawnSchedule())).toEqual([0, 0.35, 1, 1.5]);
+    expect(game.getSpawnSchedule().map(entry => entry.word)).toHaveLength(4);
+  });
 });
+
+function spawn(game: InstanceType<typeof ShooterEngine>) {
+  game.update(3, null);
+}
+
+function cents(schedule: readonly { spawnTime: number }[]): number[] {
+  return schedule.map(entry => Math.round(entry.spawnTime * 100) / 100);
+}
+
+function byWord(game: InstanceType<typeof ShooterEngine>, word: string) {
+  const obj = game.getObjects().find(item => item.active && item.word === word);
+  if (!obj) throw new Error(`missing ${word}`);
+  return obj;
+}
+
+function collectWord(game: InstanceType<typeof ShooterEngine>, word: string) {
+  const obj = byWord(game, word);
+  const ship = game.getShip();
+  obj.spawnTime = performance.now() - 5000;
+  obj.position.x = ship.position.x;
+  obj.position.y = ship.position.y;
+  game.update(0.016, null);
+}
+
+function dropWord(game: InstanceType<typeof ShooterEngine>, word: string) {
+  const obj = byWord(game, word);
+  obj.position.x = 80;
+  obj.position.y = 800;
+  game.update(0.016, null);
+}
+
+function shootWord(game: InstanceType<typeof ShooterEngine>, word: string) {
+  const obj = byWord(game, word);
+  obj.position.x = 80;
+  obj.position.y = 80;
+  const before = game.getLasers().length;
+  game.shoot();
+  const laser = game.getLasers()[before];
+  if (!laser) throw new Error('no laser');
+  laser.position.x = 80;
+  laser.position.y = 80;
+  game.update(0, null);
+}

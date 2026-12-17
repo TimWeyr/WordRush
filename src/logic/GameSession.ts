@@ -395,7 +395,7 @@ export class GameSession {
     }
     const item = items[index];
     const learningState = this.options.learningManager.getState(item.id);
-    engine.loadRound(item, learningState, index === items.length - 1);
+    engine.loadRound(item, learningState, index === items.length - 1, index);
     this.hud.currentItemIndex = index;
     this.emit();
     if (item.introText) this.showContext(item.introText);

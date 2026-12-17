@@ -14,7 +14,20 @@ import type { GameMode, Vector2, ContextEventData } from '@/types/game.types';
 import type { ItemLearningState } from '@/types/progress.types';
 import type { GameObject } from '@/types/game.types';
 import type { ShipConfig } from '@/types/game.types';
-import { scoreCorrectCollection, scoreCorrectShot, scoreDistractorShot, streakAfterCorrect, streakAfterMistake } from '@/logic/learningRules';
+import {
+  collectionOrderBonusApplies,
+  decisionClass,
+  isPerfectRound,
+  scoreCorrectCollection,
+  scoreCorrectReachedBase,
+  scoreCorrectShot,
+  scoreDistractorShot,
+  streakAfterCorrect,
+  streakAfterMistake,
+  type DecisionClass,
+  type RoundResult,
+} from '@/logic/learningRules';
+import { planSpawns } from '@/logic/spawnPlan';
 
 // Game Event Type for batch logging
 interface GameEvent {
@@ -105,6 +118,24 @@ export interface SpawnEntry {
   spawned: boolean;
 }
 
+export interface RoundDecisionView {
+  object: CorrectObject | DistractorObject;
+  word: string;
+  role: 'correct' | 'distractor';
+  itemUuid?: string;
+  result?: RoundResult;
+  kind?: DecisionClass;
+}
+
+interface PlayedDecision {
+  object: CorrectObject | DistractorObject;
+  word: string;
+  role: 'correct' | 'distractor';
+  itemUuid?: string;
+  collectionOrder?: number;
+  result?: RoundResult;
+}
+
 export class ShooterEngine {
   // Entities
   private ship: Ship;
@@ -124,6 +155,7 @@ export class ShooterEngine {
   private sessionScore: number = 0;
   private gameMode: GameMode;
   private collectionOrderTracker: number[] = [];
+  private roundDecisions: PlayedDecision[] = [];
   private roundCompleted: boolean = false;
   private gameOverTriggered: boolean = false;
   
@@ -131,6 +163,7 @@ export class ShooterEngine {
   private streak: number = 0;
   private levelEndFlying: boolean = false;
   private isLastRoundOfChapter: boolean = false;
+  private roundIndex = 0;
 
   // Config
   private config: ShooterConfig;
@@ -194,16 +227,18 @@ export class ShooterEngine {
   }
 
   // Load a new round
-  loadRound(item: Item, learningState: ItemLearningState, isLastRound: boolean = false): void {
+  loadRound(item: Item, learningState: ItemLearningState, isLastRound: boolean = false, roundIndex = 0): void {
     console.log('🎮 LOADING ROUND:', item.id, '| Last Round:', isLastRound);
     console.log('📊 Item Data:', item);
     console.log('🧠 Learning State:', learningState);
     
     this.currentItem = item;
     this.isLastRoundOfChapter = isLastRound;
+    this.roundIndex = roundIndex;
     this.elapsedTime = 0;
     this.roundScore = 0;
     this.collectionOrderTracker = [];
+    this.roundDecisions = [];
     this.objects = [];
     this.lasers = [];
     this.roundCompleted = false; // Reset flag for new round
@@ -256,81 +291,38 @@ export class ShooterEngine {
     const objectsPerSecond = this.config.objectsPerSecond ?? 2.5; // Default: 2.5 obj/sec
     const isZenMode = this.config.isZenMode ?? false;
     
-    // Limit objects based on settings
     const maxCorrect = this.config.maxCorrect ?? 10;
     const maxDistractors = this.config.maxDistractors ?? 10;
-    
-    // Slice arrays to respect limits
-    const correctEntries = item.correct.slice(0, maxCorrect);
-    const distractorEntries = item.distractors.slice(0, maxDistractors);
-    
-    const totalObjects = correctEntries.length + distractorEntries.length;
-    
+    const zenMovement = isZenMode || objectsPerSecond === 0;
+    const planned = planSpawns({
+      correct: item.correct,
+      distractors: item.distractors,
+      maxCorrect,
+      maxDistractors,
+      objectsPerSecond,
+      isZenMode,
+      universeId: this.config.universeId,
+      mode: this.gameMode,
+      roundIndex: this.roundIndex,
+    });
+
     console.log('🎨 Color Coding:', colorCoded, '| Mode:', this.gameMode);
     console.log('⚡ Object Speed Multiplier:', objectSpeedMultiplier);
-    console.log('📊 Objects:', totalObjects, `(${correctEntries.length} correct, ${distractorEntries.length} distractors)`);
-    console.log('🧘 Zen Mode:', isZenMode);
-    
-    if (isZenMode || objectsPerSecond === 0) {
-      // ZEN MODE: Slightly staggered spawn with initial delay for ship positioning
-      const zenInitialDelay = 1.0; // 1s initial delay for ship to reach position
-      const zenSpawnDelay = 0.3; // 300ms between each subsequent spawn
-      console.log('🧘 ZEN MODE: Staggered spawn activated (1s initial + 0.3s between objects)');
-      
-      let spawnIndex = 0;
-      correctEntries.forEach(correct => {
-        this.spawnQueue.push({
-          type: 'correct',
-          entry: { ...correct, colorCoded, speedMultiplier: objectSpeedMultiplier, isZenMode: true },
-          spawnTime: zenInitialDelay + (spawnIndex * zenSpawnDelay),
-          spawned: false
-        });
-        spawnIndex++;
-      });
-      
-      distractorEntries.forEach(distractor => {
-        this.spawnQueue.push({
-          type: 'distractor',
-          entry: { ...distractor, colorCoded, speedMultiplier: objectSpeedMultiplier, isZenMode: true },
-          spawnTime: zenInitialDelay + (spawnIndex * zenSpawnDelay),
-          spawned: false
-        });
-        spawnIndex++;
-      });
-    } else {
-      // NORMAL MODE: Calculate spawn times based on objects per second
-      const totalSpawnTime = totalObjects / objectsPerSecond;
-      const timePerObject = totalSpawnTime / totalObjects;
-      
-      console.log('⏱️ Total Spawn Time:', totalSpawnTime.toFixed(2), 's');
-      console.log('⏱️ Time per Object:', timePerObject.toFixed(2), 's');
-      
-      // Interleave correct and distractors for better gameplay
-      const allEntries: Array<{ type: 'correct' | 'distractor'; entry: any }> = [
-        ...correctEntries.map(e => ({ type: 'correct' as const, entry: e })),
-        ...distractorEntries.map(e => ({ type: 'distractor' as const, entry: e }))
-      ];
-      
-      // Shuffle for variety (optional - can be removed for predictable spawns)
-      // allEntries.sort(() => Math.random() - 0.5);
-      
-      allEntries.forEach((entry, index) => {
-        // Respect custom spawnDelay if provided
-        const spawnTime = entry.entry.spawnDelay !== undefined
-          ? entry.entry.spawnDelay
-          : index * timePerObject;
-        
-        this.spawnQueue.push({
-          type: entry.type,
-          entry: { ...entry.entry, colorCoded, speedMultiplier: objectSpeedMultiplier, isZenMode: false },
-          spawnTime,
-          spawned: false
-        });
+    console.log('📊 Objects:', planned.length, '| Zen movement:', zenMovement);
+
+    for (const spawn of planned) {
+      this.spawnQueue.push({
+        type: spawn.type,
+        entry: {
+          ...spawn.entry,
+          colorCoded,
+          speedMultiplier: objectSpeedMultiplier,
+          isZenMode: zenMovement,
+        },
+        spawnTime: spawn.spawnTime,
+        spawned: false,
       });
     }
-    
-    // Sort by spawn time
-    this.spawnQueue.sort((a, b) => a.spawnTime - b.spawnTime);
   }
 
   update(deltaTime: number, mousePos: Vector2 | null): void {
@@ -439,24 +431,24 @@ export class ShooterEngine {
   private finishRoundTransition(): void {
      console.log('🏁 Round Complete | Round Score:', this.roundScore);
 
-    // Check collection order bonus
-    let bonus = 0;
-    if (this.collectionOrderTracker.length > 0 && this.collectionOrderTracker[0] !== -1) {
-      const isOrdered = this.collectionOrderTracker.every((val, idx) => val === idx + 1);
-      if (isOrdered) {
-        bonus = this.roundScore; // Double score
-        console.log('🎯 Collection Order Bonus:', bonus);
-        // Add bonus only to session score (roundScore is already included)
-        this.sessionScore += bonus;
-        this.onScoreChange?.(this.sessionScore);
-        
-        // Visual feedback for bonus
-        const centerPos = { x: this.config.screenWidth/2, y: this.config.screenHeight/2 };
-        this.particles.push(createFloatingText(centerPos, "PERFECT ORDER! x2", "#FFD700", 40));
-      }
+    const ordered = this.roundDecisions.filter(
+      (decision): decision is PlayedDecision & { collectionOrder: number } =>
+        decision.collectionOrder !== undefined,
+    );
+    if (collectionOrderBonusApplies({
+      ordered,
+      collectedSequence: this.collectionOrderTracker,
+    })) {
+      const bonus = this.roundScore;
+      console.log('🎯 Collection Order Bonus:', bonus);
+      this.sessionScore += bonus;
+      this.onScoreChange?.(this.sessionScore);
+      const centerPos = { x: this.config.screenWidth / 2, y: this.config.screenHeight / 2 };
+      this.particles.push(createFloatingText(centerPos, "PERFECT ORDER! x2", "#FFD700", 40));
     }
-    
-    const perfect = this.ship.health === this.ship.maxHealth;
+
+    const results = this.settledResults();
+    const perfect = results !== null && isPerfectRound(results);
     
     // Flush events before round completion callback
     this.flushEvents();
@@ -534,12 +526,54 @@ export class ShooterEngine {
     if (type === 'correct') {
       const obj = new CorrectObject(position, data, colorCoded, speedMultiplier, this.config.baseSpeed, isLernmodus, isZenMode);
       this.objects.push(obj);
+      this.trackPlayed(obj);
       console.log('✅ Spawned CORRECT:', data.entry.word, 'at', position, '| Zen:', isZenMode);
     } else {
       const obj = new DistractorObject(position, data, colorCoded, speedMultiplier, this.config.baseSpeed, isLernmodus, isZenMode);
       this.objects.push(obj);
+      this.trackPlayed(obj);
       console.log('❌ Spawned DISTRACTOR:', data.entry.word, 'at', position, '| Zen:', isZenMode);
     }
+  }
+
+  private trackPlayed(object: CorrectObject | DistractorObject): void {
+    if (object instanceof CorrectObject) {
+      this.roundDecisions.push({
+        object,
+        word: object.word,
+        role: 'correct',
+        itemUuid: object.entry.uuid,
+        collectionOrder: object.collectionOrder,
+      });
+      return;
+    }
+    this.roundDecisions.push({
+      object,
+      word: object.word,
+      role: 'distractor',
+      itemUuid: object.entry.uuid,
+    });
+  }
+
+  private settledResults(): RoundResult[] | null {
+    const results: RoundResult[] = [];
+    for (const decision of this.roundDecisions) {
+      if (!decision.result) return null;
+      results.push(decision.result);
+    }
+    return results;
+  }
+
+  private isSettled(object: CorrectObject | DistractorObject): boolean {
+    return this.roundDecisions.find(decision => decision.object === object)?.result !== undefined;
+  }
+
+  /** The first concluding result sticks. Later pairs in the same frame do not score again. */
+  private settle(object: CorrectObject | DistractorObject, result: RoundResult): boolean {
+    const decision = this.roundDecisions.find(item => item.object === object);
+    if (!decision || decision.result) return false;
+    decision.result = result;
+    return true;
   }
 
   private handleCollisions(): void {
@@ -599,6 +633,7 @@ export class ShooterEngine {
   }
 
   private handleCorrectCollected(correct: CorrectObject): void {
+    if (!this.settle(correct, 'collected')) return;
     const finalPoints = scoreCorrectCollection({
       mode: this.gameMode,
       colorCoded: correct.colorCoded,
@@ -654,6 +689,7 @@ export class ShooterEngine {
   }
 
   private handleCorrectShot(correct: CorrectObject): void {
+    if (!this.settle(correct, 'correct_shot')) return;
     const penalty = scoreCorrectShot(correct.points).points;
     this.addScore(penalty);
     
@@ -693,13 +729,15 @@ export class ShooterEngine {
   }
 
   private handleDistractorShot(distractor: DistractorObject): void {
+    if (this.isSettled(distractor)) return;
     const wasRedirected = distractor.isRedirected;
     distractor.takeDamage(1);
     const isNowRedirected = distractor.isRedirected;
     const wasDestroyed = !distractor.active;
-    
-    // Explosion should trigger if distractor was destroyed OR if it was just redirected
+
+    // Only the hit that finishes the object counts. A redirect is that hit.
     if (wasDestroyed || (isNowRedirected && !wasRedirected)) {
+      if (!this.settle(distractor, 'distractor_shot')) return;
       const finalPoints = scoreDistractorShot({
         mode: this.gameMode,
         colorCoded: distractor.colorCoded,
@@ -738,8 +776,10 @@ export class ShooterEngine {
   }
 
   private handleDistractorHitShip(distractor: DistractorObject): void {
+    if (this.isSettled(distractor)) return;
     // Shield Logic - shield absorbs hit but distractor still explodes
     if (this.ship.isShielded) {
+        if (!this.settle(distractor, 'distractor_hit_shield')) return;
         this.ship.setShield(false);
         this.particles.push(createFloatingText(this.ship.position, "SHIELD BROKEN!", "#ffffff", 28));
         
@@ -755,6 +795,7 @@ export class ShooterEngine {
         return;
     }   
 
+    if (!this.settle(distractor, 'distractor_hit_ship')) return;
     // Ship takes damage (no shield)
     this.ship.takeDamage(distractor.damage);
     this.onHealthChange?.(this.ship.health);
@@ -811,6 +852,7 @@ export class ShooterEngine {
   }
 
   private handleDistractorHitBase(distractor: DistractorObject): void {
+    if (!this.settle(distractor, 'distractor_hit_base')) return;
     // Base blinks/flickers when hit by distractor
     this.base.triggerBlink();
     
@@ -849,16 +891,17 @@ export class ShooterEngine {
   }
 
   private handleObjectReachedBase(obj: CorrectObject | DistractorObject): void {
+    if (this.isSettled(obj)) return;
     if (obj instanceof CorrectObject) {
-      // Correct reached base = good (collect points)
-      this.addScore(obj.points);
-      
-      // Log event
-      this.logGameEvent('correct_reached_base', obj, obj.points);
+      if (!this.settle(obj, 'correct_missed')) return;
+      const points = scoreCorrectReachedBase().points;
+      this.addScore(points);
+      this.logGameEvent('correct_reached_base', obj, points);
     } else if (obj instanceof DistractorObject) {
       // Ignore redirected distractors (they fly back up)
       if (obj.isRedirected) return;
       
+      if (!this.settle(obj, 'distractor_missed')) return;
       // Distractor reached base = bad (lose points, blink base, and explode)
       const penalty = -obj.points;
       this.addScore(penalty);
@@ -1208,6 +1251,24 @@ export class ShooterEngine {
 
   getRoundScore(): number {
     return this.roundScore;
+  }
+
+  getSpawnSchedule(): readonly { word: string; spawnTime: number }[] {
+    return this.spawnQueue.map(entry => ({
+      word: typeof entry.entry.entry?.word === 'string' ? entry.entry.entry.word : '',
+      spawnTime: entry.spawnTime,
+    }));
+  }
+
+  getRoundDecisions(): readonly RoundDecisionView[] {
+    return this.roundDecisions.map(decision => ({
+      object: decision.object,
+      word: decision.word,
+      role: decision.role,
+      itemUuid: decision.itemUuid,
+      result: decision.result,
+      kind: decision.result ? decisionClass(decision.result) : undefined,
+    }));
   }
 
   // Event handlers

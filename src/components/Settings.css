@@ -7,13 +7,15 @@ dialog.settings-backdrop {
   max-height:none;
   margin:0;
   padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  /* Keep the tabs in place when switching to shorter content. */
+  padding-top:max(12px,env(safe-area-inset-top),calc(50dvh - 395px));
   border:0;
   color:#e7f2ff;
   color-scheme:dark;
   background:transparent;
   font:14px/1.4 system-ui,sans-serif;
 }
-.settings-backdrop[open] { display:grid; place-items:center; grid-template-rows:minmax(0,1fr); grid-template-columns:minmax(0,1fr) }
+.settings-backdrop[open] { display:grid; place-items:start center; grid-template-rows:minmax(0,1fr); grid-template-columns:minmax(0,1fr) }
 .settings-backdrop::backdrop { background:#040b2080; backdrop-filter:blur(7px) }
 .settings-modal {
   --pad:clamp(16px,4vw,27px);
@@ -141,6 +143,8 @@ dialog.settings-backdrop {
   padding:14px 0 4px;
   border-top:1px solid #9abff329;
 }
+.settings-modal > .settings-actions { margin-inline:var(--pad) }
+.settings-modal .settings-content:has(+ .settings-actions) { padding-bottom:16px }
 .settings-modal .settings-actions button { flex:1 1 auto }
 .settings-modal .settings-save { background:linear-gradient(105deg,#83eddb,#98d9ff); color:#071a31; font-weight:700 }
 .settings-modal .settings-save:hover { filter:brightness(1.09) }

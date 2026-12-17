@@ -561,7 +561,30 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       }
     }
     
-    // Check level rings first
+    // Check items (only if deeply zoomed)
+    if (camera.zoom > ITEM_VISIBILITY_ZOOM_THRESHOLD) {
+      for (const moon of moonLayoutsRef.current) {
+        const items = itemLayoutsRef.current.get(moon.id) || [];
+        for (const itemLayout of items) {
+          const distance = Math.hypot(worldX - itemLayout.x, worldY - itemLayout.y);
+          
+          if (distance < ITEM_HITBOX_RADIUS) {
+            const item = allItems.find(i => i.id === itemLayout.itemId);
+            if (item) {
+              const scoreData = getItemScore(item.id, item, learningState);
+              const baseWord = item.base?.word || item.id;
+              const tooltipText = generateTooltipText(baseWord, scoreData);
+              
+              setHoveredElement({ type: 'item', id: item.id, x: screenX, y: screenY });
+              setTooltipText(tooltipText);
+              return;
+            }
+          }
+        }
+      }
+    }
+    
+    // Only the exposed part of a ring selects the whole level.
     for (const moon of moonLayoutsRef.current) {
       const rings = levelRingsRef.current.get(moon.id) || [];
       for (const ring of rings) {
@@ -583,29 +606,6 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
           });
           setTooltipText(tooltipText);
           return;
-        }
-      }
-    }
-    
-    // Check items (only if deeply zoomed)
-    if (camera.zoom > ITEM_VISIBILITY_ZOOM_THRESHOLD) {
-      for (const moon of moonLayoutsRef.current) {
-        const items = itemLayoutsRef.current.get(moon.id) || [];
-        for (const itemLayout of items) {
-          const distance = Math.hypot(worldX - itemLayout.x, worldY - itemLayout.y);
-          
-          if (distance < ITEM_HITBOX_RADIUS) {
-            const item = allItems.find(i => i.id === itemLayout.itemId);
-            if (item) {
-              const scoreData = getItemScore(item.id, item, learningState);
-              const baseWord = item.base?.word || item.id;
-              const tooltipText = generateTooltipText(baseWord, scoreData);
-              
-              setHoveredElement({ type: 'item', id: item.id, x: screenX, y: screenY });
-              setTooltipText(tooltipText);
-              return;
-            }
-          }
         }
       }
     }
@@ -659,28 +659,6 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       }
     }
     
-    // Check level rings first
-    for (const moon of moonLayoutsRef.current) {
-      const rings = levelRingsRef.current.get(moon.id) || [];
-      for (const ring of rings) {
-        const distance = Math.hypot(worldX - moon.x, worldY - moon.y);
-        const distanceFromRing = Math.abs(distance - ring.radius);
-        
-        if (distanceFromRing < LEVEL_RING_HITBOX_WIDTH && distance * camera.zoom > Math.max(20, moon.radius * bodyScale(camera.zoom))) {
-          const chapterTitle = moon.chapter?.title || moon.chapterId;
-          showLaunchScreenForSelection(
-            `${chapterTitle} - Level ${ring.level}`,
-            moon.chapterId,
-            undefined,
-            ring.level,
-            undefined,
-            '⭐'
-          );
-          return;
-        }
-      }
-    }
-    
     // Check items (only if deeply zoomed)
     if (camera.zoom > ITEM_VISIBILITY_ZOOM_THRESHOLD) {
       for (const moon of moonLayoutsRef.current) {
@@ -702,6 +680,28 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
               return;
             }
           }
+        }
+      }
+    }
+    
+    // Only the exposed part of a ring selects the whole level.
+    for (const moon of moonLayoutsRef.current) {
+      const rings = levelRingsRef.current.get(moon.id) || [];
+      for (const ring of rings) {
+        const distance = Math.hypot(worldX - moon.x, worldY - moon.y);
+        const distanceFromRing = Math.abs(distance - ring.radius);
+        
+        if (distanceFromRing < LEVEL_RING_HITBOX_WIDTH && distance * camera.zoom > Math.max(20, moon.radius * bodyScale(camera.zoom))) {
+          const chapterTitle = moon.chapter?.title || moon.chapterId;
+          showLaunchScreenForSelection(
+            `${chapterTitle} - Level ${ring.level}`,
+            moon.chapterId,
+            undefined,
+            ring.level,
+            undefined,
+            '⭐'
+          );
+          return;
         }
       }
     }
@@ -883,7 +883,8 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         
         // Detect movement (cancel hover timer if user is dragging)
         const movementDistance = Math.hypot(deltaX, deltaY);
-        if (movementDistance > 5) {
+        if (!hasMovedDuringTouch.current && movementDistance <= 5) return;
+        if (!hasMovedDuringTouch.current) {
           hasMovedDuringTouch.current = true;
           
           // Cancel hover timer if still running
@@ -954,7 +955,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       const point = pointer(touch.clientX, touch.clientY);
       if (point) {
         isDragging.current = true;
-        hasMovedDuringTouch.current = false;
+        hasMovedDuringTouch.current = true; // Releasing a pinch is never a tap.
         dragStart.current = point;
       }
       lastTouchDistance.current = null;

@@ -105,13 +105,13 @@ try {
       if (result?.result?.value === true) {ok=true;break;}
     }
     const selector = ({galaxy:'.orbit-select',planet:'.galaxy-planet-canvas',dense:'.galaxy-planet-canvas',
-      settings:'dialog[open] .mode-options',sliders:'.gameplay-settings .preset-buttons',export:'.export-info',
+      settings:'dialog[open] .settings-save',sliders:'.gameplay-settings .preset-buttons',export:'.export-info',
       launch:'.launch-button.primary',pause:'.pause-overlay .restart-button',
       context:'.context-pause-content'})[view] ?? '.game-canvas';
     const report = await send('Runtime.evaluate',{expression:`JSON.stringify({
       w:innerWidth, h:innerHeight, scene:document.querySelector('canvas')?.className,
       heading:document.body.innerText.slice(0,120),
-      valid:[document.querySelector('${selector}'), ...document.querySelectorAll('.preset-button')].every(node=>{
+      valid:[document.querySelector('${selector}'), ...document.querySelectorAll('.preset-button, .settings-modal > .settings-actions button')].every(node=>{
         if (!node) return false;
         const r=node.getBoundingClientRect();
         return r.width>0 && r.height>0 && r.top>=0 && r.left>=0 && r.bottom<=innerHeight+1 &&
@@ -124,17 +124,29 @@ try {
     exceptions.length=0;
     const { data } = await send('Page.captureScreenshot',{format:'jpeg',quality:81});
     await writeFile(join(dir,view+width+'.jpg'),data,'base64');
-    if (['dense','settings','sliders','galaxy','export'].includes(view)) {
-      for (const chunk of data.match(/.{1,4096}/g)) console.log('FRAME-'+view+width+' '+chunk);
+    const evaluate = async expression => (await send('Runtime.evaluate',{expression})).result.value;
+    if (view === 'settings' && width === 390) {
+      const click = selector => evaluate(`document.querySelector('${selector}').click()`);
+      for (const [index,mode] of [[1,'Lernmodus'],[2,'Shooter']]) {
+        await click('.mode-options button:nth-child('+index+')');
+        await sleep(50);
+        await click('.settings-save');
+        await sleep(120);
+        const closed = await evaluate("!document.querySelector('dialog[open]')");
+        await click('.settings-icon-button');
+        await sleep(120);
+        const saved = await evaluate("document.querySelector('.mode-options button[aria-pressed=true]')?.textContent");
+        console.log('VISUAL settings saved',mode,saved,closed);
+        if (!closed || saved !== mode) failures++;
+      }
     }
     if (view === 'galaxy') {
-      const evaluate = async expression => (await send('Runtime.evaluate',{expression})).result.value;
       const advance = () => evaluate("window.dispatchEvent(new Event('advance-orbit'))");
       const choose = () => evaluate("document.querySelector('.orbit-select').click(); document.body.dataset.selected");
       const initial = await choose();
       await evaluate("delete document.body.dataset.selected");
       const x = Math.round(width * 0.55), y = Math.round(height * 0.45);
-      await send('Input.dispatchMouseEvent',{type:'mousePressed',x:x+90,y,button:'left',buttons:1,clickCount:1});
+      await send('Input.dispatchMouseEvent',{type:'mousePressed',x:x+115,y,button:'left',buttons:1,clickCount:1});
       await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y,button:'left',buttons:1});
       await send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',buttons:0,clickCount:1});
       await advance();
@@ -147,8 +159,29 @@ try {
       await evaluate("document.querySelector('.orbit-turn button').click()");
       await advance();
       const back = await choose();
-      console.log('VISUAL controls',width,{initial,accidental,dragged,wheel,back});
+      console.log('VISUAL controls',width,JSON.stringify({initial,accidental,dragged,wheel,back}));
       if (initial !== 'topic0' || accidental || dragged === initial || dragged === wheel || back !== dragged) failures++;
+      if (width === 390) {
+        await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+        const touch = (type,points) => send('Input.dispatchTouchEvent',{type,touchPoints:points});
+        await evaluate("delete document.body.dataset.selected");
+        await touch('touchStart',[{x,y:y+100}]);
+        await touch('touchMove',[{x,y}]);
+        await sleep(55);
+        await touch('touchEnd',[]);
+        await sleep(90);
+        await advance();
+        const opened = await evaluate("document.body.dataset.selected");
+        const swiped = await choose();
+        await evaluate("delete document.body.dataset.selected");
+        await touch('touchStart',[{x,y}]);
+        await touch('touchEnd',[]);
+        await sleep(90);
+        await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+        const tapped = await evaluate("document.body.dataset.selected");
+        console.log('VISUAL touch',JSON.stringify({swiped,tapped,opened}));
+        if (opened || swiped === back || tapped !== swiped) failures++;
+      }
     }
   }
   console.log('VISUAL screenshots',dir);

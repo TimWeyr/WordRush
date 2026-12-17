@@ -312,15 +312,6 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
                     ? 'Farben helfen dir beim Zuordnen. Du erhältst 10 % der Punkte.'
                     : 'Alle Wörter sehen gleich aus. Du erhältst die volle Punktzahl.'}</small>
                 </div>
-
-                <div className="settings-actions">
-                  <button className="settings-save" onClick={handleSave}>
-                    Speichern
-                  </button>
-                  <button className="settings-cancel" onClick={onClose}>
-                    Abbrechen
-                  </button>
-                </div>
               </div>
             )}
           </>
@@ -480,15 +471,6 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
             <div className="settings-group">
               <small>Die Rückmeldungen kannst du während des Spiels anpassen.</small>
             </div>
-
-            <div className="settings-actions">
-              <button className="settings-save" onClick={handleSave}>
-                Speichern
-              </button>
-              <button className="settings-cancel" onClick={onClose}>
-                Abbrechen
-              </button>
-            </div>
           </div>
         )}
 
@@ -537,6 +519,13 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
                 Editor
               </button>
             </div>
+          </div>
+        )}
+
+        {!loading && activeTab !== 'export' && (
+          <div className="settings-actions">
+            <button className="settings-save" onClick={handleSave}>Speichern</button>
+            <button className="settings-cancel" onClick={onClose}>Abbrechen</button>
           </div>
         )}
 

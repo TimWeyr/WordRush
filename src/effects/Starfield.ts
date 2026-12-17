@@ -102,33 +102,14 @@ export class Starfield {
   render(renderer: Renderer): void {
     const ctx = renderer.getContext();
     
+    ctx.save();
     for (const star of this.stars) {
-      const alpha = star.brightness;
-      
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      
-      // Render star with glow
-      const gradient = ctx.createRadialGradient(
-        star.x, star.y, 0,
-        star.x, star.y, star.size * 2
-      );
-      gradient.addColorStop(0, star.color);
-      gradient.addColorStop(1, 'transparent');
-      
-      ctx.fillStyle = gradient;
-      ctx.beginPath();
-      ctx.arc(star.x, star.y, star.size * 2, 0, Math.PI * 2);
-      ctx.fill();
-      
-      // Bright center
+      const size = star.size * 0.62;
+      ctx.globalAlpha = star.brightness * 0.78;
       ctx.fillStyle = star.color;
-      ctx.beginPath();
-      ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
-      ctx.fill();
-      
-      ctx.restore();
+      ctx.fillRect(star.x, star.y, size, size);
     }
+    ctx.restore();
   }
 }
 

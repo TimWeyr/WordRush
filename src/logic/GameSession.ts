@@ -4,7 +4,7 @@ import { ShooterEngine } from '@/logic/ShooterEngine';
 import { LearningStateManager } from '@/logic/LearningStateManager';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { Starfield } from '@/effects/Starfield';
-import { NebulaCloud } from '@/effects/NebulaCloud';
+import { paintSpace, reducedMotion } from '@/effects/DeepSpace';
 import { ObjectTrail } from '@/effects/ObjectTrail';
 import { calculateMaxPossibleScore } from '@/utils/ScoreCalculator';
 import { recordsForRound } from '@/logic/learningRules';
@@ -114,7 +114,7 @@ export class GameSession {
   private stopped = false;
   private gameOver = false;
   private starfield: Starfield | null = null;
-  private nebula: NebulaCloud | null = null;
+
   private trails: ObjectTrail | null = null;
   private parallax = 0;
   private animationSpeed = 1;
@@ -161,7 +161,7 @@ export class GameSession {
     renderer.resize(width, height);
     this.engine?.resize(width, height);
     this.starfield?.resize(width, height);
-    this.nebula?.resize(width, height);
+
   }
 
   setMouse(x: number, y: number): void {
@@ -257,13 +257,8 @@ export class GameSession {
 
     const renderer = new Renderer(canvas);
     this.renderer = renderer;
-    const themeColors = [
-      this.options.theme.colorPrimary || '#4a90e2',
-      this.options.theme.colorAccent || '#7bb3f0',
-      '#8e44ad',
-    ];
-    this.starfield = new Starfield(canvas.width, canvas.height, 150);
-    this.nebula = new NebulaCloud(canvas.width, canvas.height, 2, themeColors);
+    if (reducedMotion()) this.animationSpeed = 0;
+    this.starfield = new Starfield(canvas.width, canvas.height, 85);
     this.trails = new ObjectTrail();
 
     const { universe, theme } = this.options;
@@ -331,16 +326,13 @@ export class GameSession {
       engine.updateParticles(deltaTime);
     }
 
-    this.parallax += deltaTime * 20 * this.animationSpeed;
+    this.parallax += deltaTime * this.animationSpeed;
     const anim = this.animationSpeed;
     if (this.starfield && anim > 0) {
-      this.starfield.setSpeedMultiplier((1 + this.hud.score / 2000) * anim);
+      this.starfield.setSpeedMultiplier((0.10 + Math.min(0.12, Math.max(0, this.hud.score) / 60000)) * anim);
       this.starfield.update(deltaTime);
     }
-    if (this.nebula && anim > 0) {
-      this.nebula.setSpeedMultiplier(anim);
-      this.nebula.update(deltaTime);
-    }
+
     if (!this.trails) return;
     this.trails.update(deltaTime);
     if (this.hud.roundTransition) return;
@@ -363,13 +355,8 @@ export class GameSession {
     const background = theme.chapters[actualChapterId]?.backgroundGradient
       || theme.backgroundGradient
       || universe.backgroundGradient;
-    renderer.renderGradientBackground(background);
-    const layer1 = background[0] || '#0f1038';
-    const layer2 = background[1] || background[0] || '#272963';
-    renderer.setBackgroundColor(layer1);
-    renderer.renderParallaxLayer(this.parallax * 1.5, layer1, 0.3);
-    renderer.renderParallaxLayer(this.parallax, layer2, 0.2);
-    this.nebula?.render(renderer);
+    paintSpace(renderer.getContext(), universe.id, background?.[0] || theme.colorPrimary, this.parallax);
+    renderer.setBackgroundColor('#070d20');
     this.starfield?.render(renderer);
     engine.getBase().render(renderer);
     this.trails?.render(renderer);

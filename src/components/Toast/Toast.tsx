@@ -44,7 +44,8 @@ export function Toast({ message, type = 'info', duration = 3000, onClose }: Toas
         stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.3">
         <circle cx="18" cy="18" r="15" strokeWidth="1.5" opacity=".23" />
         <circle className="toast-countdown" cx="18" cy="18" r="15" strokeWidth="1.7"
-          pathLength="1" strokeDasharray="1" transform="rotate(-90 18 18)" />
+          style={{ animationDuration: duration + 'ms' }} pathLength="100" strokeDasharray="100 100"
+          transform="rotate(-90 18 18)" />
         {symbols[type]}
       </svg>
       <span className="toast-message" role={type === 'error' ? 'alert' : 'status'}>{label}</span>

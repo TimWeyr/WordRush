@@ -44,7 +44,6 @@
   width:36px;
   color:var(--signal);
   filter:drop-shadow(0 0 5px color-mix(in srgb,var(--signal) 32%,transparent));
-  animation-duration:inherit;
 }
 .toast-message {
   overflow-wrap:anywhere;
@@ -85,7 +84,7 @@
 }
 @media (prefers-reduced-motion:no-preference) {
   .toast-stack .toast { animation-name:toast-glide; animation-timing-function:linear; animation-fill-mode:both }
-  .toast-countdown { animation:toast-orbit linear both; animation-duration:inherit }
+  .toast-countdown { animation-name:toast-orbit; animation-timing-function:linear; animation-fill-mode:both }
   .toast-stack .toast[data-paused=true], .toast[data-paused=true] .toast-countdown { animation-play-state:paused }
   /* If the pointer is already here on arrival, keep even a paused first frame readable. */
   .toast-stack .toast[data-paused=true] { opacity:1 !important; transform:none !important }
@@ -94,7 +93,7 @@
     6%, 95% { opacity:1; transform:none }
     100% { opacity:0; transform:translateY(-4px) }
   }
-  @keyframes toast-orbit { to { stroke-dashoffset:1 } }
+  @keyframes toast-orbit { from { stroke-dashoffset:0px } to { stroke-dashoffset:100px } }
 }
 
 /* Confirm Dialog */

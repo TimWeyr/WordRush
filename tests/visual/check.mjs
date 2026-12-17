@@ -134,13 +134,15 @@ try {
         await evaluate("document.querySelector('.preset-button.easy').click()");
         await sleep(370);
       }
-      const valid = await evaluate(`(() => {
+      const valid = await evaluate(`(() => { 
         const toasts = [...document.querySelectorAll('.toast')];
         const launch = '${view}' === 'launch';
         if (launch && !document.querySelector('.toast-info')?.textContent.includes('Easy')) return false;
         if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
-          const offset = parseFloat(getComputedStyle(document.querySelector('.toast-countdown')).strokeDashoffset);
-          if (!(offset > 0 && offset < 1)) return false;
+          const ring = document.querySelector('.toast-countdown');
+          const style = getComputedStyle(ring);
+          const offset = parseFloat(style.strokeDashoffset);
+          if (!(offset > 0 && offset < 100)) return [style.strokeDashoffset,style.animationName,style.animationDuration,style.animationPlayState].join(' ');
         }
         if (!launch && !document.querySelector('.toast-error [role=alert]')) return false;
         let edge = 0;
@@ -153,9 +155,12 @@ try {
         });
       })()`);
       console.log('VISUAL toast',view,width,valid);
-      if (!valid) failures++;
+      if (valid !== true) failures++;
       const snap = await send('Page.captureScreenshot',{format:'jpeg',quality:85});
       await writeFile(join(dir,'feedback-'+view+width+'.jpg'),snap.data,'base64');
+      if (view === 'toasts' && width === 320) {
+        for (const chunk of snap.data.match(/.{1,4096}/g)) console.log('FRAME-'+view+width+' '+chunk);
+      }
       if (view === 'launch' && width === 390) {
         // With keyboard focus the clock pauses, then resumes for the remaining time.
         await evaluate("document.querySelector('.toast-close')?.focus()");

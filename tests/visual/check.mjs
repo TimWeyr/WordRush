@@ -82,7 +82,7 @@ const cases = [
   ['galaxy',1100,700], ['planet',390,844], ['launch',390,844], ['pause',740,360],
   ['context',740,360], ['launch',320,640],
   ['dense',390,844], ['dense',1232,960], ['settings',390,844], ['sliders',1100,800],
-  ['settings',320,640], ['sliders',320,640], ['export',390,844],
+  ['settings',320,640], ['sliders',320,640], ['export',390,844], ['toasts',320,640], ['toasts',1100,700],
 ];
 try {
   await new Promise((ok, fail) => {
@@ -107,7 +107,7 @@ try {
     const selector = ({galaxy:'.orbit-select',planet:'.galaxy-planet-canvas',dense:'.galaxy-planet-canvas',
       settings:'dialog[open] .settings-save',sliders:'.gameplay-settings .preset-buttons',export:'.export-info',
       launch:'.launch-button.primary',pause:'.pause-overlay .restart-button',
-      context:'.context-pause-content'})[view] ?? '.game-canvas';
+      toasts:'.toast-error',context:'.context-pause-content'})[view] ?? '.game-canvas';
     const report = await send('Runtime.evaluate',{expression:`JSON.stringify({
       w:innerWidth, h:innerHeight, scene:document.querySelector('canvas')?.className,
       heading:document.body.innerText.slice(0,120),
@@ -125,6 +125,36 @@ try {
     const { data } = await send('Page.captureScreenshot',{format:'jpeg',quality:81});
     await writeFile(join(dir,view+width+'.jpg'),data,'base64');
     const evaluate = async expression => (await send('Runtime.evaluate',{expression})).result.value;
+    if (view === 'toasts' || view === 'launch') {
+      if (view === 'launch') {
+        await evaluate("document.querySelector('.mode-toggle-btn').click()");
+        await sleep(250);
+        await evaluate("document.querySelector('.preset-button.easy').click()");
+        await sleep(370);
+      }
+      const valid = await evaluate(`(() => {
+        const toasts = [...document.querySelectorAll('.toast')];
+        const launch = '${view}' === 'launch';
+        if (launch && !document.querySelector('.toast-info')?.textContent.includes('Easy')) return false;
+        if (!launch && !document.querySelector('.toast-error [role=alert]')) return false;
+        let edge = 0;
+        return toasts.length === (launch ? 1 : 3) && toasts.every(node => {
+          const r = node.getBoundingClientRect();
+          const fits = r.left >= 0 && r.right <= innerWidth && r.top >= edge && r.bottom <= innerHeight &&
+            node.scrollWidth <= node.clientWidth + 1 && !/[✅⚠❌]/.test(node.textContent);
+          edge = r.bottom;
+          return fits;
+        });
+      })()`);
+      console.log('VISUAL toast',view,width,valid);
+      if (!valid) failures++;
+      const snap = await send('Page.captureScreenshot',{format:'jpeg',quality:85});
+      await writeFile(join(dir,'feedback-'+view+width+'.jpg'),snap.data,'base64');
+      for (const chunk of snap.data.match(/.{1,4096}/g)) console.log('FRAME-'+view+width+' '+chunk);
+      await evaluate("document.querySelector('.toast-close')?.click()");
+      await sleep(100);
+      if (await evaluate("document.querySelectorAll('.toast').length") !== (view === 'launch' ? 0 : 2)) failures++;
+    }
     if (view === 'settings' && width === 390) {
       const click = selector => evaluate(`document.querySelector('${selector}').click()`);
       for (const [index,mode] of [[1,'Lernmodus'],[2,'Shooter']]) {

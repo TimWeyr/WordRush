@@ -21,7 +21,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/infra/auth/AuthContext';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
-import { useToast } from './Toast/ToastContainer';
+import { useLocalToast } from './Toast/ToastContainer';
 import type { GameplayPreset } from '@/types/progress.types';
 import './GameStartScreen.css';
 
@@ -86,7 +86,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   const accentColor = colorAccent || colorPrimary;
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { showToast } = useToast();
+  const { show: showToast, toast } = useLocalToast();
   
   // ============================================================================
   // QUICK SETTINGS STATE
@@ -159,9 +159,9 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
         
         // Show toast notification for game mode change
         if (newGameMode === 'lernmodus') {
-          showToast('Lösungen sind nun grün markiert', 'success');
+          showToast('Lösungen sind grün markiert.', 'success');
         } else if (newGameMode === 'shooter') {
-          showToast('Zeig was du gelernt hast', 'success');
+          showToast('Zeig, was du gelernt hast!', 'success');
         }
       }
       if (newPreset) {
@@ -169,10 +169,10 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
         
         // Show toast notification for preset change
         const presetMessages: Record<GameplayPreset, string> = {
-          zen: 'Ruhe: nichts bewegt sich außer du',
-          easy: 'Langsam, max 6 Objekte',
-          medium: 'Normal, max 10 Objekte',
-          hard: 'Schnell, max 16 Objekte',
+          zen: 'Zen · Die Wörter stehen still.',
+          easy: 'Easy · Bis zu 6 Wörter, langsam',
+          medium: 'Medium · Bis zu 10 Wörter',
+          hard: 'Hard · Bis zu 16 Wörter, schnell',
           custom: 'Benutzerdefinierte Einstellungen'
         };
         
@@ -200,6 +200,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   const contentStyle = { '--launch-hue': accentColor } as React.CSSProperties;
 
   return (
+    <>
     <div className="launch-overlay">
       <div className="launch-content mobile-optimized" style={contentStyle}>
         <h1 className="launch-title">{name}</h1>
@@ -372,6 +373,8 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
         </div>
       </div>
     </div>
+    {toast}
+    </>
   );
 };
 

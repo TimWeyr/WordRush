@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useRef, ReactNode } from 'react';
 import { Toast, ConfirmDialog, ToastType } from './Toast';
 
 interface ToastData {
@@ -29,6 +29,21 @@ export function useToast() {
     throw new Error('useToast must be used within ToastProvider');
   }
   return context;
+}
+
+// Scoped feedback leaves with its screen and replaces the previous selection.
+export function useLocalToast() {
+  const [notice, setNotice] = useState<ToastData | null>(null);
+  const sequence = useRef(0);
+  const show = (message: string, type: ToastType = 'info') =>
+    setNotice({ id: String(++sequence.current), message, type });
+  const clear = () => setNotice(null);
+  const toast = notice && (
+    <div className="toast-stack toast-local">
+      <Toast key={notice.id} message={notice.message} type={notice.type} onClose={clear} />
+    </div>
+  );
+  return { show, toast, clear };
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -67,16 +82,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={{ showToast, showConfirm }}>
       {children}
       
-      {/* Render Toasts */}
-      {toasts.map(toast => (
-        <Toast
-          key={toast.id}
-          message={toast.message}
-          type={toast.type}
-          duration={toast.duration}
-          onClose={() => removeToast(toast.id)}
-        />
-      ))}
+      {toasts.length > 0 && (
+        <div className="toast-stack">
+          {toasts.slice(0, 3).map(toast => (
+            <Toast key={toast.id} message={toast.message} type={toast.type}
+              duration={toast.duration} onClose={() => removeToast(toast.id)} />
+          ))}
+        </div>
+      )}
 
       {/* Render Confirm Dialog */}
       {confirm && (

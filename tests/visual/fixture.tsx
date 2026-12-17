@@ -3,7 +3,8 @@ import '@/index.css';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '@/infra/auth/AuthContext';
-import { ToastProvider } from '@/components/Toast/ToastContainer';
+import { useEffect } from 'react';
+import { ToastProvider, useToast } from '@/components/Toast/ToastContainer';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { Game } from '@/components/Game';
 import { GameStartScreen } from '@/components/GameStartScreen';
@@ -82,8 +83,17 @@ const tick = window.setInterval(() => {
     setTimeout(() => { document.body.dataset.ready = 'yes'; }, 140);
   }
 }, 12);
+function ToastExamples() {
+  const { showToast } = useToast();
+  useEffect(() => {
+    showToast('Einstellungen gespeichert! ✅', 'success', 6000);
+    showToast('⚠️ Nur ein Teil der Änderungen wurde gespeichert. Prüfe deine Verbindung und versuche es erneut.', 'warning', 6000);
+    showToast('❌ Kapitel konnte nicht geladen werden.', 'error', 6000);
+  }, [showToast]);
+  return null;
+}
 const noAction = () => {};
-const view = ['galaxy','settings','sliders','export'].includes(scene)
+const view = ['galaxy','settings','sliders','export','toasts'].includes(scene)
   ? <GalaxyUniverseView initialFocusedPlanetId="topic0" onPlanetSelect={(_, theme) => {
     document.body.dataset.selected = theme.id;
   }}/>
@@ -94,5 +104,5 @@ const view = ['galaxy','settings','sliders','export'].includes(scene)
     : <Game universe={universe} theme={themes[0]} chapterId="c0" startItemId="c0-1"
         mode={scene === 'learn' ? 'lernmodus' : 'shooter'} onExit={noAction}/>;
 createRoot(document.getElementById('root')!).render(
-  <MemoryRouter><AuthProvider><ToastProvider>{view}</ToastProvider></AuthProvider></MemoryRouter>,
+  <MemoryRouter><AuthProvider><ToastProvider>{view}{scene === 'toasts' && <ToastExamples />}</ToastProvider></AuthProvider></MemoryRouter>,
 );

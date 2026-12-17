@@ -4,7 +4,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/infra/auth/AuthContext';
-import { useToast } from './Toast/ToastContainer';
+import { useLocalToast, useToast } from './Toast/ToastContainer';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import type { UISettings, GameplaySettings, GameplayPreset } from '@/types/progress.types';
 import { getCurrentPdfSelection } from '@/utils/pdfSelection';
@@ -22,10 +22,15 @@ type TabType = 'settings' | 'gameplay' | 'export';
 const APP_VERSION = '0.8.7';
 const APP_LAST_UPDATE_LABEL = '2. Apr. 2026';
 
-export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
+export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose: closeSettings }) => {
   const navigate = useNavigate();
   const { user, isVerified, signOut } = useAuth();
   const { showToast } = useToast();
+  const feedback = useLocalToast();
+  const onClose = () => {
+    feedback.clear();
+    closeSettings();
+  };
   
   const [activeTab, setActiveTab] = useState<TabType>('settings');
   const [username, setUsername] = useState<string>('');
@@ -147,11 +152,11 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
   const handleLogout = async () => {
     try {
       await signOut();
-      showToast('Erfolgreich ausgeloggt! 👋', 'success');
+      showToast('Abgemeldet.', 'success');
       onClose();
       navigate('/');
     } catch (error) {
-      showToast('Fehler beim Logout', 'error');
+      feedback.show('Abmelden fehlgeschlagen.', 'error');
       console.error('Logout error:', error);
     }
   };
@@ -173,10 +178,10 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
       };
       await localProgressProvider.saveUISettings(updatedSettings);
 
-      showToast('Einstellungen gespeichert! ✅', 'success');
+      showToast('Einstellungen gespeichert.', 'success');
       onClose();
     } catch (error) {
-      showToast('Fehler beim Speichern', 'error');
+      feedback.show('Speichern fehlgeschlagen.', 'error');
       console.error('Failed to save settings:', error);
     }
   };
@@ -533,6 +538,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
           WordRush {APP_VERSION} · Stand {APP_LAST_UPDATE_LABEL}
         </p>
       </div>
+      {feedback.toast}
     </dialog>
   );
 };

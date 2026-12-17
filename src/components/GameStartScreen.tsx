@@ -170,9 +170,9 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
         // Show toast notification for preset change
         const presetMessages: Record<GameplayPreset, string> = {
           zen: 'Zen · Die Wörter stehen still.',
-          easy: 'Easy · Bis zu 6 Wörter, langsam',
-          medium: 'Medium · Bis zu 10 Wörter',
-          hard: 'Hard · Bis zu 16 Wörter, schnell',
+          easy: 'Easy · Langsam, bis 6 Wörter',
+          medium: 'Medium · Bis zu 10 Wörter.',
+          hard: 'Hard · Schnell, bis 16 Wörter',
           custom: 'Benutzerdefinierte Einstellungen'
         };
         

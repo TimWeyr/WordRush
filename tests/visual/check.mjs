@@ -79,10 +79,12 @@ function connect() {
 
 const cases = [
   ['play',390,844], ['play',1100,700], ['learn',320,640], ['galaxy',390,844],
-  ['galaxy',1100,700], ['planet',390,844], ['launch',390,844], ['pause',740,360],
-  ['context',740,360], ['launch',320,640],
+  ['galaxy',1100,700], ['planet',390,844], ['pause',740,360],
+  ['context',740,360],
   ['dense',390,844], ['dense',1232,960], ['settings',390,844], ['sliders',1100,800],
   ['settings',320,640], ['sliders',320,640], ['export',390,844], ['toasts',320,640], ['toasts',1100,700],
+  // Launch clicks save the chosen difficulty in this temporary profile.
+  ['launch',390,844], ['launch',320,640],
 ];
 try {
   await new Promise((ok, fail) => {

@@ -21,7 +21,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/infra/auth/AuthContext';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
-import { useLocalToast } from './Toast/ToastContainer';
+import { useLocalToast } from './Toast/useLocalToast';
 import type { GameplayPreset } from '@/types/progress.types';
 import './GameStartScreen.css';
 
@@ -170,9 +170,9 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
         // Show toast notification for preset change
         const presetMessages: Record<GameplayPreset, string> = {
           zen: 'Zen · Die Wörter stehen still.',
-          easy: 'Easy · Langsam, bis 6 Wörter',
-          medium: 'Medium · Bis zu 10 Wörter.',
-          hard: 'Hard · Schnell, bis 16 Wörter',
+          easy: 'Easy · Langsam · Max. 6 Wörter',
+          medium: 'Medium · Normal · Max. 10 Wörter',
+          hard: 'Hard · Schnell · Max. 16 Wörter',
           custom: 'Benutzerdefinierte Einstellungen'
         };
         

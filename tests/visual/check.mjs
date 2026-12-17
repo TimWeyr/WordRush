@@ -138,6 +138,10 @@ try {
         const toasts = [...document.querySelectorAll('.toast')];
         const launch = '${view}' === 'launch';
         if (launch && !document.querySelector('.toast-info')?.textContent.includes('Easy')) return false;
+        if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+          const offset = parseFloat(getComputedStyle(document.querySelector('.toast-countdown')).strokeDashoffset);
+          if (!(offset > 0 && offset < 1)) return false;
+        }
         if (!launch && !document.querySelector('.toast-error [role=alert]')) return false;
         let edge = 0;
         return toasts.length === (launch ? 1 : 3) && toasts.every(node => {
@@ -152,7 +156,6 @@ try {
       if (!valid) failures++;
       const snap = await send('Page.captureScreenshot',{format:'jpeg',quality:85});
       await writeFile(join(dir,'feedback-'+view+width+'.jpg'),snap.data,'base64');
-      for (const chunk of snap.data.match(/.{1,4096}/g)) console.log('FRAME-'+view+width+' '+chunk);
       if (view === 'launch' && width === 390) {
         // With keyboard focus the clock pauses, then resumes for the remaining time.
         await evaluate("document.querySelector('.toast-close')?.focus()");

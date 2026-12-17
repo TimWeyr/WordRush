@@ -4,7 +4,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/infra/auth/AuthContext';
-import { useLocalToast, useToast } from './Toast/ToastContainer';
+import { useToast } from './Toast/ToastContainer';
+import { useLocalToast } from './Toast/useLocalToast';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import type { UISettings, GameplaySettings, GameplayPreset } from '@/types/progress.types';
 import { getCurrentPdfSelection } from '@/utils/pdfSelection';

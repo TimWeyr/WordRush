@@ -83,7 +83,7 @@ const tick = window.setInterval(() => {
     setTimeout(() => { document.body.dataset.ready = 'yes'; }, 140);
   }
 }, 12);
-function ToastExamples() {
+export function ToastExamples() {
   const { showToast } = useToast();
   useEffect(() => {
     showToast('Einstellungen gespeichert! ✅', 'success', 6000);

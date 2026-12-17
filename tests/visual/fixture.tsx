@@ -1,0 +1,74 @@
+// Standalone Vite fixture. No changes to the production entry or the content store.
+import '@/index.css';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import { AuthProvider } from '@/infra/auth/AuthContext';
+import { ToastProvider } from '@/components/Toast/ToastContainer';
+import { jsonLoader } from '@/infra/utils/JSONLoader';
+import { Game } from '@/components/Game';
+import { GameStartScreen } from '@/components/GameStartScreen';
+import { GalaxyPlanetView } from '@/components/GalaxyPlanetView';
+import { GalaxyUniverseView } from '@/components/GalaxyUniverseView';
+import { randomSource } from '@/effects/DeepSpace';
+
+const scene = location.search.slice(1);
+const mobile = innerWidth < 500;
+if (mobile) Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 });
+Math.random = randomSource(923);
+const settings = { colorPrimary: '#8c7cfa', colorAccent: '#58d8ff', backgroundGradient: ['#482a97','#0b1c42'] };
+const universe = { ...settings, id: 'psychiatrie', name: 'Psychiatrie', available: true };
+const chapters = Object.fromEntries(['Wahrnehmung','Orientierung','Denken','Gedächtnis','Antrieb','Affektivität'].map((title, i) =>
+  ['c' + i, { ...settings, id:'c'+i, title, name:title }]));
+const colors = ['#5b87fd','#67cbd4','#ff9f61','#ff719c','#aa93f2','#3bc7d8'];
+const themes = Array.from({length: 16}, (_, i) => ({
+  ...settings, id:'topic' + i, name: i === 0 ? 'Psychopathologischer Befund' : 'Thema ' + i,
+  colorPrimary: colors[i % colors.length], chapters,
+}));
+const word = (text: string, x: number, speed: number) => ({
+  entry: { word:text, type:'text' }, spawnPosition:x, spawnSpread:0, speed, points:100, pattern:'linear_inward',
+  damage:1, redirect:'', context:'', visual:{},
+});
+Object.assign(jsonLoader, {
+  loadUniversesList: async () => [universe],
+  loadGalaxyView: async () => ({ok:true, data:{ universe, themes }}),
+  loadChapter: async (_world: string, _theme: string, chapter: string) => Array.from({length: 12}, (_, i) => ({
+    id:chapter + '-' + i, chapter, theme:themes[0].id, level:1, freeTier:true,
+    base:{word:'Störungen der Wahrnehmung',type:'text',visual:{}},
+    correct:[word('Illusion',0.79,0.9),word('Halluzination',0.23,1.05)],
+    distractors:[word('Gedankenlautwerden',0.5,1.05),word('Antriebshemmung',0.09,0.85),
+      word('Amnesie',0.74,1), word('Orientierungsstörung',0.93,0.97)],
+    meta:{difficultyScaling:{speedMultiplierPerReplay:1.1,colorContrastFade:false}},
+  })),
+});
+
+// Advance only the test document's frame clock. Timers, CSS measurement and React run normally.
+let clock = performance.now();
+let frames = 0;
+const callbacks = new Map<number, FrameRequestCallback>();
+let sequence = 0;
+window.requestAnimationFrame = fn => { callbacks.set(++sequence, fn); return sequence; };
+window.cancelAnimationFrame = id => { callbacks.delete(id); };
+const tick = window.setInterval(() => {
+  if (!callbacks.size) return;
+  if (!frames) clock = performance.now();
+  const next = Array.from(callbacks.values());
+  callbacks.clear();
+  clock += 50;
+  for (const fn of next) fn(clock);
+  if (++frames >= (innerHeight < 500 ? 47 : 82)) {
+    window.clearInterval(tick);
+    if (scene === 'pause') document.querySelector<HTMLButtonElement>('.pause-button')?.click();
+    setTimeout(() => { document.body.dataset.ready = 'yes'; }, 140);
+  }
+}, 12);
+const noAction = () => {};
+const view = scene === 'galaxy' ? <GalaxyUniverseView onPlanetSelect={noAction}/>
+  : scene === 'planet' || scene === 'launch'
+    ? <><GalaxyPlanetView universe={universe} theme={themes[0]} mode="shooter" onBack={noAction} onStart={noAction}/>
+      {scene === 'launch' && <GameStartScreen name="Wahrnehmung" itemCount={12} colorPrimary={settings.colorPrimary}
+        onConfirm={noAction} onCancel={noAction}/>}</>
+    : <Game universe={universe} theme={themes[0]} chapterId="c0" startItemId="c0-1"
+        mode={scene === 'learn' ? 'lernmodus' : 'shooter'} onExit={noAction}/>;
+createRoot(document.getElementById('root')!).render(
+  <MemoryRouter><AuthProvider><ToastProvider>{view}</ToastProvider></AuthProvider></MemoryRouter>,
+);

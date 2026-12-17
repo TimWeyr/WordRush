@@ -1,0 +1,73 @@
+.galaxy-universe-view, .galaxy-planet-view {
+  --side:max(18px,env(safe-area-inset-left),env(safe-area-inset-right));
+  --top:calc(16px + env(safe-area-inset-top));
+  position:relative;
+  width:100vw;
+  height:100vh;
+  height:100dvh;
+  overflow:hidden;
+  background:#050b1b;
+  font-family:system-ui,sans-serif;
+}
+canvas.galaxy-universe-canvas, canvas.galaxy-planet-canvas {
+  width:100%;
+  height:100%;
+  border:none;
+  box-shadow:none;
+  cursor:grab;
+  touch-action:none;
+}
+.galaxy-universe-canvas:active, .galaxy-planet-canvas:active { cursor:grabbing }
+.galaxy-planet-controls, .galaxy-universe-controls {
+  position:absolute;
+  z-index:10;
+  top:var(--top);
+  left:var(--side);
+  right:calc(var(--side) + 56px);
+  display:flex;
+  align-items:center;
+  gap:12px;
+  pointer-events:none;
+}
+.galaxy-planet-controls .back-button, .galaxy-universe-controls .universe-select,
+.galaxy-planet-view .settings-icon-button, .galaxy-universe-view .settings-icon-button {
+  pointer-events:auto;
+  height:44px;
+  color:#e4efff;
+  border:1px solid #99bff345;
+  background-color:#101e3cec;
+  background-image:none;
+  border-radius:12px;
+  padding:0 15px;
+  box-shadow:inset 0 1px #ffffff12,0 6px 24px #02061b40;
+  font:550 15px system-ui, sans-serif;
+  letter-spacing:0;
+  text-transform:none;
+  cursor:pointer;
+}
+.galaxy-planet-view .settings-icon-button, .galaxy-universe-view .settings-icon-button {
+  position:absolute;
+  right:var(--side);
+  top:var(--top);
+  z-index:11;
+  width:44px;
+  padding:0;
+  display:grid;
+  place-items:center;
+}
+:is(.galaxy-universe-view,.galaxy-planet-view) :is(.settings-icon-button,.back-button,.universe-select):hover {
+  background:#1b3657; border-color:#8dd9ff;
+}
+:is(.galaxy-universe-view,.galaxy-planet-view) :is(.settings-icon-button,.back-button,.universe-select):focus-visible {
+  outline:2px solid #9deaff;
+  outline-offset:3px;
+}
+@media (max-width:540px) {
+  .galaxy-universe-view,.galaxy-planet-view { --side:max(12px,env(safe-area-inset-left),env(safe-area-inset-right)); --top:calc(10px + env(safe-area-inset-top)) }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .galaxy-planet-canvas { animation:intoOrbit .42s cubic-bezier(.15,.55,.3,1) }
+  .galaxy-universe-canvas { animation:outOfOrbit .45s ease-out }
+  @keyframes intoOrbit { from { opacity:.2; transform:scale(.91) } }
+  @keyframes outOfOrbit { from { opacity:.2; transform:scale(1.13) } }
+}

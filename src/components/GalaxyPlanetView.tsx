@@ -11,6 +11,8 @@
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { GameLoop } from '@/core/GameLoop';
+import { paintWorld } from '@/effects/Worlds';
+import { paintSpace } from '@/effects/DeepSpace';
 import { Renderer } from '@/core/Renderer';
 import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
 import { GalaxyCamera } from '@/logic/GalaxyCamera';
@@ -25,6 +27,7 @@ import { GameStartScreen } from './GameStartScreen';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { GameMode } from '@/types/game.types';
 import type { LearningState } from '@/types/progress.types';
+import './GalaxyChrome.css';
 import './GalaxyPlanetView.css';
 
 // ============================================================================
@@ -399,9 +402,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     
     renderer.clear();
     
-    // Render background gradient
-    const gradient = theme.backgroundGradient || universe.backgroundGradient;
-    renderer.renderGradientBackground(gradient);
+    paintSpace(renderer.getContext(), universe.id, theme.colorPrimary);
     
     const planet = planetLayoutRef.current;
     if (!planet) return;
@@ -455,15 +456,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     const ctx = renderer.getContext();
     const screenPos = camera.worldToScreen({ x: planet.x, y: planet.y });
     ctx.save();
-    ctx.fillStyle = theme.colorPrimary;
-    ctx.beginPath();
-    ctx.arc(screenPos.x, screenPos.y, planet.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 20px Arial';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(theme.icon || '🌍', screenPos.x, screenPos.y);
+    paintWorld(ctx, screenPos.x, screenPos.y, planet.radius, theme.id, theme.colorPrimary);
     const themeShare = allItems.length > 0
       ? getChapterScore(theme.id, allItems, learningState).percentage / 100
       : 0;
@@ -949,8 +942,11 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   
   return (
     <div className="galaxy-planet-view">
-      <button className="settings-icon-button" onClick={() => setSettingsOpen(true)} title="Settings">
-        ⚙️
+      <button className="settings-icon-button" onClick={() => setSettingsOpen(true)} title="Einstellungen" aria-label="Einstellungen">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+          <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h5m4 0h9"/>
+          <circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>
+        </svg>
       </button>
       <Settings isOpen={settingsOpen} onClose={() => {
         setSettingsOpen(false);
@@ -960,9 +956,9 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       
       <div className="galaxy-planet-controls">
         <button onClick={onBack} className="back-button" title="Zurück zur Übersicht">
-          ⬅️ Zurück
+          ← Zurück
         </button>
-        <span className="planet-title">{theme.icon} {theme.name}</span>
+        <span className="planet-title">{theme.name}</span>
       </div>
       
       <canvas

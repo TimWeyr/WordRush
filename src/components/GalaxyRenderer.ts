@@ -8,7 +8,8 @@ import type { Item, Universe } from '@/types/content.types';
 import type { LearningState } from '@/types/progress.types';
 import { getItemScore, getLevelScore } from '@/utils/ScoreCalculator';
 import { getItemColor, getItemSize, getItemEffects, getPlanetGlowIntensity, getRingColorWithSaturation } from '@/utils/ScoreVisualization';
-import { adjustColorForContrast, getBackgroundColorAtPosition } from '@/utils/ColorContrast';
+import { paintSpace, glow } from '@/effects/DeepSpace';
+import { paintWorld, paintSun } from '@/effects/Worlds';
 
 export interface RenderContext {
   renderer: Renderer;
@@ -72,11 +73,7 @@ export function renderPlanet(
     ctx.fill();
   }
   
-  // Render planet circle
-  ctx.fillStyle = planet.theme.colorPrimary;
-  ctx.beginPath();
-  ctx.arc(screenPos.x, screenPos.y, radius, 0, Math.PI * 2);
-  ctx.fill();
+  paintWorld(ctx, screenPos.x, screenPos.y, radius, planet.id, planet.theme.colorPrimary);
   
   // Render selection ring
   if (isSelected) {
@@ -89,13 +86,7 @@ export function renderPlanet(
     ctx.setLineDash([]);
   }
   
-  // Render planet icon/text
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 20px Arial';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(planet.theme.icon || '🌍', screenPos.x, screenPos.y);
-  
+
   // Render planet name on touch devices (always visible, to the left of planet)
   const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   if (isTouchDevice) {
@@ -152,61 +143,8 @@ export function renderMoon(
   
   ctx.save();
   
-  // Get gradient colors from chapter config (or fallback to theme/universe colors)
-  const gradientColors = moon.chapter?.backgroundGradient;
-  let fillStyle: string | CanvasGradient;
-  
-  if (gradientColors && gradientColors.length > 0) {
-    // Create radial gradient with angle-based offset
-    // The gradient center is shifted in the direction of the moon's angle (away from planet)
-    // This creates a directional lighting effect
-    const gradientOffset = radius * 0.4; // Offset distance (40% of radius)
-    const gradientCenterX = screenPos.x + Math.cos(moon.angle) * gradientOffset;
-    const gradientCenterY = screenPos.y + Math.sin(moon.angle) * gradientOffset;
-    
-    // Create radial gradient
-    const gradient = ctx.createRadialGradient(
-      gradientCenterX, gradientCenterY, 0, // Inner circle (center)
-      screenPos.x, screenPos.y, radius * 1.5 // Outer circle (extends beyond moon)
-    );
-    
-    // Add color stops - distribute evenly across available colors
-    const colorCount = gradientColors.length;
-    if (colorCount === 1) {
-      // Single color: solid fill
-      gradient.addColorStop(0, gradientColors[0]);
-      gradient.addColorStop(1, gradientColors[0]);
-    } else {
-      // Multiple colors: distribute stops evenly
-      for (let i = 0; i < colorCount; i++) {
-        const stop = i / (colorCount - 1);
-        gradient.addColorStop(stop, gradientColors[i]);
-      }
-    }
-    
-    fillStyle = gradient;
-  } else {
-    // Fallback: Use theme colorPrimary or default blue
-    // Try to get from planet theme via context
-    let fallbackColor = '#7bb3f0'; // Default blue
-    
-    // Try to find planet theme from context
-    for (const planet of context.planetLayouts) {
-      const moons = context.moonLayouts.get(planet.id) || [];
-      if (moons.some(m => m.id === moon.id)) {
-        fallbackColor = planet.theme.colorPrimary || fallbackColor;
-        break;
-      }
-    }
-    
-    fillStyle = fallbackColor;
-  }
-  
-  // Render moon circle with gradient
-  ctx.fillStyle = fillStyle;
-  ctx.beginPath();
-  ctx.arc(screenPos.x, screenPos.y, radius, 0, Math.PI * 2);
-  ctx.fill();
+  paintWorld(ctx, screenPos.x, screenPos.y, radius, moon.chapterId,
+    moon.chapter?.backgroundGradient?.[0] || '#88b2f3', true);
   
   // Render selection ring
   if (isSelected) {
@@ -232,7 +170,7 @@ export function renderMoonLabel(
   moon: MoonLayout,
   context: RenderContext
 ): void {
-  const { renderer, camera, universe } = context;
+  const { renderer, camera } = context;
   const ctx = renderer.getContext();
   
   const screenPos = camera.worldToScreen({ x: moon.x, y: moon.y });
@@ -242,33 +180,8 @@ export function renderMoonLabel(
   // Get moon name (chapter title or chapterId)
   const moonName = moon.chapter?.title || moon.chapterId;
   
-  // Find planet colors and gradient for text and shadow
-  let textColor = universe?.colorPrimary || '#4a90e2';
-  let shadowColor = universe?.colorAccent || '#7bb3f0';
-  let gradient = universe?.backgroundGradient || ['#1a3a5f', '#2d5a8a'];
-  
-  for (const planet of context.planetLayouts) {
-    const moons = context.moonLayouts.get(planet.id) || [];
-    if (moons.some(m => m.id === moon.id)) {
-      textColor = planet.theme.colorPrimary;
-      shadowColor = planet.theme.colorAccent;
-      // Use theme gradient if available, otherwise universe gradient
-      gradient = planet.theme.backgroundGradient || gradient;
-      break;
-    }
-  }
-  
-  // Calculate background color at moon's Y position
-  const backgroundColor = getBackgroundColorAtPosition(
-    gradient,
-    screenPos.y,
-    ctx.canvas.height
-  );
-  
-  // Adjust colors for sufficient contrast with background
-  // Using lower thresholds to preserve original colors more often
-  textColor = adjustColorForContrast(textColor, backgroundColor, 1.5); // Relaxed threshold
-  shadowColor = adjustColorForContrast(shadowColor, backgroundColor, 2.0); // Even lower for shadow
+  const textColor = '#e3efff';
+  const shadowColor = '#03071a';
   
   // Responsive font size based on screen width (fixed size, not scaled by zoom)
   const screenWidth = ctx.canvas.width;
@@ -392,7 +305,7 @@ export function renderProgressArc(
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineWidth = Math.min(4.5, Math.max(2.5, radius * 0.07));
-  ctx.strokeStyle = 'rgba(255, 224, 138, 0.45)';
+  ctx.strokeStyle = 'rgba(160, 203, 255, 0.24)';
   ctx.beginPath();
   ctx.arc(x, y, ringRadius, 0, Math.PI * 2);
   ctx.stroke();
@@ -487,7 +400,7 @@ export function renderConnectionLines(
   const planetScreen = camera.worldToScreen({ x: planet.x, y: planet.y });
   
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)'; // Increased from 0.2 - brighter lines
+  ctx.strokeStyle = 'rgba(160, 204, 255, 0.19)';
   ctx.lineWidth = 1;
   
   for (const moon of moons) {
@@ -538,104 +451,14 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
 // UNIVERSE VIEW RENDERING (Sun, Orbit, Focused Planets)
 // ============================================================================
 
-/**
- * Render the sun at bottom-left corner (25% visible)
- * @param sunImagePath - Path to sun SVG (already loaded)
- * @param sunImage - HTMLImageElement or null if not loaded
- * @param context - Render context
- */
-export function renderSun(
-  sunImage: HTMLImageElement | null,
-  context: RenderContext
-): void {
-  const { renderer } = context;
-  const ctx = renderer.getContext();
-  const canvas = ctx.canvas;
-  
-  // Sun position: bottom-left corner (center at 0, canvas.height)
-  // We want 25% visible, so 75% is off-screen
-  const sunSize = 400; // Full size of sun
-  const sunRadius = sunSize / 2;
-  
-  // Center of sun at exact corner (0, canvas.height)
-  const sunCenterX = 0;
-  const sunCenterY = canvas.height;
-  
-  // Top-left corner for drawing (image/rect drawing starts at top-left)
-  const sunX = sunCenterX - sunRadius;
-  const sunY = sunCenterY - sunRadius;
-  
-  ctx.save();
-  
-  if (sunImage && sunImage.complete) {
-    // Render sun image
-    ctx.globalAlpha = 0.9;
-    ctx.drawImage(sunImage, sunX, sunY, sunSize, sunSize);
-  } else {
-    // Fallback: render simple circle (centered at corner)
-    ctx.fillStyle = '#FFD700';
-    ctx.globalAlpha = 0.8;
-    ctx.beginPath();
-    ctx.arc(sunCenterX, sunCenterY, sunRadius, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  
-  ctx.restore();
+export function renderSun(context: RenderContext): void {
+  paintSun(context.renderer.getContext());
 }
 
-/**
- * Render radial gradient background from sun position
- * @param universe - Current universe (for colors)
- * @param context - Render context
- */
-export function renderUniverseBackground(
-  universe: Universe,
-  context: RenderContext
-): void {
-  const { renderer } = context;
-  const ctx = renderer.getContext();
-  const canvas = ctx.canvas;
-  
-  // Sun position for gradient center
-  const sunX = 0;
-  const sunY = canvas.height;
-  
-  // Create radial gradient from sun
-  const gradient = ctx.createRadialGradient(
-    sunX, sunY, 0,
-    sunX, sunY, Math.max(canvas.width, canvas.height) * 1.5
-  );
-  
-  // Parse colorPrimary and colorAccent to RGB
-  const parseHex = (hex: string) => {
-    const clean = hex.replace('#', '');
-    return {
-      r: parseInt(clean.substring(0, 2), 16),
-      g: parseInt(clean.substring(2, 4), 16),
-      b: parseInt(clean.substring(4, 6), 16)
-    };
-  };
-  
-  const primary = parseHex(universe.colorPrimary);
-  const accent = parseHex(universe.colorAccent);
-  
-  // Gradient stops: sun → accent → primary → black
-  gradient.addColorStop(0, `rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.8)`);
-  gradient.addColorStop(0.3, `rgba(${accent.r}, ${accent.g}, ${accent.b}, 0.6)`);
-  gradient.addColorStop(0.6, `rgba(${Math.floor(accent.r * 0.5)}, ${Math.floor(accent.g * 0.5)}, ${Math.floor(accent.b * 0.5)}, 0.4)`);
-  gradient.addColorStop(1, 'rgba(0, 0, 0, 0.95)');
-  
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+export function renderUniverseBackground(universe: Universe, context: RenderContext): void {
+  paintSpace(context.renderer.getContext(), universe.id, universe.colorPrimary);
 }
 
-/**
- * Render planet orbit circle (full 360°)
- * @param orbitRadius - Radius of the orbit
- * @param centerX - Center X of orbit (typically 0 for bottom-left)
- * @param centerY - Center Y of orbit (typically screen height for bottom-left)
- * @param context - Render context
- */
 export function renderPlanetOrbit(
   orbitRadius: number,
   centerX: number,
@@ -646,9 +469,9 @@ export function renderPlanetOrbit(
   const ctx = renderer.getContext();
   
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+  ctx.strokeStyle = 'rgba(169, 214, 255, 0.39)';
   ctx.lineWidth = 1;
-  ctx.setLineDash([5, 10]);
+  ctx.setLineDash([2, 6]);
   ctx.beginPath();
   // Draw full circle (0 to 2π)
   ctx.arc(centerX, centerY, orbitRadius, 0, Math.PI * 2);
@@ -674,43 +497,20 @@ export function renderUniversePlanet(
   
   ctx.save();
   
-  // Glow effect for focused planet
+  const { x, y, radius } = planet;
   if (isFocused) {
-    const glowRadius = planet.radius * 3;
-    const hex = planet.theme.colorPrimary.replace('#', '');
-    const r = parseInt(hex.substring(0, 2), 16);
-    const g = parseInt(hex.substring(2, 4), 16);
-    const b = parseInt(hex.substring(4, 6), 16);
-    
-    const gradient = ctx.createRadialGradient(
-      planet.x, planet.y, 0,
-      planet.x, planet.y, glowRadius
-    );
-    gradient.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.8)`);
-    gradient.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, 0.4)`);
-    gradient.addColorStop(1, 'transparent');
-    
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    ctx.arc(planet.x, planet.y, glowRadius, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  
-  // Planet circle (brighter if focused)
-  ctx.fillStyle = planet.theme.colorPrimary;
-  ctx.globalAlpha = isFocused ? 1.0 : 0.7;
-  ctx.beginPath();
-  ctx.arc(planet.x, planet.y, planet.radius, 0, Math.PI * 2);
-  ctx.fill();
-  
-  // Planet icon
-  ctx.globalAlpha = 1.0;
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 24px Arial';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(planet.theme.icon || '🌍', planet.x, planet.y);
-  renderProgressArc(ctx, planet.x, planet.y, planet.radius, progress);
+    glow(ctx, x, y, radius * 2.85, '#718aff63');
+    ctx.strokeStyle = '#a4eaff';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2;
+      ctx.beginPath();
+      ctx.arc(x, y, radius + 14, a - 0.18, a + 0.18);
+      ctx.stroke();
+    }
+  } else ctx.globalAlpha = 0.86;
+  paintWorld(ctx, x, y, radius, planet.id, planet.theme.colorPrimary);
+  renderProgressArc(ctx, x, y, radius, progress);
   
   ctx.restore();
 }
@@ -732,62 +532,25 @@ export function renderPlanetNameLabel(
   
   ctx.save();
   
-  // Position: top-right area
-  const padding = 20;
-  const maxWidth = canvas.width - padding * 2; // Available width for text
-  const x = canvas.width - padding;
-  const y = 60; // Below controls
-  
-  // Responsive font size (smaller on mobile)
-  const isMobile = canvas.width < 768;
-  const fontSize = isMobile ? 20 : 28;
-  const lineHeight = fontSize * 1.2;
-  
-  // Text style
-  ctx.fillStyle = universe.colorPrimary;
-  ctx.font = `bold ${fontSize}px Arial, sans-serif`;
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'top';
-  
-  // Shadow for readability
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
-  ctx.shadowBlur = 8;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 0;
-  
-  // Text wrapping for mobile (if text is too long)
-  if (isMobile) {
-    const words = planetName.split(' ');
-    const lines: string[] = [];
-    let currentLine = '';
-    
-    for (const word of words) {
-      const testLine = currentLine ? `${currentLine} ${word}` : word;
-      const metrics = ctx.measureText(testLine);
-      
-      if (metrics.width > maxWidth && currentLine) {
-        // Current line is full, start new line
-        lines.push(currentLine);
-        currentLine = word;
-      } else {
-        currentLine = testLine;
-      }
-    }
-    
-    // Add last line
-    if (currentLine) {
-      lines.push(currentLine);
-    }
-    
-    // Render each line, right-aligned
-    lines.forEach((line, index) => {
-      ctx.fillText(line, x, y + index * lineHeight);
-    });
-  } else {
-    // Desktop: single line, no wrapping
-    ctx.fillText(planetName, x, y);
+  const maxWidth = Math.max(1, canvas.width - 44);
+  const x = canvas.width / 2;
+  const compact = canvas.height < 500;
+  const y = compact ? 76 : Math.min(canvas.height * 0.28, 180);
+  const size = compact ? 16 : canvas.width < 600 ? 23 : 32;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = '#050921';
+  ctx.shadowBlur = 10;
+  if (!compact) {
+    ctx.fillStyle = '#a3c9f8';
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.fillText(universe.name.toUpperCase() + '   /   THEMA', x, y - size - 6, maxWidth);
   }
-  
+  ctx.fillStyle = '#f2f8ff';
+  ctx.font = '650 ' + size + 'px system-ui, sans-serif';
+  wrapText(ctx, planetName, maxWidth).forEach((line, i) => {
+    ctx.fillText(line, x, y + i * size * 1.16, maxWidth);
+  });
   ctx.restore();
 }
 

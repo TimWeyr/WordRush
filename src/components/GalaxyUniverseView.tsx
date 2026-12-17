@@ -22,6 +22,7 @@ import { Settings } from './Settings';
 import { GameStartScreen } from './GameStartScreen';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { GameMode } from '@/types/game.types';
+import './GalaxyChrome.css';
 import './GalaxyUniverseView.css';
 
 // ============================================================================
@@ -90,7 +91,6 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   const [universes, setUniverses] = useState<Array<{ id: string; name: string; icon: string; available: boolean }>>([]);
   const [selectedUniverse, setSelectedUniverse] = useState<Universe | null>(null);
   const [themes, setThemes] = useState<Theme[]>([]);
-  const [sunImage, setSunImage] = useState<HTMLImageElement | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   
   // ============================================================================
@@ -277,8 +277,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     setSelectedUniverse(fullUniverse);
     setThemes(loadedThemes);
     
-    // Load sun image
-    loadSunImage(universeId);
+
     
     // Rotate to focus planet (or first planet if no focus specified)
     if (renderer && loadedThemes.length > 0) {
@@ -347,27 +346,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     console.log(`🎉 [Preload] All themes cached! Planet View will be instant.`);
   };
   
-  const loadSunImage = (universeId: string) => {
-    const img = new Image();
-    
-    // Try universe-specific sun first
-    img.src = `/assets/sun/${universeId}_sun.svg`;
-    
-    img.onload = () => {
-      setSunImage(img);
-    };
-    
-    img.onerror = () => {
-      // Fallback to default sun
-      const fallbackImg = new Image();
-      fallbackImg.src = '/assets/sun/default_sun.svg';
-      fallbackImg.onload = () => setSunImage(fallbackImg);
-      fallbackImg.onerror = () => {
-        console.warn('Failed to load sun image (fallback)');
-        setSunImage(null);
-      };
-    };
-  };
+
   
   // ============================================================================
   // SUN CLICK HANDLER (Universe Chaotic Mode)
@@ -594,7 +573,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     renderUniverseBackground(selectedUniverse, renderContext);
     
     // Layer 2: Sun (fixed at bottom-left, no rotation needed as orbit center is at sun)
-    renderSun(sunImage, renderContext);
+    renderSun(renderContext);
     
     // Layer 3: Planet orbit (centered at bottom-left)
     // Calculate orbit radius (same as in calculateLayouts)
@@ -616,7 +595,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
         renderPlanetNameLabel(focusedPlanet.theme.name, selectedUniverse, renderContext);
       }
     }
-  }, [renderer, selectedUniverse, sunImage]);
+  }, [renderer, selectedUniverse]);
   
   // ============================================================================
   // UPDATE LOOP (Inertia & Snapping)
@@ -970,8 +949,11 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   
   return (
     <div className="galaxy-universe-view">
-      <button className="settings-icon-button" onClick={() => setSettingsOpen(true)} title="Settings">
-        ⚙️
+      <button className="settings-icon-button" onClick={() => setSettingsOpen(true)} title="Einstellungen" aria-label="Einstellungen">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+          <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h5m4 0h9"/>
+          <circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>
+        </svg>
       </button>
       <Settings isOpen={settingsOpen} onClose={() => {
         setSettingsOpen(false);
@@ -991,10 +973,11 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
           value={selectedUniverse?.id || ''}
           onChange={(e) => selectUniverse(e.target.value)}
           className="universe-select"
+          aria-label="Universum auswählen"
         >
           {universes.map(u => (
             <option key={u.id} value={u.id}>
-              {u.icon} {u.name}
+              {u.name}
             </option>
           ))}
         </select>
@@ -1013,13 +996,16 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
         onTouchEnd={handleTouchEnd}
       />
       
+      <div className="orbit-guide" aria-hidden="true">
+        <span>↔</span> Bahn drehen<br/>Planet auswählen
+      </div>
       {/* Sun Hover Tooltip */}
       {hoveredSun && selectedUniverse && (
         <div className="sun-tooltip">
           <div className="sun-tooltip-content">
-            <div className="sun-tooltip-title">🌟 {selectedUniverse.name}</div>
-            <div className="sun-tooltip-subtitle">Universe Chaotic Mode</div>
-            <div className="sun-tooltip-hint">Klicken um alle Themes zu spielen</div>
+            <div className="sun-tooltip-title">{selectedUniverse.name}</div>
+            <div className="sun-tooltip-subtitle">Zufallsflug</div>
+            <div className="sun-tooltip-hint">Alle Themen spielen</div>
           </div>
         </div>
       )}

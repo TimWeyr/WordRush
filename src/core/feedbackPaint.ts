@@ -1,5 +1,13 @@
 import type { PlayMode, RuleResult } from '@/logic/learningRules';
 
+/** Unresolved words have a shared outline in shooter, regardless of their result. */
+export const wordColors = {
+  neutral: '#96caff',
+  solution: '#65f3bd',
+  decoy: '#ff8b89',
+  redirect: '#ffcf80',
+} as const;
+
 export type FeedbackSurface = 'label' | 'body' | 'burst' | 'floating';
 
 /** A semantic result plus where it is drawn. The hex lives only in feedbackColor. */

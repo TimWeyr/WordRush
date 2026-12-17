@@ -87,7 +87,7 @@ canvas.game-canvas {
 @keyframes flightGain { 25% { color:#60ffd1; transform: translateY(-2px); text-shadow:0 0 14px #51f8d3 } }
 @keyframes flightLoss { 30% { color:#ff828c; filter:drop-shadow(0 0 5px #f86f77) } }
 
-.game-container button {
+.game-container :is(.pause-button,.fire-button,.restart-button) {
   display:grid;
   place-items:center;
   padding:0;
@@ -101,7 +101,7 @@ canvas.game-canvas {
   letter-spacing:0;
   -webkit-tap-highlight-color:transparent;
 }
-.game-container button:hover { border-color:#84e6ff; box-shadow:0 0 20px #74cbff22 }
+.game-container :is(.pause-button,.fire-button,.restart-button):hover { border-color:#84e6ff; box-shadow:0 0 20px #74cbff22 }
 .game-container button:focus-visible { outline:2px solid #a0f4ff; outline-offset:3px }
 .game-container .pause-button, .game-container .fire-button {
   position:absolute;

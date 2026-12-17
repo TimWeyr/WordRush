@@ -1,9 +1,9 @@
 // Run with Node 22 and a local install of Chrome. The profile only visits the isolated fixture.
 import { spawn } from 'node:child_process';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { env } from 'node:process';
+import { env, platform } from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 /* global console, setTimeout, clearTimeout */
 import { createServer } from 'vite';
@@ -18,10 +18,15 @@ const server = await createServer({
     'import.meta.env.VITE_SUPABASE_ANON_KEY':'"placeholder"'},
 });
 await server.listen();
-const browser = spawn(env.CHROME_PATH || 'google-chrome', [
+const chrome = env.CHROME_PATH || (platform === 'win32'
+  ? join(env.ProgramFiles || 'C:\\Program Files','Google','Chrome','Application','chrome.exe')
+  : platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
+const profile = join(dir,'profile');
+const browser = spawn(chrome, [
   '--headless', '--disable-gpu', '--disable-background-networking', '--no-first-run',
-  '--user-data-dir=' + dir, '--remote-debugging-pipe', 'about:blank',
+  '--user-data-dir=' + profile, '--remote-debugging-pipe', 'about:blank',
 ], { stdio:['ignore','ignore','pipe','pipe','pipe'] });
+const closed = new Promise(done => browser.once('close', done));
 let diagnostics = '';
 browser.stderr.on('data', data => { diagnostics += data.toString(); });
 browser.on('error', error => { diagnostics = error.message; });
@@ -78,6 +83,10 @@ const cases = [
   ['context',740,360], ['launch',320,640],
 ];
 try {
+  await new Promise((ok, fail) => {
+    browser.once('spawn', ok);
+    browser.once('error', fail);
+  });
   const {send,exceptions,start} = connect();
   await start();
   await send('Runtime.enable');
@@ -112,13 +121,12 @@ try {
     exceptions.length=0;
     const { data } = await send('Page.captureScreenshot',{format:'jpeg',quality:81});
     await writeFile(join(dir,view+width+'.jpg'),data,'base64');
-    if (env.VISUAL_LOG === 'fixture') {
-      for (const chunk of data.match(/.{1,4096}/g)) console.log('FRAME-'+view+width+' '+chunk);
-    }
   }
   console.log('VISUAL screenshots',dir);
   if (failures) throw new Error(failures+' failed visual checks');
 } finally {
   browser.kill();
   await server.close();
+  await closed;
+  await rm(profile, {recursive:true, force:true, maxRetries:3});
 }

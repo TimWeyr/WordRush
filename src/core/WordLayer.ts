@@ -1,3 +1,4 @@
+import { wordColors } from './feedbackPaint';
 import type { Vector2 } from '@/types/game.types';
 
 interface Box { x: number; y: number; width: number; height: number }
@@ -31,8 +32,7 @@ export function placeWord(pos: Vector2, width: number, height: number, canvasWid
   return { x, y, width: w, height };
 }
 
-type Style = 'neutral' | 'solution' | 'decoy' | 'redirect';
-const borders = { neutral: '#96caff', solution: '#65f3bd', decoy: '#ff8b89', redirect: '#ffcf80' };
+type Style = keyof typeof wordColors;
 
 export class WordLayer {
   private boxes: Box[] = [];
@@ -52,7 +52,7 @@ export class WordLayer {
     this.boxes.push(box);
     const {x, y, width: w, height: h} = box;
     const left = x - w / 2, top = y - h / 2;
-    const tint = borders[style];
+    const tint = wordColors[style];
     const aim = clamp(pos.x, left + 6, left + w - 6);
 
     const trail = ctx.createLinearGradient(0, top - 48, 0, top);

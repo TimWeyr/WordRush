@@ -43,26 +43,21 @@ export class Laser extends GameObject {
   }
 
   render(renderer: Renderer): void {
-    // Calculate start point (a bit behind current position for trail effect)
-    const trailLength = 20;
-    const startX = this.position.x - (this.velocity.x / this.speed) * trailLength;
-    const startY = this.position.y - (this.velocity.y / this.speed) * trailLength;
-    
-    // Render laser as a line
-    renderer.renderLine(
-      { x: startX, y: startY },
-      this.position,
-      this.color,
-      4
-    );
-    
-    // Bright tip
-    renderer.renderCircle(
-      this.position,
-      this.radius,
-      '#ffffff',
-      undefined
-    );
+    const ctx = renderer.getContext();
+    ctx.save();
+    ctx.translate(this.position.x, this.position.y);
+    ctx.rotate(Math.atan2(this.velocity.y, this.velocity.x));
+    const trail = ctx.createLinearGradient(-34, 0, 0, 0);
+    trail.addColorStop(0, 'transparent');
+    trail.addColorStop(0.7, this.color);
+    trail.addColorStop(1, '#eaffff');
+    ctx.fillStyle = trail;
+    ctx.shadowBlur = 9;
+    ctx.shadowColor = this.color;
+    ctx.fillRect(-34, -1.7, 34, 3.4);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-13, -0.8, 14, 1.6);
+    ctx.restore();
   }
 }
 

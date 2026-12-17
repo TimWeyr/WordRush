@@ -84,21 +84,22 @@ export class Particle {
         : this.color.replace('rgb', 'rgba').replace(')', `, ${alpha})`);
 
     if (this.text) {
-      // Render floating text
-      renderer.renderText(
-        this.text,
-        this.position,
-        {
-          color: colorWithAlpha,
-          fontSize: this.size,
-          outline: true,
-          outlineColor: `rgba(0,0,0,${alpha * 0.5})`, // Fading outline
-          bold: true,
-          glow: true,
-          glowColor: colorWithAlpha,
-          glowSize: 0.5
-        }
-      );
+      const ctx = renderer.getContext();
+      ctx.save();
+      const fontSize = Math.min(20, this.size);
+      ctx.font = '700 ' + fontSize + 'px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const max = Math.max(1, ctx.canvas.width - 22);
+      const half = Math.min(max, ctx.measureText(this.text).width) / 2 + 5;
+      const x = Math.max(half, Math.min(ctx.canvas.width - half, this.position.x));
+      ctx.globalAlpha = Math.min(1, alpha * 2);
+      ctx.strokeStyle = '#070e21';
+      ctx.lineWidth = 3;
+      ctx.strokeText(this.text, x, this.position.y - 23, max);
+      ctx.fillStyle = this.color;
+      ctx.fillText(this.text, x, this.position.y - 23, max);
+      ctx.restore();
     } else if (this.shape === 'ring') {
       renderer.renderRing(
         this.position,
@@ -136,10 +137,10 @@ export function createFloatingText(
 ): Particle {
   return new Particle({
     position: { ...position },
-    velocity: { x: 0, y: -50 }, // Float up
+    velocity: { x: 0, y: -69 },
     color,
     size,
-    lifetime: 1.5, // Lasts 1.5 seconds
+    lifetime: 0.92,
     fadeOut: true,
     gravity: false,
     friction: 0.98, // Slows down slightly
@@ -194,8 +195,7 @@ export function createExplosion(
   if (type === 'distractor') {
      finalParticleCount = Math.floor(particleCount * (1 + pointsScale * 2.5) * damageMultiplier * 1.5);
   } else if (type === 'collection') {
-     // VIEL MEHR PARTIKEL FÜR COLLECTION (Feuerwerk!)
-     finalParticleCount = Math.floor(particleCount * 2.5 * (1 + pointsScale)); 
+     finalParticleCount = Math.floor(particleCount * (0.55 + pointsScale * 0.35)); 
   } else {
      // Normal correct shot (sad/small)
      finalParticleCount = Math.floor(particleCount * (1 + pointsScale * 1.5) * damageMultiplier);
@@ -204,19 +204,19 @@ export function createExplosion(
   const baseSpeed = type === 'distractor' 
     ? 180 + pointsScale * 250
     : type === 'collection'
-    ? 150 + pointsScale * 150 // Fast explosion for collection
+    ? 94 + pointsScale * 75
     : 60 + pointsScale * 90;
   
   const baseSize = type === 'distractor'
     ? 6 + pointsScale * 10 * damageMultiplier
     : type === 'collection'
-    ? 3 + pointsScale * 3 // Medium size but many
+    ? 1.4 + pointsScale
     : 2 + pointsScale * 4;
   
   const baseLifetime = type === 'distractor'
     ? 0.8 + pointsScale * 1.0
     : type === 'collection'
-    ? 1.0 + pointsScale * 0.8 // Longer life to see them fall
+    ? 0.33 + pointsScale * 0.11
     : 0.3 + pointsScale * 0.5;
 
   // Color variations
@@ -226,19 +226,7 @@ export function createExplosion(
     // Red-orange fiery colors palette
     colors.push('#ff2200', '#ff4400', '#ff6600', '#ff3300', '#ff8800', '#ff5500');
   } else if (type === 'collection') {
-    // RAINBOW / CONFETTI MODE for Collection
-    // Add gold, silver, and brightness variations
-    colors.push(
-      '#ffffff', // Sparkle
-      '#ffff00', // Gold
-      '#aaffff', // Cyan tint
-      '#ffcc00', // Deep Gold
-      resolved,  // Base color
-      resolved   // Base color again (weighted)
-    );
-    
-    // Add specific "Happy" colors mixed in
-    colors.push('#00ff88', '#00ffff', '#ff00ff'); 
+    colors.push('#ffffff', '#9cfff1', '#52f0da', '#9dd7ff'); 
   } else {
     colors.push('#ffffff', '#ffff88', '#aaffff');
   }
@@ -258,11 +246,7 @@ export function createExplosion(
     // Pick random color
     const particleColor = colors[Math.floor(Math.random() * colors.length)];
     
-    // Gravity setting
-    // Distractor: YES
-    // Collection: YES (We want them to fall down like fireworks)
-    // Correct (Shot): NO (Just poof away)
-    const useGravity = type === 'distractor' || type === 'collection';
+    const useGravity = type === 'distractor';
 
     particles.push(new Particle({
       position: { ...position },

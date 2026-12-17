@@ -361,7 +361,9 @@ export class GameSession {
     const words = new WordLayer();
     for (const obj of engine.getObjects()) obj.render(renderer, words);
     for (const laser of engine.getLasers()) laser.render(renderer);
-    for (const particle of engine.getParticles()) particle.render(renderer);
+    for (const particle of engine.getParticles()) {
+      if (this.animationSpeed > 0 || particle.text) particle.render(renderer);
+    }
     engine.getShip().render(renderer);
   }
 

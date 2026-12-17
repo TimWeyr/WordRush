@@ -1,5 +1,6 @@
 // Shooter Engine - orchestrates gameplay
 
+import { Capture } from '@/effects/Capture';
 import { Ship } from '@/entities/Ship';
 import { BaseEntity } from '@/entities/BaseEntity';
 import { CorrectObject } from '@/entities/CorrectObject';
@@ -445,7 +446,7 @@ export class ShooterEngine {
       if (bonus > 0) {
         this.addScore(bonus);
         const centerPos = { x: this.config.screenWidth / 2, y: this.config.screenHeight / 2 };
-        this.particles.push(createFloatingText(centerPos, `PERFECT ORDER! +${bonus}`, '#FFD700', 40));
+        this.particles.push(createFloatingText(centerPos, `Reihenfolge +${bonus}`, '#FFD700', 40));
       }
     }
 
@@ -658,7 +659,7 @@ export class ShooterEngine {
     if (streakStep.activateShield) {
         console.log('🛡️ STREAK REACHED! Activating Shield!');
         this.ship.setShield(true);
-        this.particles.push(createFloatingText(this.ship.position, "SHIELD READY!", "#44ff44", 30));
+        this.particles.push(createFloatingText(this.ship.position, "Schild aktiv", "#44ff44", 30));
     }
     
     // Track collection order
@@ -666,7 +667,7 @@ export class ShooterEngine {
       this.collectionOrderTracker.push(correct.collectionOrder);
     }
     
-    // Spawn positive explosion (green/gold) - FIREWORKS STYLE
+    this.particles.push(new Capture(correct.position, this.ship.position, correct.word));
     const explosion = createExplosion(correct.position, {
       result: 'correct',
       surface: 'burst',
@@ -786,7 +787,7 @@ export class ShooterEngine {
     if (this.ship.isShielded) {
         if (!this.settle(distractor, 'distractor_hit_shield')) return;
         this.ship.setShield(false);
-        this.particles.push(createFloatingText(this.ship.position, "SHIELD BROKEN!", "#ffffff", 28));
+        this.particles.push(createFloatingText(this.ship.position, "Schild verbraucht", "#ffffff", 28));
         
         // Spawn explosion at distractor position (same as when shot)
         const explosion = createExplosion(distractor.position, {

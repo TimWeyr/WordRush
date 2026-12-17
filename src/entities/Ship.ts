@@ -213,6 +213,23 @@ export class Ship extends GameObject {
       renderer.renderCircle(renderPos, this.radius * 0.22, '#ffffff');
     }
     
+    if (this.isShielded) {
+      const ctx = renderer.getContext();
+      ctx.save();
+      ctx.translate(renderPos.x, renderPos.y);
+      ctx.strokeStyle = '#92ecff';
+      ctx.shadowColor = '#49cbff';
+      ctx.shadowBlur = 9;
+      ctx.lineWidth = 1.8;
+      for (let i = 0; i < 6; i++) {
+        const angle = i * Math.PI / 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, this.radius + 3, angle + 0.06, angle + Math.PI / 3 - 0.06);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Render sparks
     for (const spark of this.sparks) {
       const alpha = spark.life / spark.maxLife;

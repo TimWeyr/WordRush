@@ -63,7 +63,7 @@ function connect() {
       const timer = setTimeout(() => {
         waiting.delete(key);
         fail(new Error(method+' timed out. '+diagnostics.slice(-900)));
-      }, 15000);
+      }, method === 'Target.createTarget' ? 45000 : 15000);
       waiting.set(key,{
         ok(result) {clearTimeout(timer); ok(result);},
         fail(error) {clearTimeout(timer); fail(error);},
@@ -151,9 +151,21 @@ try {
       const snap = await send('Page.captureScreenshot',{format:'jpeg',quality:85});
       await writeFile(join(dir,'feedback-'+view+width+'.jpg'),snap.data,'base64');
       for (const chunk of snap.data.match(/.{1,4096}/g)) console.log('FRAME-'+view+width+' '+chunk);
-      await evaluate("document.querySelector('.toast-close')?.click()");
-      await sleep(100);
-      if (await evaluate("document.querySelectorAll('.toast').length") !== (view === 'launch' ? 0 : 2)) failures++;
+      if (view === 'launch' && width === 390) {
+        // With keyboard focus the clock pauses, then resumes for the remaining time.
+        await evaluate("document.querySelector('.toast-close')?.focus()");
+        await sleep(3050);
+        const held = await evaluate("document.querySelector('.toast')?.dataset.paused === 'true'");
+        await evaluate("document.querySelector('.toast-close')?.blur()");
+        await sleep(3000);
+        const expired = await evaluate("!document.querySelector('.toast')");
+        console.log('VISUAL toast clock',held,expired);
+        if (!held || !expired) failures++;
+      } else {
+        await evaluate("document.querySelector('.toast-close')?.click()");
+        await sleep(100);
+        if (await evaluate("document.querySelectorAll('.toast').length") !== (view === 'launch' ? 0 : 2)) failures++;
+      }
     }
     if (view === 'settings' && width === 390) {
       const click = selector => evaluate(`document.querySelector('${selector}').click()`);

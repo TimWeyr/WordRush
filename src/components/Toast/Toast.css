@@ -87,6 +87,8 @@
   .toast-stack .toast { animation-name:toast-glide; animation-timing-function:linear; animation-fill-mode:both }
   .toast-countdown { animation:toast-orbit linear both; animation-duration:inherit }
   .toast-stack .toast[data-paused=true], .toast[data-paused=true] .toast-countdown { animation-play-state:paused }
+  /* If the pointer is already here on arrival, keep even a paused first frame readable. */
+  .toast-stack .toast[data-paused=true] { opacity:1 !important; transform:none !important }
   @keyframes toast-glide {
     0% { opacity:0; transform:translateY(-8px); animation-timing-function:ease-out }
     6%, 95% { opacity:1; transform:none }

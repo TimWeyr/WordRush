@@ -14,6 +14,7 @@ import type { GameMode, Vector2, ContextEventData } from '@/types/game.types';
 import type { ItemLearningState } from '@/types/progress.types';
 import type { GameObject } from '@/types/game.types';
 import type { ShipConfig } from '@/types/game.types';
+import { scoreCorrectCollection, scoreCorrectShot, scoreDistractorShot, streakAfterCorrect, streakAfterMistake } from '@/logic/learningRules';
 
 // Game Event Type for batch logging
 interface GameEvent {
@@ -176,6 +177,20 @@ export class ShooterEngine {
     
     // Collision system
     this.collisionSystem = new CollisionSystem(0.9);
+  }
+
+  resize(width: number, height: number): void {
+    const dx = width / 2 - this.config.screenWidth / 2;
+    const dy = height - this.config.screenHeight;
+    if (dx === 0 && dy === 0) return;
+    this.config.screenWidth = width;
+    this.config.screenHeight = height;
+    this.ship.position.x += dx;
+    this.ship.position.y += dy;
+    this.ship.targetPosition.x += dx;
+    this.ship.targetPosition.y += dy;
+    this.base.position.x += dx;
+    this.base.position.y += dy;
   }
 
   // Load a new round
@@ -584,36 +599,26 @@ export class ShooterEngine {
   }
 
   private handleCorrectCollected(correct: CorrectObject): void {
-    // Calculate points (10% in Lernmodus or if colorCoded)
-    const multiplier = (this.gameMode === 'lernmodus' || correct.colorCoded) ? 0.1 : 1.0;
-    let points = correct.points * multiplier;
-    
-    // Reaction time bonus (only in normal mode)
-    if (multiplier === 1.0) {
-      const reactionTime = correct.getReactionTime();
-      const bonusFactor = Math.max(0, 1 - reactionTime / 5);
-      points *= (1 + bonusFactor * 0.5);
-    }
-    
-    const finalPoints = Math.floor(points);
+    const finalPoints = scoreCorrectCollection({
+      mode: this.gameMode,
+      colorCoded: correct.colorCoded,
+      basePoints: correct.points,
+      reactionTimeSeconds: correct.getReactionTime(),
+    }).points;
     this.addScore(finalPoints);
     
     // Log event
     this.logGameEvent('correct_collected', correct, finalPoints);
     
-    // Floating Text
     this.particles.push(createFloatingText(correct.position, `+${finalPoints}`, '#00ff88', 24));
 
-    // Streak Logic
-    this.streak++;
+    const streakStep = streakAfterCorrect(this.streak, this.ship.isShielded);
+    this.streak = streakStep.streak;
     console.log(`🔥 Streak: ${this.streak}/5 | Shielded: ${this.ship.isShielded}`);
-    
-    if (this.streak >= 5 && !this.ship.isShielded) {
+    if (streakStep.activateShield) {
         console.log('🛡️ STREAK REACHED! Activating Shield!');
         this.ship.setShield(true);
         this.particles.push(createFloatingText(this.ship.position, "SHIELD READY!", "#44ff44", 30));
-        // Maybe play sound?
-        this.streak = 0; 
     }
     
     // Track collection order
@@ -622,9 +627,12 @@ export class ShooterEngine {
     }
     
     // Spawn positive explosion (green/gold) - FIREWORKS STYLE
-    const explosionColor = this.gameMode === 'lernmodus' ? '#00ff88' : (correct.entry.visual.color || '#F39C12');
-    // Use 'collection' type for gravity and confetti effects
-    const explosion = createExplosion(correct.position, explosionColor, 25, 'collection', correct.points, 1);
+    const explosion = createExplosion(correct.position, {
+      result: 'correct',
+      surface: 'burst',
+      mode: this.gameMode,
+      contentColor: correct.entry.visual.color,
+    }, 25, 'collection', correct.points, 1);
     this.particles.push(...explosion);
     
     // Show feedback for correct collection if enabled
@@ -646,16 +654,14 @@ export class ShooterEngine {
   }
 
   private handleCorrectShot(correct: CorrectObject): void {
-    // Penalty for shooting correct
-    const penalty = -correct.points;
+    const penalty = scoreCorrectShot(correct.points).points;
     this.addScore(penalty);
     
     // Log event
     this.logGameEvent('correct_shot', correct, penalty);
     
-    // Store previous streak before resetting
-    const previousStreak = this.streak;
-    this.streak = 0; // Reset streak
+    const broken = streakAfterMistake(this.streak);
+    this.streak = broken.streak;
     
     // Invalidate collection order bonus
     this.collectionOrderTracker = [-1];
@@ -671,8 +677,8 @@ export class ShooterEngine {
         context: correct.context,
         pointsChange: penalty,
         position: { x: correct.position.x, y: correct.position.y },
-        streakBroken: previousStreak > 0,
-        previousStreak: previousStreak > 0 ? previousStreak : undefined
+        streakBroken: broken.streakBroken,
+        previousStreak: broken.streakBroken ? broken.previousStreak : undefined
       });
       if (this.pauseOnContextMessages) {
         this.onPauseRequest?.();
@@ -694,10 +700,11 @@ export class ShooterEngine {
     
     // Explosion should trigger if distractor was destroyed OR if it was just redirected
     if (wasDestroyed || (isNowRedirected && !wasRedirected)) {
-      // Calculate points
-      const multiplier = (this.gameMode === 'lernmodus' || distractor.colorCoded) ? 0.1 : 1.0;
-      const points = distractor.points * multiplier;
-      const finalPoints = Math.floor(points);
+      const finalPoints = scoreDistractorShot({
+        mode: this.gameMode,
+        colorCoded: distractor.colorCoded,
+        basePoints: distractor.points,
+      }).points;
       this.addScore(finalPoints);
       
       // Log event
@@ -721,8 +728,11 @@ export class ShooterEngine {
       }
       
       // Spawn explosion with red-orange colors - bigger, more particles, smaller particles, longer lasting
-      const explosionColor = this.gameMode === 'lernmodus' ? '#ff4400' : '#ff6600'; // Vibrant red-orange
-      const explosion = createExplosion(distractor.position, explosionColor, 20, 'correct', distractor.points, 1); // More particles: 20 (was 12), type 'correct' for red-orange detection
+      const explosion = createExplosion(distractor.position, {
+        result: 'incorrect',
+        surface: 'burst',
+        mode: this.gameMode,
+      }, 20, 'correct', distractor.points, 1);
       this.particles.push(...explosion);
     }
   }
@@ -734,8 +744,11 @@ export class ShooterEngine {
         this.particles.push(createFloatingText(this.ship.position, "SHIELD BROKEN!", "#ffffff", 28));
         
         // Spawn explosion at distractor position (same as when shot)
-        const explosionColor = this.gameMode === 'lernmodus' ? '#ff4400' : '#ff6600';
-        const explosion = createExplosion(distractor.position, explosionColor, 20, 'correct', Math.abs(distractor.points), 1);
+        const explosion = createExplosion(distractor.position, {
+          result: 'incorrect',
+          surface: 'burst',
+          mode: this.gameMode,
+        }, 20, 'correct', Math.abs(distractor.points), 1);
         this.particles.push(...explosion);
         
         distractor.destroy(); // Destroy distractor on shield impact
@@ -747,8 +760,8 @@ export class ShooterEngine {
     this.onHealthChange?.(this.ship.health);
     
     // Store previous streak before resetting
-    const previousStreak = this.streak;
-    this.streak = 0;
+    const broken = streakAfterMistake(this.streak);
+    this.streak = broken.streak;
     
     // Penalty (distractor.points is negative in DB, so negate to get penalty)
     const penalty = -distractor.points;
@@ -767,8 +780,11 @@ export class ShooterEngine {
     }
     
     // Spawn explosion at distractor position (same as when shot)
-    const explosionColor = this.gameMode === 'lernmodus' ? '#ff4400' : '#ff6600';
-    const explosion = createExplosion(distractor.position, explosionColor, 20, 'correct', Math.abs(distractor.points), 1);
+    const explosion = createExplosion(distractor.position, {
+      result: 'incorrect',
+      surface: 'burst',
+      mode: this.gameMode,
+    }, 20, 'correct', Math.abs(distractor.points), 1);
     this.particles.push(...explosion);
     
     // Destroy distractor after explosion
@@ -785,8 +801,8 @@ export class ShooterEngine {
         context: distractor.context,
         pointsChange: penalty,
         position: { x: distractor.position.x, y: distractor.position.y },
-        streakBroken: previousStreak > 0,
-        previousStreak: previousStreak > 0 ? previousStreak : undefined
+        streakBroken: broken.streakBroken,
+        previousStreak: broken.streakBroken ? broken.previousStreak : undefined
       });
       if (this.pauseOnContextMessages) {
         this.onPauseRequest?.();
@@ -821,8 +837,11 @@ export class ShooterEngine {
     }
     
     // Spawn explosion when distractor hits base - SAME as distractor shot explosion
-    const explosionColor = this.gameMode === 'lernmodus' ? '#ff4400' : '#ff6600'; // Vibrant red-orange
-    const explosion = createExplosion(distractor.position, explosionColor, 20, 'correct', distractor.points, 1); // Identical to handleDistractorShot
+    const explosion = createExplosion(distractor.position, {
+      result: 'incorrect',
+      surface: 'burst',
+      mode: this.gameMode,
+    }, 20, 'correct', distractor.points, 1);
     this.particles.push(...explosion);
     
     // Destroy distractor after hitting base
@@ -862,8 +881,11 @@ export class ShooterEngine {
       }
       
       // Spawn explosion when distractor reaches base - SAME as distractor shot explosion
-      const explosionColor = this.gameMode === 'lernmodus' ? '#ff4400' : '#ff6600';
-      const explosion = createExplosion(obj.position, explosionColor, 20, 'correct', obj.points, 1);
+      const explosion = createExplosion(obj.position, {
+        result: 'incorrect',
+        surface: 'burst',
+        mode: this.gameMode,
+      }, 20, 'correct', obj.points, 1);
       this.particles.push(...explosion);
     }
   }

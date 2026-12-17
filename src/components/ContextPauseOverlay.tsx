@@ -62,6 +62,7 @@ export const ContextPauseOverlay: React.FC<ContextPauseOverlayProps> = ({
   
   // Auto-dismiss after 2 seconds (Default: false = nur per Klick schließen)
   const [pauseOnContextMessages, setPauseOnContextMessages] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   
   // Auto-dismiss timer when "Auto weiter" is enabled
   useEffect(() => {
@@ -318,7 +319,16 @@ export const ContextPauseOverlay: React.FC<ContextPauseOverlayProps> = ({
           </div>
         )}
         
-        {/* Quick Settings */}
+        <button
+          type="button"
+          className="context-settings-toggle"
+          aria-expanded={settingsOpen}
+          onClick={() => setSettingsOpen(open => !open)}
+        >
+          {settingsOpen ? '▾ Was angezeigt wird' : '▸ Was angezeigt wird'}
+        </button>
+
+        {settingsOpen && (
         <div className="context-quick-settings">
           {/* Master Toggle */}
           <div className="setting-toggle master-toggle">
@@ -460,10 +470,11 @@ export const ContextPauseOverlay: React.FC<ContextPauseOverlayProps> = ({
                   );
                 }}
               />
-              <span>⏱️ Nach 2 Sek. automatisch weiter</span>
+              <span>Nach 2 Sek. automatisch weiter</span>
             </label>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
   <!-- Background Circle - Green for success -->
-  <circle cx="24" cy="24" r="22" fill="rgba(76, 175, 80, 0.2)" stroke="#4caf50" stroke-width="2"/>
+  <circle cx="24" cy="24" r="22" fill="#4caf50" fill-opacity="0.2" stroke="#4caf50" stroke-width="2"/>
   
   <!-- Checkmark symbol -->
   <path d="M 16 24 L 22 30 L 32 18" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>

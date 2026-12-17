@@ -18,12 +18,46 @@ import type {
   RoundRow, 
   ItemRow 
 } from '@/types/database.types';
+import type { Json } from '@/types/content.database';
+
+type LoadedRound = RoundRow & { chapters?: { id: string | null } | null };
+
+function jsonRecord(value: Json | null | undefined): { [key: string]: Json | undefined } {
+  if (value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value)) {
+    return value;
+  }
+  return {};
+}
+
+function jsonString(value: Json | undefined): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+function jsonNumber(value: Json | undefined): number | undefined {
+  return typeof value === 'number' ? value : undefined;
+}
+
+function jsonStringList(value: Json | null | undefined, fallback: string[]): string[] {
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === 'string')) {
+    return fallback;
+  }
+  return value;
+}
+
+function difficultyFromRow(value: Json | null): Item['meta']['difficultyScaling'] {
+  const scaling = jsonRecord(value);
+  return {
+    speedMultiplierPerReplay: jsonNumber(scaling.speedMultiplierPerReplay) ?? 1.1,
+    colorContrastFade: scaling.colorContrastFade === true,
+    angleVariance: jsonNumber(scaling.angleVariance),
+  };
+}
 
 /**
  * Transform DB rows (rounds + items) to TypeScript Item objects
  * Groups items by round_id and object_type to build Item structure
  */
-export function transformRoundsToItems(rounds: RoundRow[], items: ItemRow[], themeId: string): Item[] {
+export function transformRoundsToItems(rounds: LoadedRound[], items: ItemRow[], themeId: string): Item[] {
   console.log(`🔄 [Transformer] Transforming ${rounds.length} rounds with ${items.length} items to Item[]`);
   
   // Group items by round_uuid (using UUIDs now!)
@@ -64,7 +98,7 @@ export function transformRoundsToItems(rounds: RoundRow[], items: ItemRow[], the
     
     // Build Item object
     // Get chapter_id from JOIN (round.chapters.id) or fallback to round.chapter_id
-    const chapterId = (round as any).chapters?.id || round.chapter_id;
+    const chapterId = round.chapters?.id || round.chapter_id || '';
     
     const item: Item = {
       id: round.id,
@@ -84,13 +118,10 @@ export function transformRoundsToItems(rounds: RoundRow[], items: ItemRow[], the
         detail: round.detail ?? undefined,
         tags: round.meta_tags ?? undefined,
         related: round.meta_related ?? undefined,
-        difficultyScaling: {
-          speedMultiplierPerReplay: round.meta_difficulty_scaling?.speedMultiplierPerReplay ?? 1.1,
-          colorContrastFade: round.meta_difficulty_scaling?.colorContrastFade ?? false,
-          angleVariance: round.meta_difficulty_scaling?.angleVariance
-        }
+        difficultyScaling: difficultyFromRow(round.meta_difficulty_scaling)
       },
-      roundUuid: round.uuid ?? undefined // Add round UUID if available
+      roundUuid: round.uuid,
+      loadedUpdatedAt: round.updated_at ?? undefined
     };
     
     transformedItems.push(item);
@@ -140,7 +171,7 @@ function transformCorrectItem(item: ItemRow): CorrectEntry {
     collectionOrder: item.collectionorder ?? undefined,
     context: item.context || '',
     source: item.source ?? undefined,
-    details: item.detail ?? undefined,
+    details: item.details ?? undefined,
     level: item.level ?? undefined, // Item-level difficulty (1-10)
     visual: transformVisualConfig(item, 'correct'),
     sound: item.sound ?? undefined,
@@ -169,7 +200,7 @@ function transformDistractorItem(item: ItemRow): DistractorEntry {
     redirect: item.redirect || '',
     context: item.context || '',
     source: item.source ?? undefined,
-    details: item.detail ?? undefined,
+    details: item.details ?? undefined,
     level: item.level ?? undefined, // Item-level difficulty (1-10)
     visual: transformVisualConfig(item, 'distractor'),
     sound: item.sound ?? undefined,
@@ -212,7 +243,7 @@ export function transformUniverseRow(row: UniverseRow, themes: string[]): Univer
     description: row.description || '',
     colorPrimary: row.color_primary || '#4a90e2',
     colorAccent: row.color_accent || '#7bb3f0',
-    backgroundGradient: row.background_gradient || ['#1a3a5f', '#2d5a8a'],
+    backgroundGradient: jsonStringList(row.background_gradient, ['#1a3a5f', '#2d5a8a']),
     icon: row.icon || '🌟',
     available: row.available ?? true,
     language: row.language || 'en',
@@ -222,9 +253,9 @@ export function transformUniverseRow(row: UniverseRow, themes: string[]): Univer
     laserColor: row.laser_color ?? undefined,
     themes, // Provided by caller
     meta: {
-      author: row.meta?.author ?? 'Unknown',
-      version: row.meta?.version ?? '1.0',
-      created: row.meta?.created ?? new Date().toISOString()
+      author: jsonString(jsonRecord(row.meta).author) ?? 'Unknown',
+      version: jsonString(jsonRecord(row.meta).version) ?? '1.0',
+      created: jsonString(jsonRecord(row.meta).created) ?? new Date().toISOString()
     }
   };
 }
@@ -240,7 +271,7 @@ export function transformThemeRow(row: ThemeRow, chaptersMap: Record<string, Cha
     description: row.description || '',
     colorPrimary: row.color_primary || '#1a237e',
     colorAccent: row.color_accent || '#3f51b5',
-    backgroundGradient: row.background_gradient || ['#0d1b2a', '#1b263b'],
+    backgroundGradient: jsonStringList(row.background_gradient, ['#0d1b2a', '#1b263b']),
     icon: row.icon || '🎓',
     available: true,
     language: 'en', // ThemeRow doesn't have language field, use default
@@ -261,13 +292,11 @@ export function transformThemeRow(row: ThemeRow, chaptersMap: Record<string, Cha
  */
 export function transformChapterRow(row: ChapterRow): ChapterConfig {
   // Parse meta JSONB field
-  const meta = row.meta || {};
-  
-  // Priority: meta JSONB > direct field > default
-  const spawnRate = meta.spawnRate ?? row.spawn_rate ?? 1.5;
-  const music = meta.music ?? row.music ?? undefined;
-  const particleEffect = meta.particleEffect ?? row.particle_effect ?? undefined;
-  const waveDuration = meta.waveDuration ?? undefined;
+  const meta = jsonRecord(row.meta);
+  const spawnRate = jsonNumber(meta.spawnRate) ?? 1.5;
+  const music = jsonString(meta.music);
+  const particleEffect = jsonString(meta.particleEffect);
+  const waveDuration = jsonNumber(meta.waveDuration);
   
   // Only log chapter meta in verbose mode (disabled by default to reduce console spam)
   // Uncomment next line for debugging chapter metadata:
@@ -276,7 +305,7 @@ export function transformChapterRow(row: ChapterRow): ChapterConfig {
   return {
     title: row.title ?? undefined,
     backgroundImage: row.backgroundimage ?? undefined,
-    backgroundGradient: row.background_gradient || ['#1a237e', '#283593'],
+    backgroundGradient: jsonStringList(row.background_gradient, ['#1a237e', '#283593']),
     spawnRate,
     waveDuration,
     music,

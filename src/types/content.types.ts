@@ -76,6 +76,7 @@ export interface Item {
   distractors: DistractorEntry[];
   meta: ItemMeta;
   roundUuid?: string; // UUID from database (only present when loaded from Supabase)
+  loadedUpdatedAt?: string; // rounds.updated_at from the load that filled this item
 }
 
 export interface BaseEntry {

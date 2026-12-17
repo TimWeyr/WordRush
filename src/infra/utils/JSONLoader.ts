@@ -11,6 +11,7 @@ import {
   transformChapterRow 
 } from '@/infra/utils/DBToItemTransformer';
 import type { ChapterConfig } from '@/types/content.types';
+import type { LoadResult } from '@/infra/content/loadResult';
 
 class JSONLoader {
   private cache: Map<string, any> = new Map();
@@ -363,6 +364,63 @@ class JSONLoader {
       }
       return themes;
     }
+  }
+
+  /**
+   * Galaxy screen load. A failed query is not cached. An empty theme list is.
+   */
+  async loadGalaxyView(universeId: string): Promise<LoadResult<{ universe: Universe | null; themes: Theme[] }>> {
+    const cacheKey = `galaxy-view:${universeId}`;
+    const cached = this.cache.get(cacheKey) as { universe: Universe; themes: Theme[] } | undefined;
+    if (cached) return { ok: true, data: cached };
+
+    const universeRow = await supabaseLoader.loadUniverseRowResult(universeId);
+    if (!universeRow.ok) return universeRow;
+    if (!universeRow.data) return { ok: true, data: { universe: null, themes: [] } };
+
+    const themeRows = await supabaseLoader.loadThemeRowsResult(universeRow.data.uuid);
+    if (!themeRows.ok) return themeRows;
+    if (themeRows.data.length === 0) {
+      const universe = transformUniverseRow(universeRow.data, []);
+      const data = { universe, themes: [] as Theme[] };
+      this.cache.set(`universe:${universeId}`, universe);
+      this.cache.set(cacheKey, data);
+      return { ok: true, data };
+    }
+
+    const chapterRows = await supabaseLoader.loadChapterRowsResult(themeRows.data.map((row) => row.uuid));
+    if (!chapterRows.ok) return chapterRows;
+
+    const chaptersByTheme = new Map<string, typeof chapterRows.data>();
+    for (const chapter of chapterRows.data) {
+      if (!chapter.themes_uuid) continue;
+      const group = chaptersByTheme.get(chapter.themes_uuid) ?? [];
+      group.push(chapter);
+      chaptersByTheme.set(chapter.themes_uuid, group);
+    }
+
+    const themes: Theme[] = themeRows.data.map((themeRow) => {
+      const themeCacheKey = `theme:${universeId}:${themeRow.id}:supabase`;
+      if (this.cache.has(themeCacheKey)) return this.cache.get(themeCacheKey) as Theme;
+
+      const chaptersMap: Record<string, ChapterConfig> = {};
+      for (const row of chaptersByTheme.get(themeRow.uuid) ?? []) {
+        if (!row.id) continue;
+        chaptersMap[row.id] = transformChapterRow(row);
+      }
+      const theme = transformThemeRow(themeRow, chaptersMap);
+      this.cache.set(themeCacheKey, theme);
+      return theme;
+    });
+
+    const universe = transformUniverseRow(
+      universeRow.data,
+      themes.map((theme) => theme.id),
+    );
+    this.cache.set(`universe:${universeId}`, universe);
+    const data = { universe, themes };
+    this.cache.set(cacheKey, data);
+    return { ok: true, data };
   }
 
   // Load theme from Supabase

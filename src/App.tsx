@@ -1,7 +1,7 @@
 // Main App Component
 
-import { useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './infra/auth/AuthContext';
 import { ToastProvider } from './components/Toast/ToastContainer';
 import { GalaxyUniverseView } from './components/GalaxyUniverseView';
@@ -11,151 +11,162 @@ import { EditorLayout } from './components/Editor/EditorLayout';
 import { LoginScreen } from './components/Auth/LoginScreen';
 import { ResetPasswordScreen } from './components/Auth/ResetPasswordScreen';
 import { ProtectedRoute } from './components/Auth/ProtectedRoute';
+import { jsonLoader } from '@/infra/utils/JSONLoader';
+import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
+import { DEFAULT_GAMEPLAY_SETTINGS, GAMEPLAY_PRESETS } from '@/config/gameplayPresets';
+import {
+  buildPlaySearch,
+  historyMode,
+  parsePlayLocation,
+  screenOf,
+  type PlayLocation,
+} from '@/navigation/playLocation';
 import type { Universe, Theme } from './types/content.types';
 import type { GameMode } from './types/game.types';
 
 // Initialize SessionManager on app startup
 import '@/infra/utils/SessionManager';
 
-type AppState =
-  | { screen: 'universe' }
-  | { screen: 'planet'; universe: Universe; theme: Theme; mode: GameMode }
-  | {
-      screen: 'game';
-      universe: Universe;
-      theme: Theme;
-      chapterIds: string[];
-      currentChapterIndex: number;
-      mode: GameMode;
-      startItemId?: string;
-      levelFilter?: number;
-      loadAllItems?: boolean; // If true, load all items from all chapters at once (chaotic mode)
-    };
+interface LoadedTheme {
+  universe: Universe;
+  theme: Theme;
+}
 
 function AppContent() {
-  const [state, setState] = useState<AppState>({ screen: 'universe' });
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const location = useMemo(
+    () => parsePlayLocation(searchParams.toString()),
+    [searchParams],
+  );
+  const [content, setContent] = useState<LoadedTheme | null>(null);
+  const [contentError, setContentError] = useState<string | null>(null);
   const [lastFocusedPlanetId, setLastFocusedPlanetId] = useState<string | null>(null);
-  const [isInitialized, setIsInitialized] = useState(false);
 
-  // Handle URL parameters on initial load
+  const commitLocation = useCallback((build: (current: PlayLocation) => PlayLocation) => {
+    const current = parsePlayLocation(window.location.search);
+    const next = build(current);
+    const nextSearch = buildPlaySearch(next);
+    if (nextSearch === buildPlaySearch(current)) return;
+    navigate(
+      { pathname: '/', search: nextSearch ? `?${nextSearch}` : '' },
+      { replace: historyMode(current, next) === 'replace' },
+    );
+  }, [navigate]);
+
   useEffect(() => {
-    const initializeFromURL = async () => {
-      if (isInitialized) return;
-      
-      const params = new URLSearchParams(window.location.search);
-      const universeParam = params.get('universe');
-      const themeParam = params.get('theme');
-      const modeParam = params.get('mode');
-      const presetParam = params.get('preset');
-      
-      // If theme is specified in URL, navigate directly to planet view
-      if (universeParam && themeParam) {
-        try {
-          const { jsonLoader } = await import('@/infra/utils/JSONLoader');
-          const { localProgressProvider } = await import('@/infra/providers/LocalProgressProvider');
-          
-          // Load universe and theme
-          const universe = await jsonLoader.loadUniverse(universeParam);
-          if (!universe) {
-            console.warn(`Universe not found: ${universeParam}`);
-            setIsInitialized(true);
-            return;
-          }
-          
-          const theme = await jsonLoader.loadTheme(universeParam, themeParam);
-          if (!theme) {
-            console.warn(`Theme not found: ${themeParam}`);
-            setIsInitialized(true);
-            return;
-          }
-          
-          // Get mode from URL or settings
-          let mode: GameMode = 'shooter';
-          if (modeParam === 'lernmodus' || modeParam === 'shooter') {
-            mode = modeParam;
-          } else {
-            try {
-              const settings = await localProgressProvider.getUISettings();
-              mode = settings.gameMode || 'shooter';
-            } catch (error) {
-              console.warn('Failed to load game mode from settings:', error);
-            }
-          }
-          
-          // Apply preset if specified
-          if (presetParam) {
-            try {
-              const { GAMEPLAY_PRESETS, DEFAULT_GAMEPLAY_SETTINGS } = await import('@/config/gameplayPresets');
-              if (presetParam in GAMEPLAY_PRESETS) {
-                const currentSettings = await localProgressProvider.getUISettings();
-                const newGameplaySettings = {
-                  ...currentSettings.gameplaySettings || DEFAULT_GAMEPLAY_SETTINGS,
-                  ...GAMEPLAY_PRESETS[presetParam as keyof typeof GAMEPLAY_PRESETS],
-                  preset: presetParam as any
-                };
-                const newSettings = {
-                  ...currentSettings,
-                  gameplaySettings: newGameplaySettings
-                };
-                await localProgressProvider.saveUISettings(newSettings);
-              }
-            } catch (error) {
-              console.warn('Failed to apply preset:', error);
-            }
-          }
-          
-          // Navigate to planet view
-          setLastFocusedPlanetId(theme.id);
-          setState({
-            screen: 'planet',
-            universe,
-            theme,
-            mode
-          });
-          
-          console.log(`🌌 URL Init: Navigated to ${universe.name} > ${theme.name} (mode: ${mode})`);
-        } catch (error) {
-          console.error('Failed to initialize from URL:', error);
-        }
-      }
-      
-      setIsInitialized(true);
-    };
-    
-    initializeFromURL();
-  }, [isInitialized]);
+    if (location.themeId) setLastFocusedPlanetId(location.themeId);
+  }, [location.themeId]);
 
-  const handlePlanetSelect = async (universe: Universe, theme: Theme) => {
-    setLastFocusedPlanetId(theme.id);
-    
-    // Get mode from UISettings (default: shooter)
-    let mode: GameMode = 'shooter';
-    try {
-      const { localProgressProvider } = await import('@/infra/providers/LocalProgressProvider');
-      const settings = await localProgressProvider.getUISettings();
-      mode = settings.gameMode || 'shooter'; // Default: shooter
-    } catch (error) {
+  useEffect(() => {
+    if (location.mode) return;
+    let cancelled = false;
+    void localProgressProvider.getUISettings().then((settings) => {
+      if (cancelled) return;
+      const mode: GameMode = settings.gameMode === 'lernmodus' ? 'lernmodus' : 'shooter';
+      commitLocation(current => current.mode ? current : { ...current, mode });
+    }).catch((error: unknown) => {
       console.warn('Failed to load game mode from settings:', error);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [location.mode, commitLocation]);
+
+  useEffect(() => {
+    const preset = location.preset;
+    if (!preset) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const currentSettings = await localProgressProvider.getUISettings();
+        if (cancelled || currentSettings.gameplaySettings?.preset === preset) return;
+        await localProgressProvider.saveUISettings({
+          ...currentSettings,
+          gameplaySettings: {
+            ...(currentSettings.gameplaySettings ?? DEFAULT_GAMEPLAY_SETTINGS),
+            ...GAMEPLAY_PRESETS[preset],
+            preset,
+          },
+        });
+      } catch (error) {
+        console.warn('Failed to apply preset:', error);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [location.preset]);
+
+  useEffect(() => {
+    if (!location.universeId || !location.themeId) {
+      setContentError(null);
+      return;
     }
-    
-    // Update URL without page reload
-    window.history.replaceState({}, '', `/?universe=${universe.id}&theme=${theme.id}`);
-    
-    setState({
-      screen: 'planet',
-      universe,
-      theme,
-      mode
+    const universeId = location.universeId;
+    const themeId = location.themeId;
+    let cancelled = false;
+    setContentError(null);
+    void (async () => {
+      try {
+        const universe = await jsonLoader.loadUniverse(universeId);
+        const theme = universe ? await jsonLoader.loadTheme(universeId, themeId) : null;
+        if (cancelled) return;
+        if (!universe || !theme) {
+          setContent(null);
+          setContentError('Dieser Link führt zu keiner Welt.');
+          return;
+        }
+        setContent({ universe, theme });
+      } catch (error) {
+        if (cancelled) return;
+        console.error('Failed to open link:', error);
+        setContent(null);
+        setContentError('Dieser Link konnte nicht geladen werden.');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [location.universeId, location.themeId]);
+
+  useEffect(() => {
+    const play = location.play;
+    if (!play || play.index < play.chapterIds.length) return;
+    commitLocation(current => {
+      if (!current.play || current.play.index < current.play.chapterIds.length) return current;
+      return {
+        ...current,
+        play: { ...current.play, index: current.play.chapterIds.length - 1 },
+      };
+    });
+  }, [location, commitLocation]);
+
+  const handleUniverseChange = (universeId: string) => {
+    commitLocation(current => {
+      if (screenOf(current) !== 'universe' || current.universeId === universeId) return current;
+      return { ...current, universeId, themeId: undefined, play: undefined };
     });
   };
 
+  const handlePlanetSelect = (universe: Universe, theme: Theme) => {
+    setLastFocusedPlanetId(theme.id);
+    commitLocation(current => ({
+      universeFilter: current.universeFilter,
+      universeId: universe.id,
+      themeId: theme.id,
+      mode: current.mode,
+      preset: current.preset,
+    }));
+  };
+
   const handleBackToUniverse = () => {
-    // Keep lastFocusedPlanetId so GalaxyUniverseView can focus on it
-    // Clear theme from URL (keep universe only)
-    if (state.screen === 'planet') {
-      window.history.replaceState({}, '', `/?universe=${state.universe.id}`);
-    }
-    setState({ screen: 'universe' });
+    commitLocation(current => ({
+      universeFilter: current.universeFilter,
+      universeId: current.universeId,
+      mode: current.mode,
+      preset: current.preset,
+    }));
   };
 
   const handleStart = (
@@ -165,118 +176,151 @@ function AppContent() {
     mode: GameMode,
     itemId?: string,
     levelFilter?: number,
-    loadAllItems?: boolean
+    loadAllItems?: boolean,
   ) => {
     setLastFocusedPlanetId(theme.id);
-    const chapters = Array.isArray(chapterIds) ? chapterIds : [chapterIds];
-    
-    // Update URL for game start (keep theme in URL)
-    window.history.replaceState({}, '', `/?universe=${universe.id}&theme=${theme.id}`);
-    
-    setState({
-      screen: 'game',
-      universe,
-      theme,
-      chapterIds: chapters,
-      currentChapterIndex: 0,
+    const chapters = (Array.isArray(chapterIds) ? chapterIds : [chapterIds]).filter(id => id.length > 0);
+    if (chapters.length === 0) return;
+    commitLocation(current => ({
+      universeFilter: current.universeFilter,
+      universeId: universe.id,
+      themeId: theme.id,
       mode,
-      startItemId: itemId,
-      levelFilter,
-      loadAllItems: loadAllItems || false
-    });
+      preset: current.preset,
+      play: {
+        chapterIds: chapters,
+        index: 0,
+        loadAll: loadAllItems === true,
+        ...(itemId ? { itemId } : {}),
+        ...(levelFilter !== undefined ? { level: levelFilter } : {}),
+      },
+    }));
   };
 
   const handleExitGame = () => {
-    // Return to planet view (not universe view)
-    if (state.screen === 'game') {
-      // URL already has universe + theme, no change needed
-      setState({
-        screen: 'planet',
-        universe: state.universe,
-        theme: state.theme,
-        mode: state.mode
-      });
-    }
+    commitLocation(current => ({
+      universeFilter: current.universeFilter,
+      universeId: current.universeId,
+      themeId: current.themeId,
+      mode: current.mode,
+      preset: current.preset,
+    }));
   };
 
   const handleNextChapter = () => {
-    if (state.screen === 'game') {
-      setState({
-        ...state,
-        currentChapterIndex: state.currentChapterIndex + 1,
-        startItemId: undefined // Reset item filter for next chapter
-      });
-    }
+    commitLocation(current => {
+      const play = current.play;
+      if (!play || play.loadAll) return current;
+      const index = play.index + 1;
+      if (index >= play.chapterIds.length) return current;
+      return {
+        ...current,
+        play: { ...play, index, itemId: undefined },
+      };
+    });
   };
 
   const handleUniverseStart = (universe: Universe, themes: Theme[], mode: GameMode) => {
-    // Collect all chapter IDs from all themes with theme prefix
-    // Format: "themeId:chapterId" to preserve theme context
     const allChapterIds: string[] = [];
     for (const theme of themes) {
-      const chapterIds = Object.keys(theme.chapters);
-      for (const chapterId of chapterIds) {
+      for (const chapterId of Object.keys(theme.chapters)) {
         allChapterIds.push(`${theme.id}:${chapterId}`);
       }
     }
-    
-    console.log(`🌟 Universe Chaotic Mode: ${themes.length} themes, ${allChapterIds.length} chapters`);
-    
-    // Use first theme as "representative" theme (needed for Game component)
-    // But pass all chapter IDs with loadAllItems=true
-    if (themes.length > 0) {
-      setState({
-        screen: 'game',
-        universe,
-        theme: themes[0], // Representative theme (not used in universe mode)
-        chapterIds: allChapterIds,
-        currentChapterIndex: 0,
-        mode,
-        loadAllItems: true // Enable universe chaotic mode
-      });
-    }
+    if (themes.length === 0 || allChapterIds.length === 0) return;
+    commitLocation(current => ({
+      universeFilter: current.universeFilter,
+      universeId: universe.id,
+      themeId: themes[0].id,
+      mode,
+      preset: current.preset,
+      play: { chapterIds: allChapterIds, index: 0, loadAll: true },
+    }));
   };
 
-  if (state.screen === 'universe') {
+  const screen = screenOf(location);
+  const contentMatches = content !== null
+    && content.universe.id === location.universeId
+    && content.theme.id === location.themeId;
+
+  if (screen === 'universe') {
     return (
       <GalaxyUniverseView
         onPlanetSelect={handlePlanetSelect}
         onUniverseStart={handleUniverseStart}
+        onUniverseChange={handleUniverseChange}
         initialFocusedPlanetId={lastFocusedPlanetId}
+        initialUniverseId={location.universeId ?? null}
       />
     );
   }
 
-  if (state.screen === 'planet') {
+  if (contentError || !contentMatches || !content) {
+    return (
+      <LinkStatus
+        message={contentError ?? 'Laden…'}
+        onBack={contentError ? handleBackToUniverse : undefined}
+      />
+    );
+  }
+
+  if (screen === 'planet') {
     return (
       <GalaxyPlanetView
-        universe={state.universe}
-        theme={state.theme}
-        mode={state.mode}
+        universe={content.universe}
+        theme={content.theme}
+        mode={location.mode ?? 'shooter'}
         onBack={handleBackToUniverse}
         onStart={handleStart}
       />
     );
   }
 
-  const currentChapterId = state.chapterIds[state.currentChapterIndex];
-  const isLastChapter = state.currentChapterIndex >= state.chapterIds.length - 1;
+  const play = location.play;
+  if (!play) {
+    return <LinkStatus message="Dieser Link öffnet keine Runde." onBack={handleBackToUniverse} />;
+  }
+
+  const chapterIndex = Math.min(play.index, play.chapterIds.length - 1);
+  const chapterId = play.chapterIds[chapterIndex];
+  const isLastChapter = play.loadAll || chapterIndex >= play.chapterIds.length - 1;
 
   return (
     <Game
-      universe={state.universe}
-      theme={state.theme}
-      chapterId={currentChapterId}
-      chapterIds={state.chapterIds}
-      mode={state.mode}
-      startItemId={state.startItemId}
-      levelFilter={state.levelFilter}
+      universe={content.universe}
+      theme={content.theme}
+      chapterId={chapterId}
+      chapterIds={play.chapterIds}
+      mode={location.mode ?? 'shooter'}
+      startItemId={play.itemId}
+      levelFilter={play.level}
       onExit={handleExitGame}
       onNextChapter={isLastChapter ? undefined : handleNextChapter}
-      currentChapterIndex={state.currentChapterIndex}
-      totalChapters={state.chapterIds.length}
-      loadAllItems={state.loadAllItems}
+      currentChapterIndex={chapterIndex}
+      totalChapters={play.chapterIds.length}
+      loadAllItems={play.loadAll}
     />
+  );
+}
+
+function LinkStatus({ message, onBack }: { message: string; onBack?: () => void }) {
+  return (
+    <div style={{
+      minHeight: '100vh',
+      display: 'grid',
+      placeItems: 'center',
+      gap: '16px',
+      background: '#070814',
+      color: '#f4efe2',
+      fontFamily: 'system-ui, sans-serif',
+    }}>
+      <p>{message}</p>
+      {onBack && (
+        <button type="button" onClick={onBack}>
+          Zur Galaxie
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -347,4 +391,3 @@ function App() {
 }
 
 export default App;
-

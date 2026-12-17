@@ -7,13 +7,7 @@ import type { LearningState } from '@/types/progress.types';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { getItemScore } from './ScoreCalculator';
-
-interface LastSelection {
-  universeId: string;
-  themeId: string;
-  chapterId: string;
-  mode: string;
-}
+import { getCurrentPdfSelection } from './pdfSelection';
 
 interface ExportScope {
   universe: Universe;
@@ -42,27 +36,10 @@ export class PDFExporter {
   }
 
   /**
-   * Get current selection from localStorage
-   * Also checks for partial selections (universe only, or universe + theme)
-   */
-  static getCurrentSelection(): LastSelection | null {
-    const selectionStr = localStorage.getItem('wordrush_lastSelection');
-    if (!selectionStr) return null;
-    
-    try {
-      const selection = JSON.parse(selectionStr) as LastSelection;
-      // Return even if chapterId is missing - we can export universe or theme
-      return selection;
-    } catch {
-      return null;
-    }
-  }
-
-  /**
    * Load items for export based on selection
    */
   static async loadItemsForExport(): Promise<ExportScope | null> {
-    const selection = this.getCurrentSelection();
+    const selection = getCurrentPdfSelection();
     if (!selection || !selection.universeId) {
       throw new Error('Keine Auswahl gefunden. Bitte wähle zuerst ein Universum oder einen Planeten aus.');
     }

@@ -13,9 +13,11 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { GameLoop } from '@/core/GameLoop';
 import { Renderer } from '@/core/Renderer';
+import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
 import { calculatePlanetPositionsOnOrbit, findFocusedPlanet, calculateRotationAngleForPlanet, type PlanetLayout } from '@/logic/GalaxyLayout';
 import { renderUniverseBackground, renderSun, renderPlanetOrbit, renderUniversePlanet, renderPlanetNameLabel, type RenderContext } from './GalaxyRenderer';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
+import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { Settings } from './Settings';
 import { GameStartScreen } from './GameStartScreen';
 import type { Universe, Theme, Item } from '@/types/content.types';
@@ -61,7 +63,9 @@ const SUN_HITBOX_RADIUS = 200;
 interface GalaxyUniverseViewProps {
   onPlanetSelect: (universe: Universe, theme: Theme) => void;
   onUniverseStart?: (universe: Universe, themes: Theme[], mode: GameMode) => void;
+  onUniverseChange?: (universeId: string) => void;
   initialFocusedPlanetId?: string | null;
+  initialUniverseId?: string | null;
 }
 
 // ============================================================================
@@ -71,7 +75,9 @@ interface GalaxyUniverseViewProps {
 export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({ 
   onPlanetSelect,
   onUniverseStart,
-  initialFocusedPlanetId 
+  onUniverseChange,
+  initialFocusedPlanetId,
+  initialUniverseId,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameLoopRef = useRef<GameLoop | null>(null);
@@ -95,6 +101,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   const [universeStats, setUniverseStats] = useState<{ themes: number; chapters: number; items: number; freeTierItems: number } | null>(null);
   const [hoveredSun, setHoveredSun] = useState(false);
   const [settingsClosedTrigger, setSettingsClosedTrigger] = useState(0);
+  const [galaxyError, setGalaxyError] = useState<string | null>(null);
   
   // ============================================================================
   // ROTATION STATE
@@ -106,6 +113,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   // DO NOT convert back to React state - this separation is intentional.
   // React state updates inside GameLoop paths cause feedback loops and jitter.
   const rotationAngleRef = useRef(0);
+  const themeProgressRef = useRef<Record<string, number>>({});
   const focusedPlanetIdRef = useRef<string | null>(null);
   const velocityRef = useRef(0); // Angular velocity for inertia
   const isSnappingRef = useRef(false);
@@ -138,6 +146,21 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   
   useEffect(() => {
     loadData();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void localProgressProvider.getProgress().then((data) => {
+      if (cancelled) return;
+      const next: Record<string, number> = {};
+      for (const [id, theme] of Object.entries(data.themes)) {
+        next[id] = theme.themeProgress;
+      }
+      themeProgressRef.current = next;
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
   
   // React to initialFocusedPlanetId changes (e.g., when returning from PlanetView)
@@ -195,48 +218,63 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   }, [initialFocusedPlanetId, themes, selectedUniverse]);
   
   const loadData = async () => {
-    // 🚀 OPTIMIZED: Load only universe metadata (no theme data!)
+    setGalaxyError(null);
     console.log('📋 Loading universe list...');
-    const loadedUniverses = await jsonLoader.loadUniversesList();
+    let loadedUniverses: Array<{ id: string; name: string; icon: string; available: boolean }>;
+    try {
+      loadedUniverses = await jsonLoader.loadUniversesList();
+    } catch (error) {
+      console.error('Failed to load universes:', error);
+      setGalaxyError(error instanceof Error ? error.message : 'Die Galaxie konnte nicht geladen werden.');
+      return;
+    }
     setUniverses(loadedUniverses);
     
-    // Restore last selection or use first universe
+    // A universe in the link wins. Otherwise restore the last visit, then the first world.
     const lastSelectionStr = localStorage.getItem('wordrush_lastSelection');
-    let initialUniverseId: string | null = null;
-    
+    let rememberedUniverseId: string | null = null;
+
     if (lastSelectionStr) {
       try {
         const lastSelection = JSON.parse(lastSelectionStr);
-        initialUniverseId = lastSelection.universeId;
+        rememberedUniverseId = lastSelection.universeId;
       } catch (error) {
         console.warn('Failed to restore last selection:', error);
       }
     }
-    
-    // Select universe (this will load themes + chapters)
-    if (initialUniverseId && loadedUniverses.find(u => u.id === initialUniverseId)) {
-      await selectUniverse(initialUniverseId);
-    } else if (loadedUniverses.length > 0) {
-      await selectUniverse(loadedUniverses[0].id);
+
+    const linkedUniverse = initialUniverseId && loadedUniverses.find(u => u.id === initialUniverseId)
+      ? initialUniverseId
+      : null;
+    const fallbackUniverse = rememberedUniverseId && loadedUniverses.find(u => u.id === rememberedUniverseId)
+      ? rememberedUniverseId
+      : loadedUniverses[0]?.id;
+
+    if (linkedUniverse) {
+      await selectUniverse(linkedUniverse);
+    } else if (fallbackUniverse) {
+      await selectUniverse(fallbackUniverse);
     }
   };
   
   const selectUniverse = async (universeId: string) => {
-    // 🚀 OPTIMIZED: Load full universe object (needed for rendering colors)
     console.log(`📦 Loading universe ${universeId}...`);
-    const fullUniverse = await jsonLoader.loadUniverse(universeId);
-    if (!fullUniverse) {
-      console.error(`Universe not found: ${universeId}`);
+    const loaded = await jsonLoader.loadGalaxyView(universeId);
+    if (!loaded.ok) {
+      setGalaxyError(loaded.error);
+      setThemes([]);
       return;
     }
-    
+    if (!loaded.data.universe) {
+      setGalaxyError('Diese Welt wurde nicht gefunden.');
+      setThemes([]);
+      return;
+    }
+
+    const fullUniverse = loaded.data.universe;
+    const loadedThemes = loaded.data.themes;
+    setGalaxyError(null);
     setSelectedUniverse(fullUniverse);
-    
-    // 🚀 ULTRA-OPTIMIZED: Load themes + chapters in 2 queries (instead of 1 + N)
-    console.log(`📦 Loading themes + chapters for universe ${fullUniverse.name}...`);
-    console.time('⏱️ Load themes + chapters');
-    const loadedThemes = await jsonLoader.loadAllThemesForUniverse(universeId);
-    console.timeEnd('⏱️ Load themes + chapters');
     setThemes(loadedThemes);
     
     // Load sun image
@@ -264,6 +302,8 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
       }));
     }
     
+    onUniverseChange?.(fullUniverse.id);
+
     // Save selection
     const selection = {
       universeId: fullUniverse.id,
@@ -409,6 +449,14 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     
     console.log(`🎨 Universe View Canvas initialized: ${canvas.width}x${canvas.height}`);
   }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !renderer) return;
+    return watchCanvasCssSize(canvas, (width, height) => {
+      renderer.resize(width, height);
+    });
+  }, [renderer]);
   
   // ============================================================================
   // LAYOUT CALCULATION
@@ -558,7 +606,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     // IMPORTANT: Use focusedPlanetIdRef.current (not React state) to avoid feedback loops
     for (const planet of planetLayoutsRef.current) {
       const isFocused = planet.id === focusedPlanetIdRef.current;
-      renderUniversePlanet(planet, isFocused, renderContext);
+      renderUniversePlanet(planet, isFocused, renderContext, themeProgressRef.current[planet.id] ?? 0);
     }
     
     // Layer 5: Planet name label (if focused)
@@ -712,20 +760,11 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     // Check for sun hover (even when not dragging)
-    if (!isDraggingRef.current && renderer) {
-      const rect = canvasRef.current?.getBoundingClientRect();
-      if (rect) {
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
-        const canvas = renderer.getContext().canvas;
-        
-        // Sun position: bottom-left corner at (0, canvas.height)
-        const sunCenterX = 0;
-        const sunCenterY = canvas.height;
-        const distanceToSun = Math.hypot(mouseX - sunCenterX, mouseY - sunCenterY);
-        
-        setHoveredSun(distanceToSun < SUN_HITBOX_RADIUS);
-      }
+    if (!isDraggingRef.current && renderer && canvasRef.current) {
+      const mouse = clientToCanvas(canvasRef.current, e.clientX, e.clientY);
+      const canvas = renderer.getContext().canvas;
+      const distanceToSun = Math.hypot(mouse.x, mouse.y - canvas.height);
+      setHoveredSun(distanceToSun < SUN_HITBOX_RADIUS);
     }
     
     if (!isDraggingRef.current) return;
@@ -769,11 +808,10 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     // TEMPORARY: Touch/mouse distinction removed
     if (!renderer || !selectedUniverse) return;
     
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    
-    const clickX = e.clientX - rect.left;
-    const clickY = e.clientY - rect.top;
+    if (!canvasRef.current) return;
+    const click = clientToCanvas(canvasRef.current, e.clientX, e.clientY);
+    const clickX = click.x;
+    const clickY = click.y;
     const canvas = renderer.getContext().canvas;
     
     // Check if clicked on sun (bottom-left corner at 0, canvas.height)
@@ -941,6 +979,13 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
         setSettingsClosedTrigger(prev => prev + 1);
       }} />
       
+      {galaxyError && (
+        <div className="galaxy-load-error" role="alert">
+          <span>Die Galaxie konnte nicht geladen werden.</span>
+          <button type="button" onClick={() => { void loadData(); }}>Erneut versuchen</button>
+        </div>
+      )}
+
       <div className="galaxy-universe-controls">
         <select
           value={selectedUniverse?.id || ''}

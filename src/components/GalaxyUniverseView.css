@@ -51,6 +51,30 @@
   cursor: grabbing;
 }
 
+.galaxy-load-error {
+  position: absolute;
+  top: 76px;
+  left: 20px;
+  z-index: 12;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 180, 120, 0.45);
+  border-radius: 12px;
+  background: rgba(16, 10, 6, 0.88);
+  color: #ffe8d2;
+}
+
+.galaxy-load-error button {
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 12px;
+  background: #ffe8d2;
+  color: #1a1008;
+  cursor: pointer;
+}
+
 .galaxy-universe-controls {
   position: absolute;
   top: 20px;

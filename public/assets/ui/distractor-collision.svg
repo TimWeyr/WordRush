@@ -1,6 +1,6 @@
 <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
   <!-- Background Circle - Red/Orange for error -->
-  <circle cx="24" cy="24" r="22" fill="rgba(255, 152, 0, 0.2)" stroke="#ff9800" stroke-width="2"/>
+  <circle cx="24" cy="24" r="22" fill="#ff9800" fill-opacity="0.2" stroke="#ff9800" stroke-width="2"/>
   
   <!-- Explosion/Collision symbol -->
   <!-- Central burst -->

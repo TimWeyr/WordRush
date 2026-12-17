@@ -14,7 +14,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.05); /* Very very subtle dimming */
+  background: transparent;
   z-index: 600;
   animation: overlayFadeIn 0.2s ease-in-out;
   cursor: pointer;
@@ -22,10 +22,10 @@
 
 @keyframes overlayFadeIn {
   from { 
-    background: rgba(0, 0, 0, 0);
+    background: transparent;
   }
   to { 
-    background: rgba(0, 0, 0, 0.05);
+    background: transparent;
   }
 }
 
@@ -135,9 +135,36 @@
    QUICK SETTINGS
    ============================================================================ */
 
+.context-settings-toggle {
+  display: block;
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 8px 0 0;
+  background: transparent;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0;
+  box-shadow: none;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.context-settings-toggle:hover,
+.context-settings-toggle:active {
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+  transform: none;
+  color: rgba(255, 255, 255, 0.9);
+}
+
 .context-quick-settings {
-  padding: 8px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  padding: 10px 0 0;
 }
 
 .setting-toggle {

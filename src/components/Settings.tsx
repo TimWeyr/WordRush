@@ -7,7 +7,7 @@ import { useAuth } from '@/infra/auth/AuthContext';
 import { useToast } from './Toast/ToastContainer';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import type { UISettings, GameplaySettings, GameplayPreset } from '@/types/progress.types';
-import { pdfExporter, PDFExporter } from '@/utils/PDFExporter';
+import { getCurrentPdfSelection } from '@/utils/pdfSelection';
 import { GAMEPLAY_PRESETS, DEFAULT_GAMEPLAY_SETTINGS } from '@/config/gameplayPresets';
 import './Settings.css';
 
@@ -50,7 +50,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
 
   const loadExportScope = async () => {
     try {
-      const selection = PDFExporter.getCurrentSelection();
+      const selection = getCurrentPdfSelection();
       if (selection && selection.universeId) {
         if (selection.chapterId && selection.themeId) {
           setExportScope(`Planet: ${selection.themeId} - ${selection.chapterId}`);
@@ -75,6 +75,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
     setExportSuccess(false);
 
     try {
+      const { pdfExporter } = await import('@/utils/PDFExporter');
       await pdfExporter.generatePDF();
       setExportSuccess(true);
       setTimeout(() => setExportSuccess(false), 3000);

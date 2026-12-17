@@ -4,6 +4,8 @@ import { GameObject } from './GameObject';
 import type { Vector2, ShipConfig } from '@/types/game.types';
 import type { Renderer } from '@/core/Renderer';
 
+const DEFAULT_SHIP_SKIN = '/assets/ships/default_ship.svg';
+
 export class Ship extends GameObject {
   health: number;
   maxHealth: number;
@@ -24,6 +26,8 @@ export class Ship extends GameObject {
   
   isShielded: boolean = false;
   isBoosting: boolean = false;
+  private skinImages: HTMLImageElement[] = [];
+  private skinToken = 0;
 
   constructor(position: Vector2, config: ShipConfig) {
     super(position, config.radius);
@@ -43,57 +47,45 @@ export class Ship extends GameObject {
       this.loadShipSkins();
     } else {
       console.log(`⚠️ [Ship] No shipSkin provided, loading default_ship.svg`);
-      this.shipSkinPath = '/assets/ships/default_ship.svg';
+      this.shipSkinPath = DEFAULT_SHIP_SKIN;
       this.loadShipSkins();
     }
   }
 
   private loadShipSkins(): void {
     if (!this.shipSkinPath) return;
-    
-    // Helper to load an image
-    const loadImage = (state: string, suffix: string) => {
-      const path = suffix === '' 
-        ? this.shipSkinPath!
-        : this.shipSkinPath!.replace('.svg', `.${suffix}.svg`);
-        
-      console.log(`📦 [Ship] Attempting to load ${state} sprite from: "${path}"`);
-      
+    const token = ++this.skinToken;
+    const basePath = this.shipSkinPath;
+    const retained: HTMLImageElement[] = [];
+    this.skinImages = retained;
+
+    const loadImage = (state: 'idle' | 'damage' | 'shield' | 'boost', suffix: string) => {
+      const path = suffix === '' ? basePath : basePath.replace(/\.svg$/i, `.${suffix}.svg`);
       const img = new Image();
+      retained.push(img);
       img.onload = () => {
+        if (token !== this.skinToken || this.skinImages !== retained) return;
         this.sprites[state] = img;
-        console.log(`✅ [Ship] Successfully loaded ${state} sprite: "${path}"`);
-        if (state === 'idle') {
-          this.shipSkinLoaded = true;
-          console.log(`✅ [Ship] Ship skin fully loaded and ready!`);
-        }
+        if (state === 'idle') this.shipSkinLoaded = true;
       };
       img.onerror = () => {
-        console.error(`❌ [Ship] Failed to load ${state} sprite from: "${path}"`);
-        console.error(`   Full path attempted: ${window.location.origin}${path.startsWith('/') ? path : '/' + path}`);
-        
-        // If idle sprite failed and we're not already loading default_ship, try default_ship
-        if (state === 'idle' && this.shipSkinPath !== '/assets/ships/default_ship.svg') {
-          console.warn(`   ⚠️ Primary ship failed, attempting to load default_ship.svg`);
-          this.shipSkinPath = '/assets/ships/default_ship.svg';
+        if (token !== this.skinToken || this.skinImages !== retained) return;
+        if (state === 'idle' && basePath !== DEFAULT_SHIP_SKIN) {
+          this.shipSkinPath = DEFAULT_SHIP_SKIN;
+          this.shipSkinLoaded = false;
+          this.sprites = {};
           this.loadShipSkins();
           return;
         }
-        
-        // Fallback to idle sprite if specialized sprite missing
-        if (state !== 'idle' && this.sprites['idle']) {
-          console.log(`   Using idle sprite as fallback for ${state}`);
-          this.sprites[state] = this.sprites['idle'];
-        } else if (state === 'idle') {
-          console.warn(`   ⚠️ No idle sprite available - ship will use circle fallback rendering`);
+        if (state !== 'idle' && this.sprites.idle) {
+          this.sprites[state] = this.sprites.idle;
         }
       };
       img.src = path;
     };
 
-    // Load all states
     loadImage('idle', '');
-    loadImage('damage', 'damage'); // e.g., english_ship.damage.svg
+    loadImage('damage', 'damage');
     loadImage('shield', 'shield');
     loadImage('boost', 'boost');
   }
@@ -214,35 +206,11 @@ export class Ship extends GameObject {
         { width: size, height: size }
       );
     } else {
-      // Fallback: Try to load default_ship if not already loading
-      if (!this.shipSkinPath || (this.shipSkinPath !== '/assets/ships/default_ship.svg' && !this.shipSkinLoaded)) {
-        console.warn(`⚠️ [Ship] Ship skin not loaded, attempting to load default_ship.svg`);
-        const defaultPath = '/assets/ships/default_ship.svg';
-        if (this.shipSkinPath !== defaultPath) {
-          this.shipSkinPath = defaultPath;
-          this.loadShipSkins();
-        }
-      }
-      
-      // Temporary fallback: render simple circle ship while loading
-      const color = this.currentState === 'damage' ? '#ff4444' : 
-                    this.currentState === 'shield' ? '#44ff44' : 
-                    '#4a90e2'; // Dynamic color for fallback
-
-      renderer.renderCircle(
-        renderPos,
-        this.radius,
-        color,
-        { color: '#2d5a8a', width: 3 }
-      );
-      
-      // Center dot
-      renderer.renderCircle(
-        renderPos,
-        this.radius * 0.3,
-        '#ffffff',
-        undefined
-      );
+      const color = this.currentState === 'damage' ? '#ff4444' :
+                    this.currentState === 'shield' ? '#44ff44' :
+                    '#4a90e2';
+      renderer.renderDiamond(renderPos, this.radius * 0.9, color);
+      renderer.renderCircle(renderPos, this.radius * 0.22, '#ffffff');
     }
     
     // Render sparks

@@ -34,6 +34,11 @@ export class NebulaCloud {
     this.initClouds(cloudCount, colors);
   }
 
+  resize(width: number, height: number): void {
+    this.screenWidth = width;
+    this.screenHeight = height;
+  }
+
   private initClouds(count: number, colors: string[]): void {
     for (let i = 0; i < count; i++) {
       this.clouds.push({

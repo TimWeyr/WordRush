@@ -4,6 +4,7 @@ import { GameObject } from './GameObject';
 import type { Vector2 } from '@/types/game.types';
 import type { CorrectEntry } from '@/types/content.types';
 import type { Renderer } from '@/core/Renderer';
+import { feedbackColor } from '@/core/feedbackPaint';
 
 export class CorrectObject extends GameObject {
   entry: CorrectEntry;
@@ -130,8 +131,11 @@ export class CorrectObject extends GameObject {
     // Less aggressive scaling
     const fontScale = wordLength > 10 ? Math.max(0.8, 1 - (wordLength - 10) * 0.02) : 1;
 
-    // Use GREEN text in Lernmodus, WHITE otherwise
-    const textColor = this.isLernmodus ? '#00ff88' : '#ffffff';
+    const textColor = renderer.colorFor({
+      result: 'correct',
+      surface: 'label',
+      mode: this.isLernmodus ? 'lernmodus' : 'shooter',
+    });
 
     renderer.renderText(displayText, renderPos, {
       fontSize: baseFont * fontScale,
@@ -145,7 +149,12 @@ export class CorrectObject extends GameObject {
   }
 
   getDisplayColor(): string {
-    return this.colorCoded ? '#00ff88' : (this.entry.visual.color || '#7fe8a2');
+    return feedbackColor({
+      result: 'correct',
+      surface: 'body',
+      mode: this.colorCoded ? 'lernmodus' : 'shooter',
+      contentColor: this.entry.visual.color,
+    });
   }
 }
 

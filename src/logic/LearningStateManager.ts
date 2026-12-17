@@ -2,6 +2,7 @@
 
 import type { LearningState, ItemLearningState } from '@/types/progress.types';
 import type { ProgressProvider } from '@/infra/providers/ProgressProvider.interface';
+import { nextSpeedMultiplier } from '@/logic/learningRules';
 
 export class LearningStateManager {
   private state: LearningState = {};
@@ -56,7 +57,10 @@ export class LearningStateManager {
     // Adjust difficulty based on success
     if (success) {
       state.difficultyScaling.replays += 1;
-      state.difficultyScaling.currentSpeedMultiplier *= 1.05; // Increase speed 5%
+      state.difficultyScaling.currentSpeedMultiplier = nextSpeedMultiplier(
+        state.difficultyScaling.currentSpeedMultiplier,
+        true,
+      );
       
       // Fade color contrast if trained
       if (state.trained && state.difficultyScaling.colorContrast > 0.5) {
@@ -64,9 +68,9 @@ export class LearningStateManager {
       }
     } else {
       // Decrease difficulty slightly on failure
-      state.difficultyScaling.currentSpeedMultiplier = Math.max(
-        1.0,
-        state.difficultyScaling.currentSpeedMultiplier * 0.95
+      state.difficultyScaling.currentSpeedMultiplier = nextSpeedMultiplier(
+        state.difficultyScaling.currentSpeedMultiplier,
+        false,
       );
     }
     

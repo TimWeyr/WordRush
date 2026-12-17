@@ -12,9 +12,10 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { GameLoop } from '@/core/GameLoop';
 import { Renderer } from '@/core/Renderer';
+import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
 import { GalaxyCamera } from '@/logic/GalaxyCamera';
 import { calculateMoonPositionsAdaptive, calculateItemPositions, calculateLevelRings, type PlanetLayout, type MoonLayout, type ItemLayout, type LevelRingLayout } from '@/logic/GalaxyLayout';
-import { renderMoon, renderMoonLabel, renderItemParticle, renderLevelRing, renderConnectionLines, renderTooltip, type RenderContext } from './GalaxyRenderer';
+import { renderMoon, renderMoonLabel, renderItemParticle, renderLevelRing, renderConnectionLines, renderProgressArc, renderTooltip, type RenderContext } from './GalaxyRenderer';
 import { MoonParticleEffect } from '@/effects/MoonParticleEffect';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
@@ -302,6 +303,15 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     
     console.log(`🎨 Planet View Canvas initialized: ${canvas.width}x${canvas.height}`);
   }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !renderer || !camera) return;
+    return watchCanvasCssSize(canvas, (width, height) => {
+      renderer.resize(width, height);
+      camera.resizeScreen(width, height);
+    });
+  }, [renderer, camera]);
   
   // ============================================================================
   // LAYOUT CALCULATION
@@ -428,7 +438,8 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       }
       
       // Then render moon (on top of rings)
-      renderMoon(moon, renderContext);
+      const chapterScore = getChapterScore(moon.chapterId, chapterItems, learningState);
+      renderMoon(moon, renderContext, chapterScore.percentage / 100);
       
       // Update and render moon particle effect
       const effect = moonParticleEffectsRef.current.get(moon.id);
@@ -453,6 +464,10 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(theme.icon || '🌍', screenPos.x, screenPos.y);
+    const themeShare = allItems.length > 0
+      ? getChapterScore(theme.id, allItems, learningState).percentage / 100
+      : 0;
+    renderProgressArc(ctx, screenPos.x, screenPos.y, planet.radius, themeShare);
     ctx.restore();
     
     // Layer 4: Moon labels (show when zoomed in)
@@ -709,14 +724,19 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   // MOUSE INPUT
   // ============================================================================
   
+  const pointer = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    return clientToCanvas(canvas, clientX, clientY);
+  };
+
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!camera || !renderer) return;
-    
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    
-    const screenX = e.clientX - rect.left;
-    const screenY = e.clientY - rect.top;
+
+    const point = pointer(e.clientX, e.clientY);
+    if (!point) return;
+    const screenX = point.x;
+    const screenY = point.y;
     
     if (isDragging.current && dragStart.current) {
       const deltaX = screenX - dragStart.current.x;
@@ -733,10 +753,8 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     isDragging.current = true;
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (rect) {
-      dragStart.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    }
+    const point = pointer(e.clientX, e.clientY);
+    if (point) dragStart.current = point;
   };
   
   const handleMouseUp = () => {
@@ -759,11 +777,10 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     
     if (!camera) return;
     
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    
-    const screenX = e.clientX - rect.left;
-    const screenY = e.clientY - rect.top;
+    const point = pointer(e.clientX, e.clientY);
+    if (!point) return;
+    const screenX = point.x;
+    const screenY = point.y;
     const worldPos = camera.screenToWorld({ x: screenX, y: screenY });
     
     handleElementClick(worldPos.x, worldPos.y);
@@ -781,8 +798,8 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       e.preventDefault();
       
       const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
-      const rect = canvas.getBoundingClientRect();
-      camera.zoomBy(zoomFactor, e.clientX - rect.left, e.clientY - rect.top);
+      const point = clientToCanvas(canvas, e.clientX, e.clientY);
+      camera.zoomBy(zoomFactor, point.x, point.y);
     };
     
     canvas.addEventListener('wheel', handleWheel, { passive: false });
@@ -801,18 +818,17 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       isDragging.current = true;
       hasMovedDuringTouch.current = false;
       const touch = e.touches[0];
-      const rect = canvasRef.current?.getBoundingClientRect();
-      if (rect) {
-        dragStart.current = { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
-        
+      const point = pointer(touch.clientX, touch.clientY);
+      if (point) {
+        dragStart.current = point;
+
         // Start touch-hold timer to show hover tooltip after delay
         touchHoldTimer.current = window.setTimeout(() => {
           if (!hasMovedDuringTouch.current && camera) {
-            // User is holding still -> show hover tooltip
-            const screenX = touch.clientX - rect.left;
-            const screenY = touch.clientY - rect.top;
-            const worldPos = camera.screenToWorld({ x: screenX, y: screenY });
-            checkHover(worldPos.x, worldPos.y, screenX, screenY);
+            const held = pointer(touch.clientX, touch.clientY);
+            if (!held) return;
+            const worldPos = camera.screenToWorld(held);
+            checkHover(worldPos.x, worldPos.y, held.x, held.y);
           }
         }, TOUCH_HOLD_HOVER_DELAY);
       }
@@ -842,10 +858,10 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     
     if (e.touches.length === 1 && isDragging.current && dragStart.current) {
       const touch = e.touches[0];
-      const rect = canvasRef.current?.getBoundingClientRect();
-      if (rect) {
-        const screenX = touch.clientX - rect.left;
-        const screenY = touch.clientY - rect.top;
+      const point = pointer(touch.clientX, touch.clientY);
+      if (point) {
+        const screenX = point.x;
+        const screenY = point.y;
         const deltaX = screenX - dragStart.current.x;
         const deltaY = screenY - dragStart.current.y;
         
@@ -878,11 +894,10 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       
       if (scaleDiff > 0.01) {
         const smoothScale = 1.0 + (rawScale - 1.0) * 0.5;
-        const rect = canvasRef.current?.getBoundingClientRect();
-        if (rect) {
-          const midX = (touch1.clientX + touch2.clientX) / 2 - rect.left;
-          const midY = (touch1.clientY + touch2.clientY) / 2 - rect.top;
-          camera.zoomBy(smoothScale, midX, midY);
+        const first = pointer(touch1.clientX, touch1.clientY);
+        const second = pointer(touch2.clientX, touch2.clientY);
+        if (first && second) {
+          camera.zoomBy(smoothScale, (first.x + second.x) / 2, (first.y + second.y) / 2);
         }
         lastTouchDistance.current = distance;
       }
@@ -905,11 +920,9 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         setTooltipText('');
         
         const touch = e.changedTouches[0];
-        const rect = canvasRef.current?.getBoundingClientRect();
-        if (rect && camera) {
-          const screenX = touch.clientX - rect.left;
-          const screenY = touch.clientY - rect.top;
-          const worldPos = camera.screenToWorld({ x: screenX, y: screenY });
+        const point = pointer(touch.clientX, touch.clientY);
+        if (point && camera) {
+          const worldPos = camera.screenToWorld(point);
           handleElementClick(worldPos.x, worldPos.y);
         }
       }
@@ -920,11 +933,11 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       hasMovedDuringTouch.current = false;
     } else if (e.touches.length === 1) {
       const touch = e.touches[0];
-      const rect = canvasRef.current?.getBoundingClientRect();
-      if (rect) {
+      const point = pointer(touch.clientX, touch.clientY);
+      if (point) {
         isDragging.current = true;
         hasMovedDuringTouch.current = false;
-        dragStart.current = { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
+        dragStart.current = point;
       }
       lastTouchDistance.current = null;
     }

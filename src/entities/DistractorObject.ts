@@ -4,6 +4,7 @@ import { GameObject } from './GameObject';
 import type { Vector2 } from '@/types/game.types';
 import type { DistractorEntry } from '@/types/content.types';
 import type { Renderer } from '@/core/Renderer';
+import { feedbackColor } from '@/core/feedbackPaint';
 
 export class DistractorObject extends GameObject {
   entry: DistractorEntry;
@@ -261,7 +262,12 @@ export class DistractorObject extends GameObject {
   }
 
   getDisplayColor(): string {
-    return this.colorCoded ? '#ff3333' : (this.entry.visual.color || '#ff6666');
+    return feedbackColor({
+      result: 'incorrect',
+      surface: 'body',
+      mode: this.colorCoded ? 'lernmodus' : 'shooter',
+      contentColor: this.entry.visual.color,
+    });
   }
 }
 

@@ -1,5 +1,6 @@
 import type { Vector2 } from '@/types/game.types';
 import type { Renderer } from '@/core/Renderer';
+import { feedbackColor, type FeedbackPaint } from '@/core/feedbackPaint';
 
 export interface ParticleConfig {
   position: Vector2;
@@ -11,6 +12,8 @@ export interface ParticleConfig {
   gravity?: boolean;
   friction?: number; // 0-1 (1 = no friction, 0.9 = slows down)
   text?: string; // If set, renders text instead of circle
+  shape?: 'dot' | 'ring';
+  growth?: number; // Radius added per second. Used by the shockwave ring.
 }
 
 export class Particle {
@@ -24,6 +27,8 @@ export class Particle {
   gravity: boolean;
   friction: number;
   text?: string;
+  shape: 'dot' | 'ring';
+  growth: number;
   isActive: boolean = true;
 
   constructor(config: ParticleConfig) {
@@ -37,12 +42,17 @@ export class Particle {
     this.gravity = config.gravity ?? false;
     this.friction = config.friction ?? 1;
     this.text = config.text;
+    this.shape = config.shape ?? 'dot';
+    this.growth = config.growth ?? 0;
   }
 
   update(deltaTime: number): void {
     // Update position
     this.position.x += this.velocity.x * deltaTime;
     this.position.y += this.velocity.y * deltaTime;
+    if (this.growth !== 0) {
+      this.size += this.growth * deltaTime;
+    }
 
     // Apply gravity if enabled
     if (this.gravity) {
@@ -89,6 +99,14 @@ export class Particle {
           glowSize: 0.5
         }
       );
+    } else if (this.shape === 'ring') {
+      renderer.renderRing(
+        this.position,
+        this.size,
+        this.color,
+        Math.max(1.5, 3.5 * alpha),
+        alpha
+      );
     } else {
       // Render particle circle
       renderer.renderCircle(
@@ -132,13 +150,27 @@ export function createFloatingText(
 // Explosion factory functions
 export function createExplosion(
   position: Vector2,
-  color: string,
+  color: string | FeedbackPaint,
   particleCount: number = 15,
   type: 'correct' | 'distractor' | 'collection' = 'correct',
   points: number = 100,
   damage: number = 1
 ): Particle[] {
   const particles: Particle[] = [];
+  const resolved = typeof color === 'string' ? color : feedbackColor(color);
+  const ringGrowth = type === 'collection' ? 220 : type === 'distractor' ? 160 : 90;
+  particles.push(new Particle({
+    position: { ...position },
+    velocity: { x: 0, y: 0 },
+    color: resolved,
+    size: 8,
+    lifetime: 0.38,
+    fadeOut: true,
+    gravity: false,
+    friction: 1,
+    shape: 'ring',
+    growth: ringGrowth,
+  }));
   
   // Scale by points (50-300 range)
   const pointsScale = Math.min(Math.max((points - 50) / 250, 0), 1); // 0-1
@@ -188,9 +220,9 @@ export function createExplosion(
     : 0.3 + pointsScale * 0.5;
 
   // Color variations
-  const colors = [color];
+  const colors = [resolved];
   
-  if (isRedOrangeColor(color) && type !== 'collection') {
+  if (isRedOrangeColor(resolved) && type !== 'collection') {
     // Red-orange fiery colors palette
     colors.push('#ff2200', '#ff4400', '#ff6600', '#ff3300', '#ff8800', '#ff5500');
   } else if (type === 'collection') {
@@ -201,8 +233,8 @@ export function createExplosion(
       '#ffff00', // Gold
       '#aaffff', // Cyan tint
       '#ffcc00', // Deep Gold
-      color,     // Base color
-      color      // Base color again (weighted)
+      resolved,  // Base color
+      resolved   // Base color again (weighted)
     );
     
     // Add specific "Happy" colors mixed in
@@ -246,6 +278,17 @@ export function createExplosion(
       friction: 0.96 // Add bit more air resistance for confetti feel
     }));
   }
+
+  particles.push(new Particle({
+    position: { ...position },
+    velocity: { x: 0, y: 0 },
+    color: '#ffffff',
+    size: type === 'collection' ? 14 : 8,
+    lifetime: 0.16,
+    fadeOut: true,
+    gravity: false,
+    friction: 1,
+  }));
   
   return particles;
 }

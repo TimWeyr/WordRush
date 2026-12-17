@@ -1,12 +1,15 @@
 // Canvas Renderer with retro game aesthetic
 
 import type { Vector2 } from '@/types/game.types';
+import { feedbackColor, type FeedbackPaint } from '@/core/feedbackPaint';
 
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private width: number;
   private height: number;
   private backgroundColor: string = '#0f1038'; // Default dark blue
+  private gradientKey = '';
+  private gradientLayer: HTMLCanvasElement | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d');
@@ -18,6 +21,10 @@ export class Renderer {
     
     // Retro game styling
     this.ctx.imageSmoothingEnabled = false; // Pixelated look
+  }
+
+  colorFor(paint: FeedbackPaint): string {
+    return feedbackColor(paint);
   }
 
   // Set background color for glow calculations
@@ -186,6 +193,18 @@ export class Renderer {
       this.ctx.stroke();
     }
     
+    this.ctx.restore();
+  }
+
+  renderRing(pos: Vector2, radius: number, color: string, lineWidth: number, opacity: number = 1): void {
+    if (radius <= 0) return;
+    this.ctx.save();
+    this.ctx.globalAlpha = opacity;
+    this.ctx.beginPath();
+    this.ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
+    this.ctx.strokeStyle = color;
+    this.ctx.lineWidth = lineWidth;
+    this.ctx.stroke();
     this.ctx.restore();
   }
 
@@ -377,16 +396,34 @@ export class Renderer {
     this.ctx.restore();
   }
 
-  // Render gradient background
+  // The chapter gradient does not change between frames, so it is painted once.
   renderGradientBackground(colors: string[]): void {
-    const gradient = this.ctx.createLinearGradient(0, 0, 0, this.height);
-    
+    const key = `${this.width}x${this.height}:${colors.join('|')}`;
+    if (!this.gradientLayer || this.gradientKey !== key) {
+      const layer = document.createElement('canvas');
+      layer.width = Math.max(1, this.width);
+      layer.height = Math.max(1, this.height);
+      const layerContext = layer.getContext('2d');
+      if (!layerContext) {
+        this.paintGradient(this.ctx, colors);
+        return;
+      }
+      this.paintGradient(layerContext, colors);
+      this.gradientLayer = layer;
+      this.gradientKey = key;
+    }
+    this.ctx.drawImage(this.gradientLayer, 0, 0);
+  }
+
+  private paintGradient(ctx: CanvasRenderingContext2D, colors: string[]): void {
+    if (colors.length === 0) return;
+    const gradient = ctx.createLinearGradient(0, 0, 0, this.height);
+    const last = Math.max(colors.length - 1, 1);
     colors.forEach((color, index) => {
-      gradient.addColorStop(index / (colors.length - 1), color);
+      gradient.addColorStop(index / last, color);
     });
-    
-    this.ctx.fillStyle = gradient;
-    this.ctx.fillRect(0, 0, this.width, this.height);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, this.width, this.height);
   }
 
   // Simple parallax layer (scrolling background)
@@ -424,6 +461,7 @@ export class Renderer {
     this.canvas.height = height;
     this.width = width;
     this.height = height;
+    this.ctx.imageSmoothingEnabled = false;
   }
 
   // Render an image (for ship skins, etc)

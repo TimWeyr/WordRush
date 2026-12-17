@@ -39,6 +39,20 @@ export class GalaxyCamera {
     this.screenWidth = width;
     this.screenHeight = height;
   }
+
+  /**
+   * Follow a new canvas size without moving the world point under the screen center.
+   */
+  resizeScreen(width: number, height: number): void {
+    const dx = width / 2 - this.screenWidth / 2;
+    const dy = height / 2 - this.screenHeight / 2;
+    this.x += dx;
+    this.y += dy;
+    this.targetX += dx;
+    this.targetY += dy;
+    this.screenWidth = width;
+    this.screenHeight = height;
+  }
   
   /**
    * Pan camera by delta amount

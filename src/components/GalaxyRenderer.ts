@@ -137,7 +137,8 @@ export function renderPlanet(
  */
 export function renderMoon(
   moon: MoonLayout,
-  context: RenderContext
+  context: RenderContext,
+  progress = 0
 ): void {
   const { renderer, camera, hoveredElement, selectedElement } = context;
   const ctx = renderer.getContext();
@@ -217,6 +218,8 @@ export function renderMoon(
     ctx.stroke();
     ctx.setLineDash([]);
   }
+
+  renderProgressArc(ctx, screenPos.x, screenPos.y, radius, progress);
   
   ctx.restore();
 }
@@ -369,6 +372,38 @@ export function renderItemParticle(
   
   ctx.shadowBlur = 0;
   ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+const PROGRESS_ARC_COLOR = '#ffe08a';
+
+/**
+ * A dim track plus a gold arc. The arc length is the share already done, from the top.
+ */
+export function renderProgressArc(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  progress: number
+): void {
+  const clamped = Math.max(0, Math.min(1, progress));
+  const ringRadius = radius + Math.max(6, radius * 0.14);
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.min(4.5, Math.max(2.5, radius * 0.07));
+  ctx.strokeStyle = 'rgba(255, 224, 138, 0.45)';
+  ctx.beginPath();
+  ctx.arc(x, y, ringRadius, 0, Math.PI * 2);
+  ctx.stroke();
+  if (clamped > 0.005) {
+    ctx.strokeStyle = PROGRESS_ARC_COLOR;
+    ctx.shadowColor = PROGRESS_ARC_COLOR;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(x, y, ringRadius, -Math.PI / 2, -Math.PI / 2 + clamped * Math.PI * 2);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -631,7 +666,8 @@ export function renderPlanetOrbit(
 export function renderUniversePlanet(
   planet: PlanetLayout,
   isFocused: boolean,
-  context: RenderContext
+  context: RenderContext,
+  progress = 0
 ): void {
   const { renderer } = context;
   const ctx = renderer.getContext();
@@ -674,6 +710,7 @@ export function renderUniversePlanet(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(planet.theme.icon || '🌍', planet.x, planet.y);
+  renderProgressArc(ctx, planet.x, planet.y, planet.radius, progress);
   
   ctx.restore();
 }

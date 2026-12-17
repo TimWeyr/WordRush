@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WordRush · drei Richtungen</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070b16;
+      --card: #10192d;
+      --ink: #e8eefc;
+      --muted: #9aabc8;
+      --gap: 12px;
+      --radius: 16px;
+      font-family: "Segoe UI", sans-serif;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    header {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      flex-wrap: wrap;
+      padding: 16px 20px 8px;
+    }
+    header p { margin: 0; color: var(--muted); font-size: 14px; max-width: 52ch; }
+    nav { display: flex; gap: 8px; flex-wrap: wrap; }
+    nav button, .back, .words button {
+      border: 1px solid transparent;
+      background: #15203a;
+      color: inherit;
+      border-radius: 999px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font: inherit;
+    }
+    nav button[aria-pressed="true"] { background: #2f6fed; }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.7fr);
+      gap: 16px;
+      padding: 8px 20px 28px;
+    }
+    canvas {
+      width: 100%;
+      height: min(72vh, 680px);
+      border-radius: var(--radius);
+      display: block;
+      background: #05070f;
+      cursor: crosshair;
+    }
+    aside { display: flex; flex-direction: column; gap: var(--gap); }
+    .card { background: var(--card); border-radius: var(--radius); padding: 16px; }
+    .card h2 { margin: 8px 0; }
+    .note { color: var(--muted); font-size: 14px; line-height: 1.45; margin: 0; }
+    .tokens { display: flex; gap: 8px; margin: 10px 0; }
+    .swatch { width: 28px; height: 28px; border-radius: 8px; }
+    .meta { font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+    .words { display: flex; flex-wrap: wrap; gap: 8px; }
+    .words button { font-weight: 650; border-radius: 12px; }
+    @media (max-width: 860px) {
+      main { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <nav aria-label="Richtung">
+      <button type="button" data-look="observatory" aria-pressed="true">Observatorium</button>
+      <button type="button" data-look="cockpit" aria-pressed="false">Lerncockpit</button>
+      <button type="button" data-look="solar" aria-pressed="false">Sonnensystem</button>
+    </nav>
+    <p>Gleiche Momente, drei Zeichnungen. Planet öffnet die Monde, ein Mond die Runde, ein Wort den Treffer.</p>
+  </header>
+  <main>
+    <canvas id="stage" width="960" height="640"></canvas>
+    <aside>
+      <section class="card">
+        <button class="back" type="button" id="back">Zurück</button>
+        <p class="meta" id="scene">Galaxie</p>
+        <h2 id="title">Alltag</h2>
+        <p class="note" id="blurb"></p>
+        <div class="tokens" id="tokens"></div>
+        <p class="note" id="token-note"></p>
+      </section>
+      <section class="card">
+        <p class="meta">Semantik</p>
+        <div class="words" id="words"></div>
+        <p class="note" id="result">Noch kein Treffer.</p>
+      </section>
+      <section class="card">
+        <p class="meta">Ton</p>
+        <p class="note">Im Spiel gibt es heute keinen Ton. Kontext erscheint als Text. Schild, Treffer und Einsammeln sind stumm. Die Entwürfe fügen keinen Soundtrack hinzu.</p>
+      </section>
+    </aside>
+  </main>
+  <script>
+    const planets = [
+      { id: "alltag", name: "Alltag", progress: 0.62, moons: [
+        { id: "wecker", name: "Wecker", progress: 0.8 },
+        { id: "frueh", name: "Frühstück", progress: 0.45 },
+        { id: "tuer", name: "Tür", progress: 0.15 }
+      ]},
+      { id: "englisch", name: "Englisch", progress: 0.28, moons: [
+        { id: "kitchen", name: "Kitchen", progress: 0.55 },
+        { id: "travel", name: "Travel", progress: 0.2 },
+        { id: "work", name: "Work", progress: 0.05 }
+      ]},
+      { id: "kunst", name: "Kunst", progress: 0.1, moons: [
+        { id: "farbe", name: "Farbe", progress: 0.3 },
+        { id: "form", name: "Form", progress: 0.1 },
+        { id: "licht", name: "Licht", progress: 0 }
+      ]}
+    ];
+    const words = [
+      { id: "wake", label: "aufwachen", kind: "correct" },
+      { id: "sleep", label: "einschlafen", kind: "incorrect" },
+      { id: "order", label: "Reihenfolge", kind: "bonus" }
+    ];
+
+    const canvas = document.getElementById("stage");
+    const ctx = canvas.getContext("2d");
+    const state = {
+      look: "observatory",
+      screen: "galaxy",
+      planetId: "alltag",
+      moonId: "wecker",
+      pointer: { x: 480, y: 320 },
+      hover: null,
+      hit: null,
+      time: 0
+    };
+    let targets = [];
+
+    const looks = {
+      observatory: {
+        blurb: "Kühles Instrument. Planeten sind Glaskugeln mit Rand, Monde tragen einen Fortschrittsring, der Treffer ist ein dünner Ring.",
+        tokens: ["#07101f", "#d7e6ff", "#7ee0c6", "#7dffa8", "#ff8d8d", "#ffe08a"],
+        tokenNote: "Abstand weit, Schrift leicht, Ecken 16px. Die Fläche bleibt dunkel.",
+        correct: "#7dffa8", incorrect: "#ff8d8d", bonus: "#ffe08a",
+        draw: drawObservatory
+      },
+      cockpit: {
+        blurb: "Die Wörter sind die Objekte. Galaxie und Monde sind Zeilen mit Fortschritt, der Treffer legt kurz Licht hinter das Wort.",
+        tokens: ["#141a22", "#f4f7fb", "#8fd0ff", "#b6f3c8", "#ffb4b4", "#ffe7a3"],
+        tokenNote: "Viel Innenabstand, große Schrift, kaum Zierrat. Ecken 18px.",
+        correct: "#b6f3c8", incorrect: "#ffb4b4", bonus: "#ffe7a3",
+        draw: drawCockpit
+      },
+      solar: {
+        blurb: "Die goldene Sonne bleibt. Jeder Planet hat ein eigenes Material, das Schiff einen Antrieb, der Treffer ein kurzes warmes Licht.",
+        tokens: ["#1a1208", "#ffcf70", "#ffb15a", "#9dffc3", "#ff9a7a", "#fff1a8"],
+        tokenNote: "Warme Fläche, kräftige Schrift, Ecken 16px. Lernfarben bleiben hell auf dem Braun.",
+        correct: "#9dffc3", incorrect: "#ff9a7a", bonus: "#fff1a8",
+        draw: drawSolar
+      }
+    };
+
+    function planet() { return planets.find(item => item.id === state.planetId); }
+    function moon() { return planet().moons.find(item => item.id === state.moonId); }
+    function theme() { return looks[state.look]; }
+    function kindColor(kind) { return theme()[kind]; }
+
+    function addTarget(id, x, y, r, action, box) {
+      targets.push({ id, x, y, r, action, box });
+    }
+    function hovered(id) { return state.hover === id; }
+
+    function sky(stops) {
+      const shift = (state.pointer.x - 480) * 0.02;
+      const gradient = ctx.createLinearGradient(0, 0, shift, canvas.height);
+      gradient.addColorStop(0, stops[0]);
+      gradient.addColorStop(1, stops[1]);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function stars(count, size, speed, alpha) {
+      const ox = (state.pointer.x - 480) * speed;
+      const oy = (state.pointer.y - 320) * speed;
+      ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+      for (let i = 0; i < count; i += 1) {
+        const x = (i * 97 + ox + canvas.width) % canvas.width;
+        const y = (i * 53 + state.time * speed * 12 + oy + canvas.height) % canvas.height;
+        ctx.fillRect(x, y, size, size);
+      }
+    }
+
+    function label(text, x, y, size, color, weight) {
+      ctx.fillStyle = color;
+      ctx.font = `${weight || 600} ${size}px Segoe UI`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, x, y);
+    }
+
+    function ring(x, y, radius, progress, color, width) {
+      ctx.beginPath();
+      ctx.strokeStyle = "rgba(255,255,255,0.18)";
+      ctx.lineWidth = width;
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineCap = "round";
+      ctx.arc(x, y, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+      ctx.stroke();
+    }
+
+    function roundRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    function glassSphere(x, y, radius, fill, rim) {
+      const body = ctx.createRadialGradient(x - radius * 0.35, y - radius * 0.4, radius * 0.1, x, y, radius);
+      body.addColorStop(0, "#f7fbff");
+      body.addColorStop(0.18, fill);
+      body.addColorStop(1, "#07101c");
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rim;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.strokeStyle = "rgba(255,255,255,0.7)";
+      ctx.lineWidth = 2;
+      ctx.arc(x, y, radius * 0.72, -1.1, -0.2);
+      ctx.stroke();
+    }
+
+    function materialPlanet(x, y, radius, kind) {
+      if (kind === "alltag") {
+        const body = ctx.createRadialGradient(x - 20, y - 24, 10, x, y, radius);
+        body.addColorStop(0, "#ffd0a4");
+        body.addColorStop(0.55, "#e07a45");
+        body.addColorStop(1, "#6a2e22");
+        ctx.fillStyle = body;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.strokeStyle = "rgba(255, 214, 170, 0.35)";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(x, y - radius * 0.2, radius * 0.82, radius * 0.1, -0.15, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(x, y + radius * 0.32, radius * 0.62, radius * 0.07, 0.08, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(255,255,255,0.35)";
+        ctx.beginPath();
+        ctx.ellipse(x - radius * 0.28, y - radius * 0.32, radius * 0.16, radius * 0.08, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (kind === "englisch") {
+        const body = ctx.createRadialGradient(x - 16, y - 20, 8, x, y, radius);
+        body.addColorStop(0, "#d9fff2");
+        body.addColorStop(0.4, "#2f9d8a");
+        body.addColorStop(1, "#14343a");
+        ctx.fillStyle = body;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const body = ctx.createRadialGradient(x - 14, y - 18, 6, x, y, radius);
+        body.addColorStop(0, "#ffe1ff");
+        body.addColorStop(0.45, "#8a4dff");
+        body.addColorStop(1, "#241238");
+        ctx.fillStyle = body;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.28)";
+        ctx.beginPath();
+        ctx.ellipse(x + radius * 0.15, y, radius * 0.72, radius * 0.28, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function shipObservatory(x, y) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.strokeStyle = "#d7e6ff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -16);
+      ctx.lineTo(12, 12);
+      ctx.lineTo(0, 6);
+      ctx.lineTo(-12, 12);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(126, 224, 198, 0.8)";
+      ctx.beginPath();
+      ctx.moveTo(0, 8);
+      ctx.lineTo(0, 8 + 10 + Math.sin(state.time * 18) * 4);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function shipSolar(x, y) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = "#ffcf70";
+      ctx.beginPath();
+      ctx.moveTo(0, -18);
+      ctx.lineTo(14, 12);
+      ctx.lineTo(0, 4);
+      ctx.lineTo(-14, 12);
+      ctx.closePath();
+      ctx.fill();
+      const flame = 8 + Math.sin(state.time * 22) * 5;
+      ctx.fillStyle = "#ff7a3c";
+      ctx.beginPath();
+      ctx.moveTo(-5, 8);
+      ctx.lineTo(0, 8 + flame);
+      ctx.lineTo(5, 8);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function shipCockpit(x, y) {
+      ctx.fillStyle = "#f4f7fb";
+      ctx.fillRect(x - 18, y, 36, 3);
+      ctx.beginPath();
+      ctx.moveTo(x, y - 8);
+      ctx.lineTo(x + 7, y);
+      ctx.lineTo(x - 7, y);
+      ctx.fill();
+    }
+
+    function hud(ink) {
+      label("♥ 9", 36, 36, 16, ink, 700);
+      label("1240", canvas.width - 120, 36, 16, ink, 700);
+      label(state.screen === "play" ? "Runde" : "Karte", canvas.width / 2 - 28, 36, 13, ink, 500);
+    }
+
+    function flash() {
+      if (!state.hit) return;
+      const age = state.time - state.hit.time;
+      if (age > 0.45) return;
+      const alpha = 1 - age / 0.45;
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.strokeStyle = kindColor(state.hit.kind);
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(state.hit.x, state.hit.y, 18 + age * 70, 0, Math.PI * 2);
+      ctx.stroke();
+      if (state.look !== "cockpit") {
+        ctx.globalAlpha = alpha * 0.25;
+        ctx.fillStyle = kindColor(state.hit.kind);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawObservatory() {
+      sky(["#050814", "#12203d"]);
+      stars(70, 2, 0.03, 0.35);
+      stars(30, 1, 0.08, 0.7);
+      ctx.fillStyle = "#d7e6ff";
+      ctx.beginPath();
+      ctx.arc(-20, canvas.height + 10, 120, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(215,230,255,0.45)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(-20, canvas.height + 10, 156, 0, Math.PI * 2);
+      ctx.stroke();
+      hud("#d7e6ff");
+
+      if (state.screen === "galaxy") {
+        ctx.strokeStyle = "rgba(215,230,255,0.28)";
+        ctx.setLineDash([2, 10]);
+        ctx.beginPath();
+        ctx.ellipse(180, 520, 560, 220, -0.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        planets.forEach((item, index) => {
+          const x = 250 + index * 210;
+          const y = 180 + index * 120;
+          const hot = hovered(item.id);
+          glassSphere(x, y, hot ? 46 : 40, "#7ee0c6", "#d7e6ff");
+          ring(x, y, 58, item.progress, "#7dffa8", 3);
+          label(item.name, x + 64, y, 18, "#e7eefc", 500);
+          addTarget(item.id, x, y, 58, () => openPlanet(item.id));
+        });
+        return;
+      }
+      if (state.screen === "play") {
+        drawPlayField(shipObservatory, "#e7eefc");
+        return;
+      }
+
+      const body = planet();
+      glassSphere(340, 340, 110, "#7ee0c6", "#d7e6ff");
+      label(body.name, 250, 150, 28, "#e7eefc", 500);
+      body.moons.forEach((item, index) => {
+        const angle = -0.9 + index * 0.7;
+        const x = 340 + Math.cos(angle) * 230;
+        const y = 340 + Math.sin(angle) * 170;
+        const hot = hovered(item.id) || state.moonId === item.id;
+        glassSphere(x, y, hot ? 30 : 24, "#c9d7f2", "#d7e6ff");
+        ring(x, y, 40, item.progress, "#ffe08a", 3);
+        label(item.name, x - 20, y + 52, 14, "#e7eefc", 500);
+        addTarget(item.id, x, y, 40, () => openPlay(item.id));
+      });
+    }
+
+    function drawCockpit() {
+      sky(["#10151c", "#1c2836"]);
+      stars(12, 1, 0.01, 0.25);
+      hud("#f7fbff");
+      if (state.screen === "galaxy") {
+        label("GALAXIE", 72, 110, 13, "#8fd0ff", 600);
+        planets.forEach((item, index) => {
+          const x = 150;
+          const y = 170 + index * 130;
+          const hot = hovered(item.id);
+          ctx.fillStyle = hot ? "#243246" : "#1a2433";
+          roundRect(x, y, 520, 100, 18);
+          ctx.fill();
+          label(item.name, x + 28, y + 38, 32, "#f7fbff", 650);
+          label(`${Math.round(item.progress * 100)} %`, x + 360, y + 36, 16, "#8fd0ff", 600);
+          ctx.fillStyle = "rgba(255,255,255,0.12)";
+          ctx.fillRect(x + 28, y + 68, 320, 6);
+          ctx.fillStyle = "#b6f3c8";
+          ctx.fillRect(x + 28, y + 68, 320 * item.progress, 6);
+          addTarget(item.id, x + 260, y + 50, 70, () => openPlanet(item.id), { x, y, w: 520, h: 100 });
+        });
+        return;
+      }
+      if (state.screen === "play") {
+        drawPlayField(shipCockpit, "#f7fbff");
+        return;
+      }
+      const body = planet();
+      label(body.name, 72, 120, 42, "#f7fbff", 650);
+      label("Monde", 72, 170, 14, "#8fd0ff", 600);
+      body.moons.forEach((item, index) => {
+        const y = 210 + index * 78;
+        const hot = hovered(item.id) || state.moonId === item.id;
+        ctx.fillStyle = hot ? "#243246" : "transparent";
+        roundRect(64, y, 560, 64, 14);
+        ctx.fill();
+        label(item.name, 84, y + 32, 22, "#f7fbff", 600);
+        ctx.fillStyle = "rgba(255,255,255,0.12)";
+        ctx.fillRect(280, y + 26, 220, 8);
+        ctx.fillStyle = "#ffe7a3";
+        ctx.fillRect(280, y + 26, 220 * item.progress, 8);
+        addTarget(item.id, 340, y + 32, 80, () => openPlay(item.id), { x: 64, y, w: 560, h: 64 });
+      });
+    }
+
+    function drawSolar() {
+      sky(["#1a1208", "#3a2412"]);
+      stars(40, 2, 0.04, 0.45);
+      const glow = ctx.createRadialGradient(40, canvas.height - 20, 20, 40, canvas.height - 20, 220);
+      glow.addColorStop(0, "#fff1c7");
+      glow.addColorStop(0.4, "#ffcf70");
+      glow.addColorStop(1, "rgba(255,207,112,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(20, canvas.height - 10, 210, 0, Math.PI * 2);
+      ctx.fill();
+      hud("#fff6e8");
+      if (state.screen === "galaxy") {
+        planets.forEach((item, index) => {
+          const x = 280 + index * 200;
+          const y = 210 + (index === 1 ? 40 : 0);
+          const hot = hovered(item.id);
+          materialPlanet(x, y, hot ? 58 : 50, item.id);
+          ring(x, y, 72, item.progress, "#fff1a8", 4);
+          label(item.name, x - 28, y + 84, 18, "#fff6e8", 700);
+          addTarget(item.id, x, y, 72, () => openPlanet(item.id));
+        });
+        return;
+      }
+      if (state.screen === "play") {
+        drawPlayField(shipSolar, "#fff6e8");
+        return;
+      }
+      const body = planet();
+      materialPlanet(330, 330, 120, body.id);
+      label(body.name, 230, 140, 32, "#fff6e8", 700);
+      body.moons.forEach((item, index) => {
+        const angle = -1 + index * 0.85;
+        const x = 330 + Math.cos(angle) * 250;
+        const y = 330 + Math.sin(angle) * 160;
+        const hot = hovered(item.id) || state.moonId === item.id;
+        ctx.fillStyle = hot ? "#ffe1b0" : "#c9844a";
+        ctx.beginPath();
+        ctx.arc(x, y, hot ? 28 : 22, 0, Math.PI * 2);
+        ctx.fill();
+        ring(x, y, 36, item.progress, "#fff1a8", 3);
+        label(item.name, x - 24, y + 48, 14, "#fff6e8", 650);
+        addTarget(item.id, x, y, 36, () => openPlay(item.id));
+      });
+    }
+
+    function drawPlayField(drawShip, ink) {
+      const current = moon();
+      label(current.name, 36, 92, 18, ink, 650);
+      words.forEach((word, index) => {
+        const x = 180 + index * 230;
+        const y = 250 + Math.sin(state.time * 1.4 + index) * (state.look === "cockpit" ? 4 : 16);
+        const hot = hovered(word.id);
+        const struck = state.hit && state.hit.id === word.id;
+        const depth = 1 + index * 0.08;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(depth, depth);
+        if (state.look === "solar") {
+          ctx.fillStyle = "rgba(0,0,0,0.35)";
+          roundRect(-70, -22, 150, 52, 14);
+          ctx.fill();
+        }
+        ctx.fillStyle = hot || struck ? kindColor(word.kind) : "rgba(255,255,255,0.08)";
+        roundRect(-78, -30, 156, 56, state.look === "cockpit" ? 8 : 16);
+        ctx.fill();
+        ctx.fillStyle = ink;
+        ctx.font = `${state.look === "cockpit" ? 700 : 650} 20px Segoe UI`;
+        ctx.textAlign = "center";
+        ctx.fillText(word.label, 0, 2);
+        ctx.restore();
+        addTarget(word.id, x, y, 70, () => strike(word.kind, x, y, word.id));
+      });
+      const shipX = 480 + Math.sin(state.time * 0.8) * 80 + (state.pointer.x - 480) * 0.05;
+      drawShip(shipX, 540);
+      flash();
+    }
+
+    function openPlanet(id) {
+      state.planetId = id;
+      state.screen = "planet";
+      state.moonId = planet().moons[0].id;
+      syncCopy();
+    }
+    function openPlay(id) {
+      state.moonId = id;
+      state.screen = "play";
+      syncCopy();
+    }
+    function strike(kind, x, y, id) {
+      state.hit = { kind, x, y, id, time: state.time };
+      const names = { correct: "correct", incorrect: "incorrect", bonus: "bonus" };
+      document.getElementById("result").textContent = `Semantik: ${names[kind]}. Die Farbe gehört zu dieser Richtung.`;
+    }
+
+    function paint() {
+      targets = [];
+      theme().draw();
+      state.time += 0.016;
+      requestAnimationFrame(paint);
+    }
+
+    function pick(x, y) {
+      return targets.find((target) => {
+        if (target.box) {
+          const box = target.box;
+          return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+        }
+        return Math.hypot(target.x - x, target.y - y) < target.r;
+      });
+    }
+
+    function localPoint(event) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (event.clientX - rect.left) * (canvas.width / rect.width),
+        y: (event.clientY - rect.top) * (canvas.height / rect.height)
+      };
+    }
+
+    canvas.addEventListener("mousemove", (event) => {
+      const point = localPoint(event);
+      state.pointer = point;
+      const found = pick(point.x, point.y);
+      state.hover = found ? found.id : null;
+      canvas.style.cursor = found ? "pointer" : "crosshair";
+    });
+    canvas.addEventListener("click", (event) => {
+      const point = localPoint(event);
+      const found = pick(point.x, point.y);
+      if (found) found.action();
+    });
+
+    document.getElementById("back").addEventListener("click", () => {
+      if (state.screen === "play") state.screen = "planet";
+      else state.screen = "galaxy";
+      syncCopy();
+    });
+
+    document.querySelectorAll("nav button").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.look = button.dataset.look;
+        document.querySelectorAll("nav button").forEach((item) => {
+          item.setAttribute("aria-pressed", String(item === button));
+        });
+        applyChrome();
+        syncCopy();
+      });
+    });
+
+    function sceneName() {
+      if (state.screen === "galaxy") return "Galaxie";
+      if (state.screen === "planet") return "Planet";
+      return "Runde";
+    }
+
+    function syncCopy() {
+      const current = state.screen === "galaxy" ? { name: "Drei Welten" } : planet();
+      document.getElementById("scene").textContent = sceneName();
+      document.getElementById("title").textContent = state.screen === "play"
+        ? `${current.name} · ${moon().name}`
+        : current.name;
+    }
+
+    function applyChrome() {
+      const current = theme();
+      document.getElementById("blurb").textContent = current.blurb;
+      document.getElementById("token-note").textContent = current.tokenNote;
+      const box = document.getElementById("tokens");
+      box.innerHTML = "";
+      current.tokens.forEach((color) => {
+        const swatch = document.createElement("div");
+        swatch.className = "swatch";
+        swatch.style.background = color;
+        box.appendChild(swatch);
+      });
+      const wordsBox = document.getElementById("words");
+      wordsBox.innerHTML = "";
+      words.forEach((word) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = word.label;
+        button.style.background = current[word.kind];
+        button.style.color = "#172033";
+        button.addEventListener("click", () => {
+          if (state.screen !== "play") state.screen = "play";
+          strike(word.kind, 180 + words.indexOf(word) * 230, 250, word.id);
+          syncCopy();
+        });
+        wordsBox.appendChild(button);
+      });
+      document.body.style.setProperty("--bg", current.tokens[0]);
+      document.body.style.setProperty("--card", state.look === "cockpit" ? "#1c2633" : "#10192d");
+    }
+
+    applyChrome();
+    syncCopy();
+    paint();
+  </script>
+</body>
+</html>

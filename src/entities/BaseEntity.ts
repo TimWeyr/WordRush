@@ -9,6 +9,8 @@ export class BaseEntity extends GameObject {
   content: BaseEntry | null;
   word: string;
   damageBlink: number;
+  private measuredKey = '';
+  private measuredWidth = 0;
 
   constructor(position: Vector2) {
     super(position, 50); // Fixed radius
@@ -68,10 +70,14 @@ export class BaseEntity extends GameObject {
     }
     
     const bold = this.content.visual.appearance === 'bold';
-    ctx.font = `${bold ? 'bold' : 'normal'} ${baseFontSize}px Arial`;
-    
-    // Check if text needs wrapping
-    const textWidth = ctx.measureText(this.word).width;
+    const font = `${bold ? 'bold' : 'normal'} ${baseFontSize}px Arial`;
+    ctx.font = font;
+    const measureKey = `${font}|${this.word}|${maxTextWidth}`;
+    if (this.measuredKey !== measureKey) {
+      this.measuredWidth = ctx.measureText(this.word).width;
+      this.measuredKey = measureKey;
+    }
+    const textWidth = this.measuredWidth;
     
     if (textWidth > maxTextWidth) {
       // Wrap text to 2 lines

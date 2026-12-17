@@ -4,6 +4,29 @@
 **Version:** 0.3.1 (package.json) / Release-Commits nennen 0.8.7
 **Umfang:** Vollaudit (Architektur, Code-Qualität, Typsicherheit, Security, Performance, Dependencies, Tests, Dokumentation, Repo-Hygiene)
 
+## Stand 17. Dezember 2026
+
+Der Text darunter ist das August-Audit. Was hier steht, gilt. Das Protokoll der Modernisierung liegt in `docs/modernization/abschluss.md`.
+
+Erledigt und nicht mehr offen:
+
+- Serverseitige Rollen liegen in `supabase/migrations/0001_rls_and_roles.sql`. `anon` liest, Schreiben prüft `is_editor()`.
+- Die Spielsession gehört `GameSession`, nicht dem React-State. Ein Punktestand startet keine neue Schleife.
+- Punkte, Streak und Modusfarben kommen aus `learningRules.ts` und `feedbackColor`.
+- Vitest, 47 Tests, und `.github/workflows/ci.yml` sind da. `tsc --noEmit` ist sauber. Lint hat 0 Fehler und 80 Warnungen, unter der Grenze von 85.
+- Galaxie, Planet und Spiel hängen an der URL, nicht an der alten `useState`-Union.
+- Der Hauptchunk ist 1.068 kB, gzip 297 kB. Der PDF-Export liegt in einem eigenen Chunk.
+
+Weiter offen:
+
+- `VITE_ATOMIC_WRITES` ist aus. Der alte Schreibweg bleibt. Die RPC aus `0002_atomic_round_rpcs.sql` ist damit nicht der Live-Weg.
+- Der Rest von Phase 8: HUD, Glasrand, dichtere Zeichenfläche, weitere Schiffe, Übergänge, Sound.
+- JSON-Zweig hinter `VITE_USE_SUPABASE_CONTENT`.
+- `free_tier` bleibt eine Client-Regel. `waveDuration` bleibt uneinheitlich. Die 58 leeren `sw`-Runden bleiben.
+- `overlapTolerance` in `config.json` bleibt unbenutzt. `DetailView.tsx` bleibt unzerlegt.
+- Lernstand bleibt in localStorage.
+- `npm audit`: 4 Befunde, davon 3 kritisch, alle in Dev-Abhängigkeiten (`vitest`, `tinypool`, `cross-spawn`). Kein Laufzeitpaket des Spiels. Der Vitest-Fix ist ein Major auf 5.1.2 und ist nicht gezogen.
+
 ---
 
 ## Executive Summary
@@ -26,13 +49,17 @@
 
 ## 1. Kritische Findings
 
-### 1.1 🔴 Autorisierung: Editor nur client-seitig geschützt
+### 1.1 Autorisierung: Editor nur client-seitig geschützt
+
+Stand 17.12.2026: umgesetzt in `0001_rls_and_roles.sql`. Der Absatz beschreibt den August.
 - Der einzige Schutz für `/editor` ist `requiresVerification` → `src/components/Auth/ProtectedRoute.tsx:44`.
 - `isVerified` ist lediglich `!!user?.email_confirmed_at` (`src/infra/auth/AuthContext.tsx:40`). Es gibt **kein Rollenmodell** – jeder verifizierte User darf global Content erstellen/löschen.
 - Alle Writes laufen mit dem **Anon-Key im Browser** (`src/infra/supabase/client.ts:17`).
 - **Aktion:** RLS-Policies auf Supabase-Seite verifizieren/dokumentieren. Ohne RLS ist die Datenbank faktisch offen. Siehe auch `todo.rolesAndRights.md`.
 
-### 1.2 🔴 Nicht-transaktionale DB-Writes
+### 1.2 Nicht-transaktionale DB-Writes
+
+Stand 17.12.2026: die RPC liegt in `0002_atomic_round_rpcs.sql`. `VITE_ATOMIC_WRITES` ist aus, der alte Weg bleibt.
 - `saveCompleteItem()` (`src/infra/utils/SupabaseLoader.ts:621–858`): Updatepfad löscht zuerst alle Items des Rounds (:670), legt sie danach neu an. Ein Fehler dazwischen hinterlässt einen Round mit **verlorenen Items**.
 - `deleteRound()` (`SupabaseLoader.ts:240–281`): gleiche Muster ohne Rollback.
 - **Aktion:** RPC/Stored Procedure in Postgres für atomare Writes nutzen.
@@ -64,6 +91,8 @@ DB-Fehler werden still verschluckt – Loader geben bei Ausfall einfach `[]` zur
 - 9× „Unused eslint-disable directive" (u.a. `GalaxyLayout.ts`, `DetailView.tsx:708`).
 
 ### 2.3 GameLoop-Churn in Game.tsx
+
+Stand 17.12.2026: erledigt. Die Schleife gehört `GameSession` und hängt nicht mehr am Punktestand.
 - Der Loop-Effekt (`Game.tsx:772`) hängt an Callbacks mit `score` in den Deps → bei **jedem Punktewechsel** wird der komplette RAF-Loop gestoppt und neu gestartet.
 - Cleanup des Init-Effekts liest `gameLoop` aus stale Closure (immer `null`, `Game.tsx:565–570`) → toter Cleanup-Code.
 
@@ -78,6 +107,8 @@ DB-Fehler werden still verschluckt – Loader geben bei Ausfall einfach `[]` zur
 - **Größter Einzelhebel:** generierte Supabase-Typen einführen (`supabase gen types typescript`).
 
 ### 2.6 Keine Tests, keine CI
+
+Stand 17.12.2026: erledigt. Vitest mit 47 Tests, CI in `.github/workflows/ci.yml`. Lint ist bei 0 Fehlern und 80 Warnungen.
 - 0 Test-Dateien, kein Test-Runner in `package.json`.
 - `.github/workflows/` leer. Empfohlenes Minimal-Setup: `lint + tsc + build` bei Push/PR.
 
@@ -94,7 +125,7 @@ DB-Fehler werden still verschluckt – Loader geben bei Ausfall einfach `[]` zur
 |---|---|---|
 | 3.1 | Zwei parallele Supabase-Clients mit unterschiedlicher Env-Auflösung (`VITE_SUPABASE_*` vs. Content-Fallback) | `client.ts` vs. `contentClient.ts` |
 | 3.2 | Doppelte Lade-Pfade JSON ↔ Supabase komplett vorgehalten; JSON-Parallelwelt sollte entfernt werden | `JSONLoader.ts:414,476` |
-| 3.3 | Zwei Navigationssysteme: BrowserRouter für `/login`,`/editor/*`, aber Spiel-Navigation über manuelle State-Machine + `history.replaceState` | `App.tsx:21–36,142–177,283–347` |
+| 3.3 | Zwei Navigationssysteme. Stand 17.12.2026 erledigt: Galaxie, Planet und Spiel hängen an der URL. | `src/navigation/playLocation.ts`, `App.tsx` |
 | 3.4 | Redirect-Param ungefiltert aus URL in `navigate()` (fehlende Allowlist auf `/`-Präfix) | `LoginScreen.tsx:23,62,76` |
 | 3.5 | Inkonsistente Zugriffslogik: Game.tsx gibt Unverifizierten vollen Zugriff, LoginScreen verspricht Gegenteil, Gäste hart auf `freeTier` gefiltert | `Game.tsx:181–190`, `LoginScreen.tsx:188–193` |
 | 3.6 | Gott-Komponenten: `DetailView.tsx` (3602 Zeilen), `Game.tsx` (1244), `TableView.tsx` (1740), `SupabaseLoader.ts` (1576), `ShooterEngine.ts` (1232) | – |

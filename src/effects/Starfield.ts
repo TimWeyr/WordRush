@@ -73,6 +73,15 @@ export class Starfield {
     this.speedMultiplier = multiplier;
   }
 
+  resize(width: number, height: number): void {
+    this.screenWidth = width;
+    this.screenHeight = height;
+    for (const star of this.stars) {
+      if (star.x > width) star.x %= width;
+      if (star.y > height) star.y %= height;
+    }
+  }
+
   update(deltaTime: number): void {
     for (const star of this.stars) {
       // Move star downward

@@ -168,7 +168,7 @@ export class DistractorObject extends GameObject {
     layer.draw(ctx, this.position, correction ? '→ ' + this.redirect : this.word,
       this.entry.visual.fontSize || 1,
       correction ? 'redirect' : this.isLernmodus ? 'decoy' : 'neutral',
-      this.hp > 1 && !correction ? this.currentHp : 0);
+      this.hp > 1 && !correction && (this.isLernmodus || this.currentHp < this.hp) ? this.currentHp : 0);
     ctx.restore();
   }
 

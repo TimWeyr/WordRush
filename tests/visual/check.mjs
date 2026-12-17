@@ -1,11 +1,11 @@
 // Run with Node 22 and a local install of Chrome. The profile only visits the isolated fixture.
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { env } from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
-/* global WebSocket, console, fetch */
+/* global console, setTimeout, clearTimeout */
 import { createServer } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -20,27 +20,27 @@ const server = await createServer({
 await server.listen();
 const browser = spawn(env.CHROME_PATH || 'google-chrome', [
   '--headless', '--disable-gpu', '--disable-background-networking', '--no-first-run',
-  '--user-data-dir=' + dir, '--remote-debugging-port=0', 'about:blank',
-], { stdio:['ignore','ignore','pipe'] });
+  '--user-data-dir=' + dir, '--remote-debugging-pipe', 'about:blank',
+], { stdio:['ignore','ignore','pipe','pipe','pipe'] });
 let diagnostics = '';
 browser.stderr.on('data', data => { diagnostics += data.toString(); });
 browser.on('error', error => { diagnostics = error.message; });
 
-async function connect() {
-  let port;
-  for (let i=0; i<80 && !port; i++) {
-    await sleep(100);
-    port = await readFile(join(dir,'DevToolsActivePort'),'utf8').then(t=>t.split('\n')[0]).catch(()=>null);
-  }
-  if (!port) throw new Error(diagnostics.slice(0,600) || 'No Chrome executable');
-  const pages = await fetch('http://127.0.0.1:'+port+'/json/list').then(res=>res.json());
-  const page = pages.find(p=>p.type === 'page' && p.url === 'about:blank');
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((ok,fail)=>{ socket.onopen=ok; socket.onerror=fail; });
+function connect() {
+  const input = browser.stdio[3];
+  const output = browser.stdio[4];
+  let sessionId;
   let id = 0;
   const waiting = new Map();
   const exceptions = [];
-  socket.onmessage = ({ data }) => {
+  let buffer = '';
+  output.setEncoding('utf8');
+  output.on('data', chunk => {
+    const messages = (buffer + chunk).split('\0');
+    buffer = messages.pop();
+    messages.forEach(accept);
+  });
+  function accept(data) {
     const msg = JSON.parse(data);
     if (msg.method === 'Runtime.exceptionThrown') {
       const problem = msg.params.exceptionDetails;
@@ -51,14 +51,25 @@ async function connect() {
     waiting.delete(msg.id);
     if (msg.error) job.fail(new Error(msg.error.message));
     else job.ok(msg.result);
-  };
+  }
   function send(method, params = {}) {
     return new Promise((ok, fail) => {
-      waiting.set(++id,{ok,fail});
-      socket.send(JSON.stringify({id,method,params}));
+      const key = ++id;
+      const timer = setTimeout(() => {
+        waiting.delete(key);
+        fail(new Error(method+' timed out. '+diagnostics.slice(-900)));
+      }, 15000);
+      waiting.set(key,{
+        ok(result) {clearTimeout(timer); ok(result);},
+        fail(error) {clearTimeout(timer); fail(error);},
+      });
+      input.write(JSON.stringify({id:key,method,params,sessionId})+'\0');
     });
   }
-  return { send, exceptions, socket };
+  return { send, exceptions, async start() {
+    const {targetId} = await send('Target.createTarget',{url:'about:blank'});
+    sessionId = (await send('Target.attachToTarget',{targetId,flatten:true})).sessionId;
+  } };
 }
 
 const cases = [
@@ -66,7 +77,8 @@ const cases = [
   ['galaxy',1100,700], ['planet',390,844], ['launch',390,844], ['pause',740,360],
 ];
 try {
-  const {send,exceptions,socket} = await connect();
+  const {send,exceptions,start} = connect();
+  await start();
   await send('Runtime.enable');
   let failures = 0;
   for (const [view,width,height] of cases) {
@@ -93,7 +105,6 @@ try {
       for (const chunk of data.match(/.{1,4096}/g)) console.log('FRAME-'+view+width+' '+chunk);
     }
   }
-  socket.close();
   console.log('VISUAL screenshots',dir);
   if (failures) throw new Error(failures+' failed visual checks');
 } finally {

@@ -1221,6 +1221,10 @@ export class ShooterEngine {
   }
 
   // Getters
+  getStreak(): number {
+    return this.streak;
+  }
+
   getShip(): Ship {
     return this.ship;
   }

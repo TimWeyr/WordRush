@@ -23,6 +23,8 @@ export interface HudSnapshot {
   health: number;
   maxHealth: number;
   healthBlink: boolean;
+  streak: number;
+  shielded: boolean;
   currentItemIndex: number;
   itemCount: number;
   roundScore: number;
@@ -81,6 +83,8 @@ function emptyHud(itemCount: number, index: number): HudSnapshot {
     health: 10,
     maxHealth: 10,
     healthBlink: false,
+    streak: 0,
+    shielded: false,
     currentItemIndex: index,
     itemCount,
     roundScore: 0,
@@ -322,6 +326,13 @@ export class GameSession {
     if (!this.hud.roundTransition) {
       engine.update(deltaTime, this.touch || this.mouse);
       if (this.fireHeld) engine.shoot();
+      const shielded = engine.getShip().isShielded;
+      const streak = engine.getStreak();
+      if (this.hud.streak !== streak || this.hud.shielded !== shielded) {
+        this.hud.streak = streak;
+        this.hud.shielded = shielded;
+        this.emit();
+      }
     } else {
       engine.updateParticles(deltaTime);
     }

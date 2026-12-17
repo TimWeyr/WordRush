@@ -11,6 +11,7 @@ import { sortItems } from '@/utils/ItemSorter';
 import { ContextPauseOverlay } from './ContextPauseOverlay';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { GameMode } from '@/types/game.types';
+import { FlightHud } from './FlightHud';
 import './Game.css';
 
 interface GameProps {
@@ -34,6 +35,8 @@ const INITIAL_HUD: HudSnapshot = {
   health: 10,
   maxHealth: 10,
   healthBlink: false,
+  streak: 0,
+  shielded: false,
   currentItemIndex: 0,
   itemCount: 0,
   roundScore: 0,
@@ -241,92 +244,19 @@ export const Game: React.FC<GameProps> = ({
   };
 
   if (loading) {
-    return <div className="loading">Loading chapter...</div>;
+    return <div className="loading">Kapitel wird geladen …</div>;
   }
 
-  const healthRatio = hud.maxHealth > 0 ? hud.health / hud.maxHealth : 0;
+  const current = items[hud.currentItemIndex];
+  const topic = current?.theme || theme.id;
+  const chapter = current?.chapter || chapterId;
+  const location = loadAllItems && topic !== theme.id
+    ? [themeNamesCache.get(topic) || topic, chapterTitlesCache.get(chapter) || chapter].join(' · ')
+    : [theme.name, theme.chapters[chapter]?.title || chapter].join(' · ');
 
   return (
     <div className="game-container">
-      <div className="hud">
-        <div className="hud-left">
-          <div className={`health-circle ${hud.healthBlink ? 'health-blink' : ''}`}>
-            <svg width="60" height="60" viewBox="0 0 60 60">
-              <circle
-                cx="30"
-                cy="30"
-                r="24"
-                fill="rgba(0, 0, 0, 0.5)"
-                stroke="rgba(255, 255, 255, 0.2)"
-                strokeWidth="2"
-              />
-              <circle
-                cx="30"
-                cy="30"
-                r="24"
-                fill="none"
-                stroke={
-                  hud.health <= 0 ? '#000000' :
-                  healthRatio <= 0.25 ? '#ff3333' :
-                  healthRatio <= 0.5 ? '#ff9933' :
-                  '#00ff88'
-                }
-                strokeWidth="4"
-                strokeDasharray={`${2 * Math.PI * 24}`}
-                strokeDashoffset={`${2 * Math.PI * 24 * (1 - healthRatio)}`}
-                strokeLinecap="round"
-                transform="rotate(-90 30 30)"
-                style={{
-                  filter: hud.health > 0 ? 'drop-shadow(0 0 8px currentColor)' : 'none',
-                  transition: 'stroke 0.3s, stroke-dashoffset 0.3s'
-                }}
-              />
-              <text
-                x="30"
-                y="35"
-                textAnchor="middle"
-                fill="#ffffff"
-                fontSize="16"
-                fontWeight="bold"
-                style={{ textShadow: '0 0 4px #000' }}
-              >
-                {hud.health}
-              </text>
-            </svg>
-          </div>
-        </div>
-
-        <div className="hud-center">
-          <div className="level-info">
-            <span className="desktop-only">
-              {(() => {
-                const currentItem = items[hud.currentItemIndex];
-                if (!currentItem) return `${theme.name}`;
-                const itemTheme = currentItem.theme || theme.id;
-                const itemChapter = currentItem.chapter || chapterId;
-                if (loadAllItems && itemTheme !== theme.id) {
-                  const themeName = themeNamesCache.get(itemTheme) || itemTheme;
-                  const chapterTitle = chapterTitlesCache.get(itemChapter) || itemChapter;
-                  return `${themeName} - ${chapterTitle}`;
-                }
-                return `${theme.name} - ${theme.chapters[itemChapter]?.title || itemChapter}`;
-              })()}
-            </span>
-          </div>
-          <div className="item-progress">
-            Runde {hud.currentItemIndex + 1}/{hud.itemCount}
-          </div>
-        </div>
-
-        <div className="hud-right">
-          <div className={`score ${hud.scoreAnimation === 'gain' ? 'score-gain' : hud.scoreAnimation === 'loss' ? 'score-loss' : ''}`}>
-            <span className="desktop-only">Score: </span><span className="glow-text">{hud.score}</span>
-          </div>
-          <div className="mode-badge desktop-only">
-            {mode === 'lernmodus' ? '🎓 Lern' : '🎯 Shooter'}
-          </div>
-        </div>
-      </div>
+      <FlightHud hud={hud} location={location} mode={mode} />
 
       <canvas
         ref={canvasRef}
@@ -345,15 +275,6 @@ export const Game: React.FC<GameProps> = ({
         </div>
       )}
 
-      {hud.roundTransition && (
-        <div className="round-transition">
-          <div>Round Complete!</div>
-          <div className="score-display">
-            {hud.roundScore >= 0 ? '+' : ''}{hud.roundScore} / {hud.roundMaxScore}
-          </div>
-        </div>
-      )}
-
       {hud.warningBlinks > 0 && !hud.pausedByContext && (
         <div className={`warning-overlay ${hud.warningBlinks % 2 === 0 ? 'visible' : 'hidden'}`}>
           <div className="warning-content">
@@ -365,13 +286,13 @@ export const Game: React.FC<GameProps> = ({
       {hud.gameOver && (
         <div className="game-over-overlay">
           <div className="game-over-content">
-            <h1>💀 Game Over!</h1>
-            <div className="final-score">Final Score: {hud.finalScore}</div>
+            <h1>Flug beendet</h1>
+            <div className="final-score">{hud.finalScore.toLocaleString('de-DE')} Punkte</div>
             <button className="restart-button" onClick={() => {
               rememberSelection();
               onExit();
             }}>
-              ← Back to Menu
+              Zur Übersicht
             </button>
           </div>
         </div>
@@ -380,27 +301,27 @@ export const Game: React.FC<GameProps> = ({
       {hud.chapterComplete && (
         <div className="game-over-overlay chapter-complete">
           <div className="game-over-content mobile-optimized">
-            <h1>🎉 {loadAllItems ? 'Theme Complete!' : 'Chapter Complete!'}</h1>
+            <h1>{loadAllItems ? 'Thema abgeschlossen' : 'Kapitel abgeschlossen'}</h1>
             {!loadAllItems && totalChapters > 1 && (
               <div className="chapter-progress">
-                Chapter {currentChapterIndex + 1} / {totalChapters}
+                Kapitel {currentChapterIndex + 1} / {totalChapters}
               </div>
             )}
-            <div className="final-score">Final Score: {hud.finalScore}</div>
+            <div className="final-score">{hud.finalScore.toLocaleString('de-DE')} Punkte</div>
             <div className="chapter-complete-buttons">
               {onNextChapter && !loadAllItems && (
                 <button className="restart-button next-chapter-button" onClick={() => {
                   sessionRef.current?.prepareNextChapter();
                   onNextChapter();
                 }}>
-                  Next Chapter →
+                  Nächstes Kapitel →
                 </button>
               )}
               <button className="restart-button" onClick={() => {
                 rememberSelection();
                 onExit();
               }}>
-                ← Back to Menu
+                Zur Übersicht
               </button>
             </div>
           </div>
@@ -417,30 +338,30 @@ export const Game: React.FC<GameProps> = ({
       {hud.paused && !hud.pausedByContext && !hud.gameOver && !hud.chapterComplete && (
         <div className="game-over-overlay pause-overlay">
           <div className="game-over-content mobile-optimized">
-            <h1>⏸️ Paused</h1>
+            <h1>Pause</h1>
             <div className="pause-info">
               <div className="pause-stat">
-                <span className="pause-label">Score:</span>
+                <span className="pause-label">Punkte</span>
                 <span className="pause-value">{hud.score}</span>
               </div>
               <div className="pause-stat">
-                <span className="pause-label">Runde:</span>
+                <span className="pause-label">Runde</span>
                 <span className="pause-value">{hud.currentItemIndex + 1}/{hud.itemCount}</span>
               </div>
               <div className="pause-stat">
-                <span className="pause-label">Health:</span>
+                <span className="pause-label">Energie</span>
                 <span className="pause-value">{hud.health}/{hud.maxHealth}</span>
               </div>
             </div>
             <div className="pause-buttons">
               <button className="restart-button" onClick={() => sessionRef.current?.setPaused(false)}>
-                ▶ Resume
+                Weiterspielen
               </button>
               <button className="restart-button secondary" onClick={() => {
                 rememberSelection();
                 onExit();
               }}>
-                ← Exit
+                Zur Übersicht
               </button>
             </div>
           </div>
@@ -456,8 +377,8 @@ export const Game: React.FC<GameProps> = ({
             event.stopPropagation();
             sessionRef.current?.togglePause();
           }}
-          title={hud.paused ? 'Resume' : 'Pause'}
-          aria-label={hud.paused ? 'Resume' : 'Pause'}
+          title={hud.paused ? 'Weiterspielen' : 'Pause'}
+          aria-label={hud.paused ? 'Weiterspielen' : 'Pause'}
         >
           <svg viewBox="0 0 48 48" width="32" height="32" aria-hidden="true">
             {hud.paused ? (
@@ -474,7 +395,8 @@ export const Game: React.FC<GameProps> = ({
 
       {isTouchDevice && (
         <button
-          className="fire-button"
+          className="fire-button" aria-label="Feuern"
+          onTouchCancel={() => sessionRef.current?.setFireHeld(false)}
           onTouchStart={(event) => {
             event.preventDefault();
             sessionRef.current?.setFireHeld(true);
@@ -493,7 +415,10 @@ export const Game: React.FC<GameProps> = ({
           }}
           onMouseLeave={() => sessionRef.current?.setFireHeld(false)}
         >
-          🔥
+          <svg viewBox="0 0 40 40" width="32" height="32" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <circle cx="20" cy="20" r="13"/><circle cx="20" cy="20" r="4" fill="currentColor"/>
+            <path d="M20 2v10m0 16v10M2 20h10m16 0h10"/>
+          </svg>
         </button>
       )}
     </div>

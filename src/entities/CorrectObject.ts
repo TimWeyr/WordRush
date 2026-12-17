@@ -1,5 +1,6 @@
 // Correct Object - should be collected by ship
 
+import { WordLayer } from '@/core/WordLayer';
 import { GameObject } from './GameObject';
 import type { Vector2 } from '@/types/game.types';
 import type { CorrectEntry } from '@/types/content.types';
@@ -112,40 +113,12 @@ export class CorrectObject extends GameObject {
     }
   }
 
-  render(renderer: Renderer): void {
-    const renderPos = {
-      x: this.position.x + this.shakeOffset,
-      y: this.position.y
-    };
-
-    // Shapes removed - only text is rendered
-
-    // Render word with collection order (ONLY in Lernmodus)
-    const displayText = this.collectionOrder && this.isLernmodus
+  render(renderer: Renderer, layer = new WordLayer()): void {
+    const text = this.isLernmodus && this.collectionOrder
       ? `${this.collectionOrder}. ${this.word}`
       : this.word;
-
-    // BIGGER font for better readability
-    const baseFont = 18 * (this.entry.visual.fontSize || 1.0);
-    const wordLength = displayText.length;
-    // Less aggressive scaling
-    const fontScale = wordLength > 10 ? Math.max(0.8, 1 - (wordLength - 10) * 0.02) : 1;
-
-    const textColor = renderer.colorFor({
-      result: 'correct',
-      surface: 'label',
-      mode: this.isLernmodus ? 'lernmodus' : 'shooter',
-    });
-
-    renderer.renderText(displayText, renderPos, {
-      fontSize: baseFont * fontScale,
-      color: textColor,
-      outline: true,
-      outlineColor: '#000000',
-      bold: true,
-      glow: true,
-      glowSize: 1.5 // Glow slightly larger than text
-    });
+    layer.draw(renderer.getContext(), this.position, text, this.entry.visual.fontSize || 1,
+      this.isLernmodus ? 'solution' : 'neutral');
   }
 
   getDisplayColor(): string {

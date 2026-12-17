@@ -5,7 +5,7 @@ import { LearningStateManager } from '@/logic/LearningStateManager';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { Starfield } from '@/effects/Starfield';
 import { paintSpace, reducedMotion } from '@/effects/DeepSpace';
-import { ObjectTrail } from '@/effects/ObjectTrail';
+import { WordLayer } from '@/core/WordLayer';
 import { calculateMaxPossibleScore } from '@/utils/ScoreCalculator';
 import { recordsForRound } from '@/logic/learningRules';
 import { mapAnimationIntensity, mapObjectSpeed, mapSpawnRate, getHealthForPreset } from '@/config/gameplayPresets';
@@ -119,7 +119,6 @@ export class GameSession {
   private gameOver = false;
   private starfield: Starfield | null = null;
 
-  private trails: ObjectTrail | null = null;
   private parallax = 0;
   private animationSpeed = 1;
   private mouse: Vector2 | null = null;
@@ -263,7 +262,7 @@ export class GameSession {
     this.renderer = renderer;
     if (reducedMotion()) this.animationSpeed = 0;
     this.starfield = new Starfield(canvas.width, canvas.height, 85);
-    this.trails = new ObjectTrail();
+
 
     const { universe, theme } = this.options;
     const laserColor = theme.laserColor || universe.laserColor || '#4a90e2';
@@ -344,17 +343,6 @@ export class GameSession {
       this.starfield.update(deltaTime);
     }
 
-    if (!this.trails) return;
-    this.trails.update(deltaTime);
-    if (this.hud.roundTransition) return;
-    for (const obj of engine.getObjects()) {
-      if (!obj.active) continue;
-      const speed = Math.hypot(obj.velocity.x, obj.velocity.y);
-      if (speed <= 10) continue;
-      const label = trailLabel(obj);
-      const estimatedWidth = Math.max(30, (label.word.length || 5) * label.fontSize * 0.65);
-      this.trails.spawnTrail(obj.position, obj.velocity, '#ffaa44', 'sparkle', estimatedWidth);
-    }
   }
 
   private render(): void {
@@ -370,8 +358,8 @@ export class GameSession {
     renderer.setBackgroundColor('#070d20');
     this.starfield?.render(renderer);
     engine.getBase().render(renderer);
-    this.trails?.render(renderer);
-    for (const obj of engine.getObjects()) obj.render(renderer);
+    const words = new WordLayer();
+    for (const obj of engine.getObjects()) obj.render(renderer, words);
     for (const laser of engine.getLasers()) laser.render(renderer);
     for (const particle of engine.getParticles()) particle.render(renderer);
     engine.getShip().render(renderer);
@@ -542,15 +530,4 @@ function normalizeShipSkin(shipSkin: string | undefined): string | undefined {
   if (!shipSkin || shipSkin.startsWith('/') || shipSkin.startsWith('http')) return shipSkin;
   const shipName = shipSkin.endsWith('_ship') ? shipSkin : `${shipSkin}_ship`;
   return `/assets/ships/${shipName}.svg`;
-}
-
-function trailLabel(obj: CorrectObject | DistractorObject): { word: string; fontSize: number } {
-  const fontSize = 18 * (obj.entry.visual.fontSize || 1);
-  if (obj instanceof DistractorObject && obj.isRedirected) {
-    return { word: obj.redirect || obj.word, fontSize };
-  }
-  if (obj instanceof CorrectObject && obj.collectionOrder && obj.isLernmodus) {
-    return { word: `${obj.collectionOrder}. ${obj.word}`, fontSize };
-  }
-  return { word: obj.word, fontSize };
 }

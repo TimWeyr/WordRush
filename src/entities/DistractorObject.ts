@@ -1,5 +1,6 @@
 // Distractor Object - should be shot, not collected
 
+import { WordLayer } from '@/core/WordLayer';
 import { GameObject } from './GameObject';
 import type { Vector2 } from '@/types/game.types';
 import type { DistractorEntry } from '@/types/content.types';
@@ -159,72 +160,16 @@ export class DistractorObject extends GameObject {
     }
   }
 
-  render(renderer: Renderer): void {
-    const renderPos = {
-      x: this.position.x + this.shakeOffset,
-      y: this.position.y
-    };
-
-    // Calculate fade alpha if redirected
-    let fadeAlpha = 1.0;
-    if (this.isRedirected && this.redirectFadeTime > 0) {
-      const fadeDuration = 1.2; // Total fade duration (1.2 seconds)
-      const remainingTime = this.redirectFadeTime;
-      fadeAlpha = remainingTime / fadeDuration; // Fade from 1.0 to 0.0
-    }
-
-    // Don't render if completely faded
-    if (fadeAlpha <= 0) {
-      return;
-    }
-
+  render(renderer: Renderer, layer = new WordLayer()): void {
     const ctx = renderer.getContext();
+    const correction = this.isRedirected || (this.showRedirectTime > 0 && !!this.redirect);
     ctx.save();
-    ctx.globalAlpha = fadeAlpha;
-
-    // Shapes removed - only text is rendered
-
-    // Show redirect text during collision flash
-    let displayWord = this.word;
-    if (this.isRedirected) {
-      displayWord = this.redirect;
-    } else if (this.showRedirectTime > 0 && this.redirect) {
-      displayWord = `→ ${this.redirect}`;
-    }
-    
-    // BIGGER font for better readability
-    const baseFont = 18 * (this.entry.visual.fontSize || 1.0);
-    const wordLength = displayWord.length;
-    const fontScale = wordLength > 10 ? Math.max(0.8, 1 - (wordLength - 10) * 0.02) : 1;
-    
-    // Always WHITE text (unless showing redirect)
-    const textColor = this.showRedirectTime > 0 ? '#ffff00' : '#ffffff';
-    
-    renderer.renderText(displayWord, renderPos, {
-      fontSize: baseFont * fontScale,
-      color: textColor,
-      outline: true,
-      outlineColor: '#000000',
-      bold: true,
-      glow: true,
-      glowSize: 1.5 // Glow slightly larger than text
-    });
-
+    if (this.isRedirected) ctx.globalAlpha = Math.max(0, this.redirectFadeTime / 1.2);
+    layer.draw(ctx, this.position, correction ? '→ ' + this.redirect : this.word,
+      this.entry.visual.fontSize || 1,
+      correction ? 'redirect' : this.isLernmodus ? 'decoy' : 'neutral',
+      this.hp > 1 && !correction ? this.currentHp : 0);
     ctx.restore();
-
-    // Show HP if more than 1 (and not redirected)
-    if (this.hp > 1 && !this.isRedirected) {
-      renderer.renderText(
-        `HP: ${this.currentHp}`,
-        { x: this.position.x, y: this.position.y + this.radius + 15 },
-        {
-          fontSize: 12,
-          color: '#ffff00',
-          outline: true,
-          bold: false
-        }
-      );
-    }
   }
 
   takeDamage(amount: number): void {

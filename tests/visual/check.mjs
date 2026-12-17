@@ -158,9 +158,6 @@ try {
       if (valid !== true) failures++;
       const snap = await send('Page.captureScreenshot',{format:'jpeg',quality:85});
       await writeFile(join(dir,'feedback-'+view+width+'.jpg'),snap.data,'base64');
-      if (view === 'toasts' && width === 320) {
-        for (const chunk of snap.data.match(/.{1,4096}/g)) console.log('FRAME-'+view+width+' '+chunk);
-      }
       if (view === 'launch' && width === 390) {
         // With keyboard focus the clock pauses, then resumes for the remaining time.
         await evaluate("document.querySelector('.toast-close')?.focus()");

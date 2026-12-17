@@ -405,7 +405,12 @@ export class GameSession {
     const engine = this.engine;
     const item = this.options.items[this.hud.currentItemIndex];
     if (!engine || !item?.id) return;
-    const maxScore = calculateMaxPossibleScore(item);
+    // The preset can limit the round to a subset of the chapter's answers.
+    const played = engine.getRoundDecisions().map(decision => decision.object);
+    const maxScore = calculateMaxPossibleScore({
+      correct: played.filter((obj): obj is CorrectObject => obj instanceof CorrectObject).map(obj => obj.entry),
+      distractors: played.filter((obj): obj is DistractorObject => obj instanceof DistractorObject).map(obj => obj.entry),
+    }, this.options.mode);
     for (const record of recordsForRound(perfect, roundScore)) {
       if (record.kind === 'attempt') this.options.learningManager.recordAttempt(item.id, record.success);
       else this.options.learningManager.recordItemScore(item.id, record.score);

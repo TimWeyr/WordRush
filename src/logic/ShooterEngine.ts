@@ -16,6 +16,7 @@ import type { GameObject } from '@/types/game.types';
 import type { ShipConfig } from '@/types/game.types';
 import {
   collectionOrderBonusApplies,
+  orderBonusPoints,
   decisionClass,
   isPerfectRound,
   scoreCorrectCollection,
@@ -429,8 +430,6 @@ export class ShooterEngine {
   }
   
   private finishRoundTransition(): void {
-     console.log('🏁 Round Complete | Round Score:', this.roundScore);
-
     const ordered = this.roundDecisions.filter(
       (decision): decision is PlayedDecision & { collectionOrder: number } =>
         decision.collectionOrder !== undefined,
@@ -439,14 +438,18 @@ export class ShooterEngine {
       ordered,
       collectedSequence: this.collectionOrderTracker,
     })) {
-      const bonus = this.roundScore;
-      console.log('🎯 Collection Order Bonus:', bonus);
-      this.sessionScore += bonus;
-      this.onScoreChange?.(this.sessionScore);
-      const centerPos = { x: this.config.screenWidth / 2, y: this.config.screenHeight / 2 };
-      this.particles.push(createFloatingText(centerPos, "PERFECT ORDER! x2", "#FFD700", 40));
+      const bonus = orderBonusPoints(
+        ordered.map(({ collectionOrder, object }) => ({ collectionOrder, points: object.points })),
+        this.gameMode,
+      );
+      if (bonus > 0) {
+        this.addScore(bonus);
+        const centerPos = { x: this.config.screenWidth / 2, y: this.config.screenHeight / 2 };
+        this.particles.push(createFloatingText(centerPos, `PERFECT ORDER! +${bonus}`, '#FFD700', 40));
+      }
     }
 
+    console.log('🏁 Round Complete | Round Score:', this.roundScore);
     const results = this.settledResults();
     const perfect = results !== null && isPerfectRound(results);
     
@@ -584,6 +587,8 @@ export class ShooterEngine {
     const processedDistractors = new Set<DistractorObject>();
     
     for (const { objA, objB } of pairs) {
+      // Pairs are a frame snapshot. An earlier collision may have consumed the laser.
+      if (!objA.active || !objB.active) continue;
       // Ship + Correct
       if ((objA === this.ship && objB instanceof CorrectObject) ||
           (objB === this.ship && objA instanceof CorrectObject)) {

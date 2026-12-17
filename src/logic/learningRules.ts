@@ -10,6 +10,11 @@ function learningMultiplier(mode: PlayMode, colorCoded: boolean): number {
   return mode === 'lernmodus' || colorCoded ? 0.1 : 1;
 }
 
+/** Base credit without the reaction bonus, rounded per word in learning mode. */
+export function baseCredit(points: number, mode: PlayMode): number {
+  return Math.floor(points * learningMultiplier(mode, false));
+}
+
 /** Points for collecting a correct object. Reaction bonus exists only at full points. */
 export function scoreCorrectCollection(input: {
   mode: PlayMode;
@@ -128,15 +133,28 @@ export interface OrderedPlay {
 }
 
 /**
- * Double the round only when every played ordered solution was collected
+ * Award an order bonus only when every played ordered solution was collected
  * as 1, 2, 3, ... Collecting the first of several is not enough.
  */
 export function collectionOrderBonusApplies(input: {
   ordered: readonly OrderedPlay[];
   collectedSequence: readonly number[];
 }): boolean {
-  if (input.ordered.length === 0) return false;
+  if (input.ordered.length < 2) return false;
   if (input.ordered.some(item => item.result !== 'collected')) return false;
   if (input.collectedSequence.length !== input.ordered.length) return false;
   return input.collectedSequence.every((value, index) => value === index + 1);
+}
+
+/** Shared by the actual award and the reference score. Ignore unordered words. */
+export function orderBonusPoints(
+  solutions: readonly { collectionOrder?: number; points: number }[],
+  mode: PlayMode,
+): number {
+  const ordered = solutions.filter(
+    (entry): entry is { collectionOrder: number; points: number } => entry.collectionOrder !== undefined,
+  );
+  ordered.sort((a, b) => a.collectionOrder - b.collectionOrder);
+  if (ordered.length < 2 || !ordered.every((entry, i) => entry.collectionOrder === i + 1)) return 0;
+  return ordered.reduce((total, entry) => total + Math.max(0, baseCredit(entry.points, mode)), 0);
 }

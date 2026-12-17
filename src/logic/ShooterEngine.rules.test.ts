@@ -388,7 +388,70 @@ describe('ShooterEngine rules', () => {
     expect(game.getSessionScore()).toBe(100);
   });
 
-  it('doubles the session score only when every ordered solution is collected in order', () => {
+  it('consumes one laser only once when two targets overlap in one frame', () => {
+    const game = engine();
+    game.loadRound(roundItem('overlap', [], [distractor('X'), distractor('Y')]), learning());
+    spawn(game);
+    for (const word of ['X', 'Y']) {
+      const obj = byWord(game, word);
+      obj.position.x = 80;
+      obj.position.y = 80;
+    }
+    shootWord(game, 'X');
+    expect(game.getRoundScore()).toBe(50);
+    expect(game.getLasers()).toHaveLength(0);
+    expect(game.getRoundDecisions().filter(d => d.result === 'distractor_shot')).toHaveLength(1);
+    expect(game.getRoundDecisions().filter(d => d.result === undefined)).toHaveLength(1);
+  });
+
+  it('never doubles a negative score for a single numbered answer', () => {
+    const game = engine();
+    const only = { ...correct('A'), collectionOrder: 1 };
+    game.loadRound(roundItem('single', [only], [distractor('X'), distractor('Y'), distractor('Z')]), learning());
+    spawn(game);
+    collectWord(game, 'A');
+    for (const word of ['X', 'Y', 'Z']) dropWord(game, word);
+    expect(game.getSessionScore()).toBe(-50);
+    expect(game.getRoundScore()).toBe(-50);
+  });
+
+  it.each([
+    ['shooter', true, 500],
+    ['shooter', false, 300],
+    ['lernmodus', true, 50],
+  ] as const)('reports the same bonus in %s with distractor shot = %s', (mode, shot, expected) => {
+    const game = engine(mode);
+    const answers = [1, 2].map(n => ({ ...correct(String(n)), collectionOrder: n }));
+    const wrong = { ...distractor('X'), points: 100, redirect: '' };
+    const complete = vi.fn();
+    game.setOnRoundComplete(complete);
+    game.loadRound(roundItem('mixed', answers, [wrong]), learning());
+    spawn(game);
+    collectWord(game, '1');
+    collectWord(game, '2');
+    if (shot) shootWord(game, 'X');
+    else dropWord(game, 'X');
+    expect(complete).toHaveBeenCalledWith(expected, shot);
+    expect(game.getRoundScore()).toBe(expected);
+    expect(game.getSessionScore()).toBe(expected);
+  });
+
+  it('adds only base credit to fast collections', () => {
+    const game = engine();
+    const answers = [1, 2].map(n => ({ ...correct(String(n)), collectionOrder: n }));
+    game.loadRound(roundItem('fast-order', answers), learning());
+    spawn(game);
+    for (const word of ['1', '2']) {
+      const obj = byWord(game, word);
+      vi.spyOn(obj, 'getReactionTime').mockReturnValue(2.5);
+      obj.position.x = game.getShip().position.x;
+      obj.position.y = game.getShip().position.y;
+      game.update(0, null);
+    }
+    expect(game.getRoundScore()).toBe(450);
+  });
+
+  it('credits the round and session only when every ordered solution is collected in order', () => {
     const game = engine();
     const first = correct('A', 100);
     const second = correct('B', 100);
@@ -401,7 +464,7 @@ describe('ShooterEngine rules', () => {
     collectWord(game, 'A');
     collectWord(game, 'B');
 
-    expect(game.getRoundScore()).toBe(200);
+    expect(game.getRoundScore()).toBe(400);
     expect(game.getSessionScore()).toBe(400);
     expect(perfect).toBe(true);
 

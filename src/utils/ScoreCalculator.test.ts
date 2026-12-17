@@ -44,7 +44,17 @@ describe('calculateMaxPossibleScore', () => {
     expect(calculateMaxPossibleScore(item(false))).toBe(150);
   });
 
-  it('doubles only the correct points when a collection order exists', () => {
-    expect(calculateMaxPossibleScore(item(true))).toBe(250);
+  it('does not award an order bonus for one numbered solution', () => {
+    expect(calculateMaxPossibleScore(item(true))).toBe(150);
+  });
+
+  it('doubles just the ordered base credit in either mode, even after shuffling', () => {
+    const round = item(true);
+    round.correct.unshift({ ...round.correct[0], collectionOrder: 2 });
+    round.correct.push({ ...round.correct[0], collectionOrder: undefined, points: 70 });
+    expect(calculateMaxPossibleScore(round)).toBe(520);
+    expect(calculateMaxPossibleScore(round, 'lernmodus')).toBe(52);
+    round.correct[0].collectionOrder = 3;
+    expect(calculateMaxPossibleScore(round)).toBe(320);
   });
 });

@@ -74,7 +74,10 @@ function doubleWaveActive(input: SpawnPlanInput, sequence: readonly PlannedItem[
   if ((input.roundIndex ?? 0) % 2 === 0) return false;
   if (input.objectsPerSecond <= 0 || sequence.length < DOUBLE_WAVE.minObjects) return false;
   if (sequence.some(item => item.entry.spawnDelay !== undefined)) return false;
-  return !sequence.some(item => item.type === 'correct' && item.entry.collectionOrder !== undefined);
+  const solutions = sequence.filter((item): item is Extract<PlannedItem, { type: 'correct' }> => item.type === 'correct');
+  // The editor assigns 1 even to a lone answer. There is no sequence to protect.
+  if (solutions.length === 1 && solutions[0].entry.collectionOrder === 1) return true;
+  return !solutions.some(item => item.entry.collectionOrder !== undefined);
 }
 
 /** Gaps alternate 0.7d and 1.3d. An even count keeps the final gap at d, so the wave ends with the even stream. */

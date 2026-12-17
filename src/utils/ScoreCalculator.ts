@@ -3,33 +3,16 @@
 
 import type { Item, Theme, Universe } from '@/types/content.types';
 import type { LearningState, ItemLearningState } from '@/types/progress.types';
+import { baseCredit, orderBonusPoints, type PlayMode } from '@/logic/learningRules';
 
-/**
- * Calculates the maximum possible score for an item
- * This is the theoretical maximum if everything is done perfectly:
- * - All correct objects collected (+points)
- * - All distractors shot (+points)
- * - Collection order bonus (x2) if collectionOrder is present
- * - Reaction time bonus is ignored for max calculation (too variable)
- */
-export function calculateMaxPossibleScore(item: Item): number {
-  // Sum of all correct points (if all collected)
-  const correctPoints = item.correct.reduce((sum, entry) => sum + entry.points, 0);
-  
-  // Sum of all distractor points (if all shot)
-  const distractorPoints = item.distractors.reduce((sum, entry) => sum + entry.points, 0);
-  
-  // Base score
-  let maxScore = correctPoints + distractorPoints;
-  
-  // Check if collection order bonus applies (if any correct has collectionOrder)
-  const hasCollectionOrder = item.correct.some(entry => entry.collectionOrder !== undefined);
-  if (hasCollectionOrder) {
-    // Collection order bonus: double the correct points
-    maxScore = distractorPoints + (correctPoints * 2);
-  }
-  
-  return maxScore;
+/** Reference score for the supplied selection, excluding the variable reaction bonus. */
+export function calculateMaxPossibleScore(
+  item: Pick<Item, 'correct' | 'distractors'>,
+  mode: PlayMode = 'shooter',
+): number {
+  const correct = item.correct.reduce((sum, entry) => sum + baseCredit(entry.points, mode), 0);
+  const distractors = item.distractors.reduce((sum, entry) => sum + baseCredit(entry.points, mode), 0);
+  return correct + distractors + orderBonusPoints(item.correct, mode);
 }
 
 /**

@@ -204,6 +204,18 @@ describe('psychiatrie double wave', () => {
     expect(cents(wave)).toEqual([0, 0.35, 1, 1.5]);
   });
 
+  it('allows the editor default of 1 for a single played solution, respecting explicit timing', () => {
+    const single = {
+      ...shared,
+      roundIndex: 1,
+      correct: [solution('A', { collectionOrder: 1 })],
+      distractors: [noise('X'), noise('Y'), noise('Z')],
+    };
+    expect(cents(planSpawns(single))).toEqual([0, 0.35, 1, 1.5]);
+    const fixed = solution('A', { collectionOrder: 1, spawnDelay: 0 });
+    expect(cents(planSpawns({ ...single, correct: [fixed] }))).not.toContain(0.35);
+  });
+
   it('ends five objects at the same time as the even stream', () => {
     const plan = planSpawns({
       correct: [solution('lösung')],

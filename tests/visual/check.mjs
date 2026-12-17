@@ -134,7 +134,7 @@ try {
         await evaluate("document.querySelector('.preset-button.easy').click()");
         await sleep(370);
       }
-      const valid = await evaluate(`(() => { 
+      const valid = await evaluate(`(() => {
         const toasts = [...document.querySelectorAll('.toast')];
         const launch = '${view}' === 'launch';
         if (launch && !document.querySelector('.toast-info')?.textContent.includes('Easy')) return false;

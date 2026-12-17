@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="connect-src 'self'">
   <title>WordRush · Visual test</title>
-  <style>*,*::after,*::before {animation:none!important;transition:none!important}</style>
+  <style>
+    /* Freeze scenery, but exercise the toast entrance and its countdown in Chrome. */
+    *:not(.toast, .toast-countdown), *::after, *::before {animation:none!important;transition:none!important}
+  </style>
 </head>
 <body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body>
 </html>

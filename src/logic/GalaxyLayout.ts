@@ -3,34 +3,6 @@
 
 import type { Theme, ChapterConfig, Item } from '@/types/content.types';
 
-// ============================================================================
-// DEBUG CONFIGURATION
-// ============================================================================
-
-/** Enable detailed debug logging for layout calculations */
-const DEBUG_LAYOUT = false; // Disabled (set to true for debugging)
-
-/** Helper object for conditional debug logging */
-const debugLog = DEBUG_LAYOUT ? {
-  log: (...args: any[]): void => {
-    console.log('🪐✨🌓🌌', ...args);
-  },
-  group: (...args: any[]): void => {
-    console.group('🪐✨🌓🌌', ...args);
-  },
-  groupEnd: (): void => {
-    console.groupEnd();
-  },
-  warn: (...args: any[]): void => {
-    console.warn('🪐✨🌓🌌', ...args);
-  },
-} : {
-  log: (): void => {},
-  group: (): void => {},
-  groupEnd: (): void => {},
-  warn: (): void => {},
-};
-
 export interface PlanetLayout {
   id: string;
   x: number;
@@ -78,10 +50,10 @@ const MAX_LEVEL_SPACING = 30; // Maximum spacing (for very few levels - looks go
 const S_CURVE_AMPLITUDE_FACTOR = 0.3; // Amplitude of S-curve relative to screen height
 const PLANET_SPACING_VARIATION = 0.05; // Variation in planet spacing (±5%)
 
-// Moon spacing constants - CLARIFIED NAMING
-const MOON_MIN_CLEARANCE = 150; // Minimum space between outermost rings of adjacent moons (increased from 80)
-const PLANET_TO_MOON_BASE_DISTANCE = 220; // Base distance from planet center to moon center (very small moons, increased from 100)
-const MOON_EXTRA_DISTANCE_PER_RING_PX = 0.5; // Additional distance per pixel of ring extent (0.5 = 50% of ring size)
+// A sector contains the complete system, including the outermost ring and a safety margin.
+const INNER_CLEARANCE = 165;
+const RING_PADDING = 22;
+const MIN_FOOTPRINT = 78;
 
 // Ring spacing constants
 const MIN_RING_GAP = 15; // Minimum gap between adjacent rings on same moon
@@ -219,311 +191,50 @@ export function calculateMoonPositions(
   return layouts;
 }
 
-/**
- * Calculates adaptive moon positions around a planet
- * Moons with many levels alternate with moons with few levels
- * Distances are based on maximum ring radius
- * Dynamic angle distribution based on required space
- */
+/** Stable clockwise order, with the first chapter at twelve o'clock. Each
+ * padded disk fits between two rays, so even the last and first cannot overlap. */
 export function calculateMoonPositionsAdaptive(
   chapters: Record<string, ChapterConfig>,
   planetX: number,
   planetY: number,
   chapterItemsMap: Map<string, Item[]>
 ): MoonLayout[] {
-  const layouts: MoonLayout[] = [];
-  
-  const chapterIds = Object.keys(chapters);
-  if (chapterIds.length === 0) return layouts;
-  
-  // Create array of chapter info with level count and ring extent
-  // ringExtent = radius from moon center to outermost ring (includes all level rings)
-  const chapterInfos: Array<{ 
-    chapterId: string; 
-    levelCount: number; 
-    ringExtent: number; // Distance from moon center to outermost ring
-    items: Item[] 
-  }> = [];
-  
-  debugLog.group('🔍 Analyzing Moon Sizes');
-  for (const chapterId of chapterIds) {
-    const items = chapterItemsMap.get(chapterId) || [];
-    const levels = new Set(items.map(item => item.level));
-    const levelCount = levels.size;
-    const ringExtent = calculateMoonRingExtent(items);
-    
-    debugLog.log(`  📊 ${chapterId}: ${levelCount} levels, ${items.length} items → ringExtent=${ringExtent.toFixed(1)}px`);
-    
-    chapterInfos.push({
-      chapterId,
-      levelCount,
-      ringExtent,
-      items
-    });
-  }
-  debugLog.groupEnd();
-  
-  // Sort by level count (descending)
-  chapterInfos.sort((a, b) => b.levelCount - a.levelCount);
-  
-  // Alternate: many ↔ few ↔ many ↔ few
-  const sortedChapters: typeof chapterInfos = [];
-  const manyLevels: typeof chapterInfos = [];
-  const fewLevels: typeof chapterInfos = [];
-  
-  // Calculate median level count
-  if (chapterInfos.length === 0) {
-    return layouts;
-  }
-  
-  const medianIndex = Math.floor(chapterInfos.length / 2);
-  const medianLevelCount = chapterInfos[medianIndex]?.levelCount || 0;
-  
-  for (const info of chapterInfos) {
-    if (info.levelCount >= medianLevelCount) {
-      manyLevels.push(info);
-    } else {
-      fewLevels.push(info);
+  const order = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+  const ids = Object.keys(chapters).sort((a, b) =>
+    order.compare(chapters[a].title || a, chapters[b].title || b) || (a < b ? -1 : a > b ? 1 : 0));
+  if (!ids.length) return [];
+
+  const extents = ids.map(id => calculateMoonRingExtent(chapterItemsMap.get(id) || []));
+  const min = Math.min(...extents), max = Math.max(...extents);
+  const sizes = extents.map(r => Math.max(MIN_FOOTPRINT, r + RING_PADDING));
+  const sector = (radius: number, inner: number) => 2 * Math.asin(radius / (inner + radius));
+  const total = (inner: number) => sizes.reduce((sum, radius) => sum + sector(radius, inner), 0);
+  const turn = 2 * Math.PI;
+  let inner = INNER_CLEARANCE;
+  if (total(inner) > turn) {
+    // Increase the common inner radius instead of compressing occupied sectors.
+    let low = inner;
+    while (total(inner) > turn) inner *= 2;
+    for (let i = 0; i < 28; i++) {
+      const mid = (inner + low) / 2;
+      if (total(mid) > turn) low = mid;
+      else inner = mid;
     }
   }
-  
-  // Alternate between many and few for better visual distribution
-  // Strategy: Distribute evenly, prioritizing alternation when possible
-  let manyIndex = 0;
-  let fewIndex = 0;
-  
-  // Calculate ratio to determine optimal alternation pattern
-  const totalChapters = chapterInfos.length;
-  const manyCount = manyLevels.length;
-  const fewCount = fewLevels.length;
-  
-  // If counts are very different, use weighted alternation
-  if (manyCount > 0 && fewCount > 0) {
-    // Calculate how often to alternate
-    const ratio = manyCount / fewCount;
-    
-    if (ratio <= 2 && ratio >= 0.5) {
-      // Similar counts: strict alternation
-      for (let i = 0; i < totalChapters; i++) {
-        if (i % 2 === 0 && manyIndex < manyCount) {
-          sortedChapters.push(manyLevels[manyIndex++]);
-        } else if (fewIndex < fewCount) {
-          sortedChapters.push(fewLevels[fewIndex++]);
-        } else if (manyIndex < manyCount) {
-          sortedChapters.push(manyLevels[manyIndex++]);
-        }
-      }
-    } else {
-      // Very different counts: distribute evenly but prioritize alternation
-      // Use pattern: many, few, many, few, ... until one runs out
-      let useMany = manyCount >= fewCount;
-      
-      for (let i = 0; i < totalChapters; i++) {
-        if (useMany && manyIndex < manyCount) {
-          sortedChapters.push(manyLevels[manyIndex++]);
-          // Switch if we have both types left
-          if (fewIndex < fewCount) useMany = false;
-        } else if (fewIndex < fewCount) {
-          sortedChapters.push(fewLevels[fewIndex++]);
-          // Switch if we have both types left
-          if (manyIndex < manyCount) useMany = true;
-        } else if (manyIndex < manyCount) {
-          sortedChapters.push(manyLevels[manyIndex++]);
-        }
-      }
-    }
-  } else {
-    // Only one type: just use all of them
-    sortedChapters.push(...chapterInfos);
-  }
-  
-  // Calculate moon-to-planet distances based on ring extent
-  // Strategy: Variable distances - small moons close, large moons far
-  const moonToPlanetDistances: number[] = [];
-  
-  debugLog.group('🌙 Moon Distance Calculation');
-  debugLog.log(`Total moons: ${sortedChapters.length}`);
-  debugLog.log(`PLANET_TO_MOON_BASE_DISTANCE: ${PLANET_TO_MOON_BASE_DISTANCE}px`);
-  debugLog.log(`MOON_EXTRA_DISTANCE_PER_RING_PX: ${MOON_EXTRA_DISTANCE_PER_RING_PX}`);
-  
-  // Find the largest ring extent among all moons
-  const maxRingExtent = Math.max(...sortedChapters.map(info => info.ringExtent));
-  const minRingExtent = Math.min(...sortedChapters.map(info => info.ringExtent));
-  
-  // Set distance range for small to large moons
-  // Strategy: Scale aggressively to prevent ring overlap
-  // - Small moons: PLANET_TO_MOON_BASE_DISTANCE (220px)
-  // - Large moons: Much further out (1.8x ring extent + planet radius + clearance + 20% safety margin)
-  const minMoonDistance = PLANET_TO_MOON_BASE_DISTANCE; // Small moons at base distance
-  const maxMoonDistance = 1.8 * maxRingExtent + PLANET_RADIUS + MOON_MIN_CLEARANCE * 1.2; // Large moons far away with 20% safety
-  
-  debugLog.log(`📏 Ring extents: ${minRingExtent.toFixed(1)}px (min) to ${maxRingExtent.toFixed(1)}px (max)`);
-  debugLog.log(`📏 Distance range: ${minMoonDistance}px (small moons) to ${maxMoonDistance.toFixed(1)}px (large moons)`);
-  
-  for (const info of sortedChapters) {
-    // Scale distance based on moon size relative to largest moon
-    // Small moons (minRingExtent) → minMoonDistance (130px)
-    // Large moons (maxRingExtent) → maxMoonDistance
-    
-    const sizeRatio = (info.ringExtent - minRingExtent) / (maxRingExtent - minRingExtent || 1);
-    const distanceToPlanet = minMoonDistance + (maxMoonDistance - minMoonDistance) * sizeRatio;
-    
-    moonToPlanetDistances.push(distanceToPlanet);
-    
-    debugLog.log(`  📍 ${info.chapterId}: ${info.levelCount} levels, ringExtent=${info.ringExtent.toFixed(1)}px (${(sizeRatio * 100).toFixed(0)}% of max) → distance=${distanceToPlanet.toFixed(1)}px`);
-  }
-  debugLog.groupEnd();
-  
-  // Calculate angles with dynamic spacing to prevent ring overlap
-  // Moons with many levels get more angular space
-  const angles: number[] = [];
-  const totalAngle = Math.PI * 2;
-  
-  debugLog.group('📐 Angle Calculation (Collision Avoidance)');
-  debugLog.log(`MOON_MIN_CLEARANCE: ${MOON_MIN_CLEARANCE}px`);
-  
-  // Calculate minimum required angles between adjacent moons
-  const minAngles: number[] = [];
-  for (let i = 0; i < sortedChapters.length; i++) {
-    const nextIndex = (i + 1) % sortedChapters.length;
-    
-    // Get moon-to-planet distances and ring extents
-    const moonToPlanetDist1 = moonToPlanetDistances[i];
-    const moonToPlanetDist2 = moonToPlanetDistances[nextIndex];
-    const ringExtent1 = sortedChapters[i].ringExtent;
-    const ringExtent2 = sortedChapters[nextIndex].ringExtent;
-    
-    // Total extent from planet center = moon distance + ring extent (reaches to outermost ring)
-    const totalExtentFromPlanet1 = moonToPlanetDist1 + ringExtent1;
-    const totalExtentFromPlanet2 = moonToPlanetDist2 + ringExtent2;
-    
-    // Required clearance between outermost rings
-    const requiredClearance = MOON_MIN_CLEARANCE;
-    
-    // Calculate minimum angle using law of cosines
-    // We need the angle such that the distance between outermost points >= requiredClearance
-    // c² = a² + b² - 2ab*cos(C)
-    // where a = totalExtentFromPlanet1, b = totalExtentFromPlanet2, c = requiredClearance
-    const a = totalExtentFromPlanet1;
-    const b = totalExtentFromPlanet2;
-    const c = requiredClearance;
-    
-    // Calculate angle using law of cosines
-    const cosAngle = (a * a + b * b - c * c) / (2 * a * b);
-    const minAngle = Math.acos(Math.max(-1, Math.min(1, cosAngle)));
-    
-    // Give moons with many levels extra angle space (up to 100% more - doubled from 50%)
-    const maxLevelCount = Math.max(...sortedChapters.map(info => info.levelCount));
-    const currentLevelCount = sortedChapters[i].levelCount;
-    const nextLevelCount = sortedChapters[nextIndex].levelCount;
-    const avgLevelCount = (currentLevelCount + nextLevelCount) / 2;
-    const levelFactor = maxLevelCount > 0 ? avgLevelCount / maxLevelCount : 1;
-    
-    // Increase angle for moons with many levels (doubled bonus factor)
-    const angleBonus = minAngle * 1.0 * levelFactor; // 100% bonus instead of 50%
-    const minAngleWithBonus = minAngle + angleBonus;
-    
-    debugLog.log(`  🔀 ${sortedChapters[i].chapterId} ↔ ${sortedChapters[nextIndex].chapterId}:`);
-    debugLog.log(`     Moon1: dist=${moonToPlanetDist1.toFixed(1)}px + rings=${ringExtent1.toFixed(1)}px = ${totalExtentFromPlanet1.toFixed(1)}px total`);
-    debugLog.log(`     Moon2: dist=${moonToPlanetDist2.toFixed(1)}px + rings=${ringExtent2.toFixed(1)}px = ${totalExtentFromPlanet2.toFixed(1)}px total`);
-    debugLog.log(`     Required clearance: ${requiredClearance}px`);
-    debugLog.log(`     Min angle: ${(minAngle * 180 / Math.PI).toFixed(1)}° → with bonus: ${(minAngleWithBonus * 180 / Math.PI).toFixed(1)}°`);
-    
-    minAngles.push(minAngleWithBonus);
-  }
-  debugLog.groupEnd();
-  
-  // Distribute angles ensuring all minimum angles are met
-  const sumMinAngles = minAngles.reduce((sum, angle) => sum + angle, 0);
-  
-  debugLog.group('⚖️ Angle Distribution');
-  debugLog.log(`Sum of min angles: ${(sumMinAngles * 180 / Math.PI).toFixed(1)}° (${(sumMinAngles / (Math.PI * 2) * 100).toFixed(1)}% of circle)`);
-  debugLog.log(`Total available: 360°`);
-  
-  // Random starting angle to avoid all moons pointing in same direction
-  const startAngleOffset = Math.random() * Math.PI * 2;
-  debugLog.log(`Random start offset: ${(startAngleOffset * 180 / Math.PI).toFixed(1)}°`);
-  
-  if (sumMinAngles > totalAngle) {
-    // Not enough space - scale down proportionally
-    const scale = totalAngle / sumMinAngles;
-    debugLog.warn(`⚠️ NOT ENOUGH SPACE! Scaling down by ${(scale * 100).toFixed(1)}%`);
-    debugLog.log(`This means moons WILL overlap! Consider:
-    - Increasing MOON_MIN_CLEARANCE
-    - Increasing moon-to-planet distances
-    - Reducing ring extents`);
-    
-    let currentAngle = startAngleOffset;
-    for (let i = 0; i < sortedChapters.length; i++) {
-      angles.push(currentAngle % (Math.PI * 2));
-      const scaledAngle = minAngles[i] * scale;
-      debugLog.log(`  Moon ${i} (${sortedChapters[i].chapterId}): ${(currentAngle * 180 / Math.PI).toFixed(1)}° (step: ${(scaledAngle * 180 / Math.PI).toFixed(1)}°)`);
-      currentAngle += scaledAngle;
-    }
-  } else {
-    // Enough space - distribute remaining angle proportionally to level count
-    const remainingAngle = totalAngle - sumMinAngles;
-    debugLog.log(`✅ Enough space! Remaining: ${(remainingAngle * 180 / Math.PI).toFixed(1)}° to distribute`);
-    
-    // Calculate total level count for proportional distribution
-    const totalLevelCount = sortedChapters.reduce((sum, info) => sum + info.levelCount, 0);
-    
-    let currentAngle = startAngleOffset;
-    for (let i = 0; i < sortedChapters.length; i++) {
-      angles.push(currentAngle % (Math.PI * 2));
-      
-      // Distribute extra angle proportionally to level count
-      const levelCount = sortedChapters[i].levelCount;
-      const extraAngle = totalLevelCount > 0 
-        ? (remainingAngle * levelCount) / totalLevelCount
-        : remainingAngle / sortedChapters.length;
-      
-      const totalStepAngle = minAngles[i] + extraAngle;
-      debugLog.log(`  Moon ${i} (${sortedChapters[i].chapterId}): ${(currentAngle * 180 / Math.PI).toFixed(1)}° (step: ${(totalStepAngle * 180 / Math.PI).toFixed(1)}°)`);
-      
-      currentAngle += totalStepAngle;
-    }
-  }
-  debugLog.groupEnd();
-  
-  // Create layouts with calculated positions and adaptive visual radii
-  debugLog.group('🎯 Final Moon Positions');
-  for (let i = 0; i < sortedChapters.length; i++) {
-    const info = sortedChapters[i];
-    const chapterId = info.chapterId;
-    const distanceFromPlanetCenter = moonToPlanetDistances[i];
-    const angleAroundPlanet = angles[i];
-    
-    const x = planetX + Math.cos(angleAroundPlanet) * distanceFromPlanetCenter;
-    const y = planetY + Math.sin(angleAroundPlanet) * distanceFromPlanetCenter;
-    
-    // Calculate adaptive visual radius based on ring extent
-    const visualRadius = calculateMoonVisualRadius(info.ringExtent, minRingExtent, maxRingExtent);
-    
-    debugLog.log(`  🌙 ${chapterId}:`);
-    debugLog.log(`     Position: (${x.toFixed(1)}, ${y.toFixed(1)})`);
-    debugLog.log(`     Distance from planet: ${distanceFromPlanetCenter.toFixed(1)}px at ${(angleAroundPlanet * 180 / Math.PI).toFixed(1)}°`);
-    debugLog.log(`     Ring extent: ${info.ringExtent.toFixed(1)}px (outermost ring at ${(distanceFromPlanetCenter + info.ringExtent).toFixed(1)}px from planet)`);
-    debugLog.log(`     Visual radius: ${visualRadius.toFixed(1)}px (adaptive based on size)`);
-    debugLog.log(`     Levels: ${info.levelCount}`);
-    
-    layouts.push({
-      id: `${chapterId}`,
-      chapterId,
-      angle: angleAroundPlanet,
-      radius: visualRadius, // Use adaptive visual radius instead of constant
-      x,
-      y,
-      chapter: chapters[chapterId]
-    });
-  }
-  debugLog.groupEnd();
-  
-  debugLog.log('📊 Summary: Adaptive moon layout complete');
-  debugLog.log(`   Total moons: ${layouts.length}`);
-  debugLog.log(`   Planet position: (${planetX}, ${planetY})`);
-  
-  return layouts;
+  const spare = Math.max(0, turn - total(inner)) / ids.length;
+  const spans = sizes.map(radius => sector(radius, inner) + spare);
+  let edge = -Math.PI / 2 - spans[0] / 2;
+  return ids.map((chapterId, i) => {
+    const angle = edge + spans[i] / 2;
+    edge += spans[i];
+    const distance = inner + sizes[i];
+    return {
+      id: chapterId, chapterId, angle, chapter: chapters[chapterId],
+      x: planetX + Math.cos(angle) * distance,
+      y: planetY + Math.sin(angle) * distance,
+      radius: calculateMoonVisualRadius(extents[i], min, max),
+    };
+  });
 }
 
 /**
@@ -533,53 +244,8 @@ export function calculateMoonPositionsAdaptive(
  * Returns: Distance from moon center to the outermost ring
  */
 export function calculateMoonRingExtent(items: Item[]): number {
-  if (items.length === 0) return MOON_RADIUS + BASE_ITEM_DISTANCE;
-  
-  const levels = new Set(items.map(item => item.level));
-  const levelsArray = Array.from(levels).sort((a, b) => a - b);
-  const maxLevel = Math.max(...levelsArray);
-  
-  if (levelsArray.length === 0) return MOON_RADIUS + BASE_ITEM_DISTANCE;
-  
-  // Calculate dynamic spacing based on maximum level
-  const levelSpacing = calculateLevelSpacing(maxLevel);
-  
-  debugLog.log(`    Levels: [${levelsArray.join(', ')}]`);
-  debugLog.log(`    MOON_RADIUS=${MOON_RADIUS}, BASE_ITEM_DISTANCE=${BASE_ITEM_DISTANCE}, spacing=${levelSpacing.toFixed(1)}px`);
-  
-  // Calculate maximum ring radius by simulating ring calculation
-  // Use same two-pass approach as calculateLevelRings
-  const baseRadii: number[] = [];
-  levelsArray.forEach((level) => {
-    // Level starts at 1, not 0! If level is 0, treat as level 1
-    const effectiveLevel = Math.max(1, level);
-    const baseRadius = MOON_RADIUS + BASE_ITEM_DISTANCE + (levelSpacing * effectiveLevel);
-    baseRadii.push(baseRadius);
-    debugLog.log(`    Level ${level} (eff=${effectiveLevel}): baseRadius=${baseRadius.toFixed(1)}px`);
-  });
-  
-  // Second pass: adjust radii to ensure MIN_RING_GAP between adjacent rings
-  const adjustedRadii: number[] = [];
-  for (let i = 0; i < baseRadii.length; i++) {
-    let radius = baseRadii[i];
-    
-    // Ensure minimum gap from previous ring
-    if (i > 0) {
-      const prevRadius = adjustedRadii[i - 1];
-      const minRadius = prevRadius + MIN_RING_GAP;
-      if (radius < minRadius) {
-        debugLog.log(`    Level ${levelsArray[i]}: adjusted ${radius.toFixed(1)}px → ${minRadius.toFixed(1)}px (gap enforcement)`);
-        radius = minRadius;
-      }
-    }
-    
-    adjustedRadii.push(radius);
-  }
-  
-  // Return maximum radius (outermost ring)
-  const maxRadius = adjustedRadii.length > 0 ? Math.max(...adjustedRadii) : MOON_RADIUS + BASE_ITEM_DISTANCE;
-  debugLog.log(`    → Outermost ring at ${maxRadius.toFixed(1)}px from moon center`);
-  return maxRadius;
+  const rings = calculateLevelRings(items, '', '');
+  return rings[rings.length - 1]?.radius ?? MOON_RADIUS + BASE_ITEM_DISTANCE;
 }
 
 /**
@@ -641,7 +307,6 @@ function calculateLevelSpacing(maxLevel: number): number {
   const spacing = MAX_LEVEL_SPACING - t * (MAX_LEVEL_SPACING - MIN_LEVEL_SPACING);
   const finalSpacing = Math.max(MIN_LEVEL_SPACING, spacing);
   
-  debugLog.log(`    Level spacing calc: maxLevel=${maxLevel} → log2=${logFactor.toFixed(2)} → t=${t.toFixed(2)} → ${finalSpacing.toFixed(1)}px`);
   
   return finalSpacing;
 }
@@ -732,16 +397,9 @@ export function calculateItemPositions(
     itemsByLevel.get(item.level)!.push(item);
   }
   
-  // Get maximum level for dynamic spacing calculation
-  const maxLevel = Math.max(...Array.from(itemsByLevel.keys()));
-  const levelSpacing = calculateLevelSpacing(maxLevel);
-  
-  // Calculate positions for each level group
-  for (const [level, levelItems] of itemsByLevel) {
-    // Calculate ring radius for this level using dynamic spacing
-    // Level starts at 1, not 0! If level is 0, treat as level 1
-    const effectiveLevel = Math.max(1, level);
-    const ringRadiusFromMoonCenter = MOON_RADIUS + BASE_ITEM_DISTANCE + (levelSpacing * effectiveLevel);
+  // Match the exact ring radii, including minimum gaps enforced for dense levels.
+  for (const {level, radius: ringRadiusFromMoonCenter} of calculateLevelRings(items, '', '')) {
+    const levelItems = itemsByLevel.get(level)!;
     
     // Distribute items evenly around the ring
     const angleStepBetweenItems = (Math.PI * 2) / levelItems.length;

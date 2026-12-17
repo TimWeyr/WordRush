@@ -14,7 +14,9 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { GameLoop } from '@/core/GameLoop';
 import { Renderer } from '@/core/Renderer';
 import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
-import { calculatePlanetPositionsOnOrbit, findFocusedPlanet, calculateRotationAngleForPlanet, type PlanetLayout } from '@/logic/GalaxyLayout';
+import { calculatePlanetPositionsOnOrbit, type PlanetLayout } from '@/logic/GalaxyLayout';
+import { OrbitMotion } from '@/logic/OrbitMotion';
+import { reducedMotion } from '@/effects/DeepSpace';
 import { renderUniverseBackground, renderSun, renderPlanetOrbit, renderUniversePlanet, renderPlanetNameLabel, type RenderContext } from './GalaxyRenderer';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
@@ -31,25 +33,6 @@ import './GalaxyUniverseView.css';
 
 /** Orbit radius factor (relative to screen diagonal) */
 const ORBIT_RADIUS_FACTOR = 0.55; // 55% of screen diagonal
-
-// ============================================================================
-// TEMPORARY DIAGNOSTIC MODE: Touch inputs treated exactly like mouse inputs
-// This is a diagnostic step to isolate whether instability comes from
-// touch-specific logic or from snap/layout logic.
-// ============================================================================
-
-// INERTIA DISABLED: These constants are not used anymore
-// const INERTIA_DECAY = 0.92;
-// const MIN_INERTIA_VELOCITY = 0.003;
-
-/** Snapping animation duration (ms) */
-const SNAP_DURATION = 400;
-
-/** Drag sensitivity (radians per pixel) - used for both mouse AND touch */
-const DRAG_SENSITIVITY = 0.002;
-
-/** Wheel sensitivity (radians per delta) - reduced for better control */
-const WHEEL_SENSITIVITY = 0.001;
 
 /** Planet hitbox radius multiplier */
 const PLANET_HITBOX_MULTIPLIER = 1.5;
@@ -107,36 +90,16 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   // ROTATION STATE
   // ============================================================================
   
-  // IMPORTANT: rotationAngleRef and focusedPlanetIdRef are imperative game state, NOT React state.
-  // This prevents async state commits and micro-oscillations during continuous rotation.
-  // The GameLoop (update/render) is the sole source of truth for rotation and focus.
-  // DO NOT convert back to React state - this separation is intentional.
-  // React state updates inside GameLoop paths cause feedback loops and jitter.
-  const rotationAngleRef = useRef(0);
+  // The animation loop owns the position. React only needs the selected data.
+  const orbit = useRef(new OrbitMotion());
   const themeProgressRef = useRef<Record<string, number>>({});
   const focusedPlanetIdRef = useRef<string | null>(null);
-  const velocityRef = useRef(0); // Angular velocity for inertia
-  const isSnappingRef = useRef(false);
-  const snapStartTimeRef = useRef(0);
-  const snapStartAngleRef = useRef(0);
-  const snapTargetAngleRef = useRef(0);
-  const snapPlanetIdRef = useRef<string | null>(null); // Frozen snap target planet ID
-  
-  // ============================================================================
-  // INPUT STATE
-  // ============================================================================
-  
-  // TEMPORARY: All touch-specific refs removed for diagnostic mode
-  const isDraggingRef = useRef(false);
-  const dragStartXRef = useRef(0);
-  const dragStartYRef = useRef(0);
-  const dragStartAngleRef = useRef(0);
-  const lastDragXRef = useRef(0);
-  const lastDragYRef = useRef(0);
-  const lastDragTimeRef = useRef(0);
-  const lastWheelTimeRef = useRef(0);
-  const wheelActiveRef = useRef(false);
-  
+  const drag = useRef<{
+    pointer: number; x: number; y: number; origin: number; lastTime: number;
+    axis?: 'x' | 'y'; speed: number;
+  } | null>(null);
+  const requestId = useRef(0);
+
   // Layout cache
   const planetLayoutsRef = useRef<PlanetLayout[]>([]);
   
@@ -163,59 +126,14 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     };
   }, []);
   
-  // React to initialFocusedPlanetId changes (e.g., when returning from PlanetView)
+  // Restore a planet by ID. An angle saved on a wide screen points elsewhere on a phone.
   useEffect(() => {
-    if (initialFocusedPlanetId && themes.length > 0 && selectedUniverse) {
-      // Get screen dimensions for accurate centering
-      const canvas = renderer?.getContext().canvas;
-      if (!canvas) return;
-      
-      const screenWidth = canvas.width;
-      const screenHeight = canvas.height;
-      
-      // Check if we have a saved focused planet from localStorage
-      try {
-        const savedFocus = localStorage.getItem('wordrush_focusedPlanet');
-        if (savedFocus) {
-          const { universeId, planetId, angle } = JSON.parse(savedFocus);
-          
-          // If it matches current context, use saved angle
-          if (universeId === selectedUniverse.id && planetId === initialFocusedPlanetId) {
-            // Stop any ongoing snap animation
-            isSnappingRef.current = false;
-            snapPlanetIdRef.current = null;
-            velocityRef.current = 0;
-            
-            // Set rotation immediately to saved angle
-            rotationAngleRef.current = angle;
-            focusedPlanetIdRef.current = planetId;
-            console.log(`🎯 [Back Navigation] Restored focus on planet: ${planetId} (angle: ${angle.toFixed(4)} from localStorage)`);
-            return;
-          }
-        }
-      } catch (error) {
-        console.warn('Failed to restore focused planet from localStorage:', error);
-      }
-      
-      // Fallback: calculate angle from themes with screen dimensions
-      const planetExists = themes.some(t => t.id === initialFocusedPlanetId);
-      if (planetExists) {
-        const targetAngle = calculateRotationAngleForPlanet(themes, initialFocusedPlanetId, screenWidth, screenHeight);
-        
-        // Stop any ongoing snap animation
-        isSnappingRef.current = false;
-        snapPlanetIdRef.current = null;
-        velocityRef.current = 0;
-        
-        // Set rotation immediately
-        rotationAngleRef.current = targetAngle;
-        focusedPlanetIdRef.current = initialFocusedPlanetId;
-        console.log(`🎯 [Back Navigation] Focused on planet: ${initialFocusedPlanetId} (angle: ${targetAngle.toFixed(4)}, calculated for screen ${screenWidth}x${screenHeight})`);
-      } else {
-        console.warn(`⚠️ Planet ${initialFocusedPlanetId} not found in current themes`);
-      }
-    }
-  }, [initialFocusedPlanetId, themes, selectedUniverse]);
+    const index = themes.findIndex(t => t.id === initialFocusedPlanetId);
+    orbit.current.reset(Math.max(0, index));
+    focusedPlanetIdRef.current = themes[Math.max(0, index)]?.id ?? null;
+    drag.current = null;
+    planetLayoutsRef.current = [];
+  }, [themes, initialFocusedPlanetId]);
   
   const loadData = async () => {
     setGalaxyError(null);
@@ -258,8 +176,9 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   };
   
   const selectUniverse = async (universeId: string) => {
-    console.log(`📦 Loading universe ${universeId}...`);
+    const request = ++requestId.current;
     const loaded = await jsonLoader.loadGalaxyView(universeId);
+    if (request !== requestId.current) return;
     if (!loaded.ok) {
       setGalaxyError(loaded.error);
       setThemes([]);
@@ -272,35 +191,11 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     }
 
     const fullUniverse = loaded.data.universe;
-    const loadedThemes = loaded.data.themes;
+    const loadedThemes = [...loaded.data.themes].sort((a, b) =>
+      a.name.localeCompare(b.name, 'de', {numeric:true}) || a.id.localeCompare(b.id, 'de'));
     setGalaxyError(null);
     setSelectedUniverse(fullUniverse);
     setThemes(loadedThemes);
-    
-
-    
-    // Rotate to focus planet (or first planet if no focus specified)
-    if (renderer && loadedThemes.length > 0) {
-      const canvas = renderer.getContext().canvas;
-      const planetToFocus = initialFocusedPlanetId || loadedThemes[0].id;
-      const targetAngle = calculateRotationAngleForPlanet(loadedThemes, planetToFocus, canvas.width, canvas.height);
-      rotationAngleRef.current = targetAngle;
-      focusedPlanetIdRef.current = planetToFocus;
-      
-      if (initialFocusedPlanetId) {
-        console.log(`🎯 [Initial Load] Focused on planet: ${planetToFocus} (angle: ${targetAngle.toFixed(4)} for screen ${canvas.width}x${canvas.height})`);
-      } else {
-        console.log(`🎯 [Initial Load] Centered first planet: ${planetToFocus} (angle: ${targetAngle.toFixed(4)} for screen ${canvas.width}x${canvas.height})`);
-      }
-      
-      // Save focused planet to localStorage so it persists across re-mounts
-      localStorage.setItem('wordrush_focusedPlanet', JSON.stringify({
-        universeId: fullUniverse.id,
-        planetId: planetToFocus,
-        angle: targetAngle
-      }));
-    }
-    
     onUniverseChange?.(fullUniverse.id);
 
     // Save selection
@@ -455,84 +350,13 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     const screenDiagonal = Math.sqrt(canvas.width * canvas.width + canvas.height * canvas.height);
     const orbitRadius = screenDiagonal * ORBIT_RADIUS_FACTOR;
     
+    // The center ray depends on the aspect ratio. Position zero always points at it.
+    const position = orbit.current.position;
+    const direction = Math.atan2(-canvas.height, canvas.width);
     planetLayoutsRef.current = calculatePlanetPositionsOnOrbit(
-      themes,
-      rotationAngleRef.current,
-      centerX,
-      centerY,
-      orbitRadius
+      themes, direction - position * Math.PI * 2 / themes.length, centerX, centerY, orbitRadius
     );
-    
-    // Update focused planet (find closest planet to screen center)
-    // IMPORTANT: Direct ref assignment, NO React setState in GameLoop path
-    // During snap, use frozen snap target planet ID to prevent focus switching
-    if (isSnappingRef.current && snapPlanetIdRef.current) {
-      focusedPlanetIdRef.current = snapPlanetIdRef.current;
-    } else {
-      const screenCenterX = canvas.width / 2;
-      const screenCenterY = canvas.height / 2;
-      const focused = findFocusedPlanet(planetLayoutsRef.current, screenCenterX, screenCenterY);
-      focusedPlanetIdRef.current = focused;
-    }
-    
-    // TEMPORARY DIAGNOSTIC MODE: Auto-snap disabled
-    // "Ensure at least one planet is visible" block commented out.
-    // Snap only happens via explicit input ends (MouseUp/TouchEnd/Wheel).
-    // This helps isolate whether instability comes from auto-snap logic.
-    /*
-    // Ensure at least one planet is visible on screen
-    // Check if focused planet is within screen bounds
-    if (focused) {
-      const focusedPlanet = planetLayoutsRef.current.find(p => p.id === focused);
-      if (focusedPlanet) {
-        const isVisible = 
-          focusedPlanet.x >= -100 && 
-          focusedPlanet.x <= canvas.width + 100 &&
-          focusedPlanet.y >= -100 && 
-          focusedPlanet.y <= canvas.height + 100;
-        
-        // If focused planet is not visible, trigger snap to nearest visible planet
-        // TEMPORARY: Touch-specific grace period removed for diagnostic mode
-        if (!isVisible && !isSnappingRef.current && !isDraggingRef.current) {
-          // Find nearest planet that IS visible
-          let nearestVisiblePlanet: PlanetLayout | null = null;
-          let smallestDistance = Infinity;
-          
-          for (const planet of planetLayoutsRef.current) {
-            const isInBounds = 
-              planet.x >= -100 && 
-              planet.x <= canvas.width + 100 &&
-              planet.y >= -100 && 
-              planet.y <= canvas.height + 100;
-            
-            if (isInBounds) {
-              const distance = Math.hypot(planet.x - screenCenterX, planet.y - screenCenterY);
-              if (distance < smallestDistance) {
-                smallestDistance = distance;
-                nearestVisiblePlanet = planet;
-              }
-            }
-          }
-          
-          // If we found a visible planet, snap to it
-          if (nearestVisiblePlanet) {
-            const planetIndex = themes.findIndex(t => t.id === nearestVisiblePlanet!.id);
-            if (planetIndex !== -1) {
-              const angleStep = (Math.PI * 2) / themes.length;
-              const targetAngle = planetIndex * angleStep;
-              
-              // Snap immediately if no planet visible
-              isSnappingRef.current = true;
-              snapStartTimeRef.current = performance.now();
-              snapStartAngleRef.current = rotationAngleRef.current;
-              snapTargetAngleRef.current = targetAngle;
-              velocityRef.current = 0;
-            }
-          }
-        }
-      }
-    }
-    */
+    focusedPlanetIdRef.current = themes[orbit.current.focus(themes.length)].id;
   }, [renderer, themes]);
   
   // NOTE: calculateLayouts is now called ONLY inside the GameLoop render() function.
@@ -546,7 +370,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   const render = useCallback(() => {
     if (!renderer || !selectedUniverse) return;
     
-    // IMPORTANT: Calculate layouts on every frame to read current rotationAngleRef.current
+    // Read the current orbit position once per frame.
     // This ensures layouts are always in sync with the game state.
     calculateLayouts();
     
@@ -595,44 +419,10 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
         renderPlanetNameLabel(focusedPlanet.theme.name, selectedUniverse, renderContext);
       }
     }
-  }, [renderer, selectedUniverse]);
-  
-  // ============================================================================
-  // UPDATE LOOP (Inertia & Snapping)
-  // ============================================================================
-  
-  const update = useCallback((_deltaTime: number) => {
-    if (isSnappingRef.current) {
-      // Snapping animation
-      const elapsed = performance.now() - snapStartTimeRef.current;
-      const progress = Math.min(1, elapsed / SNAP_DURATION);
-      
-      // Ease-out cubic
-      const eased = 1 - Math.pow(1 - progress, 3);
-      
-      const angleDelta = snapTargetAngleRef.current - snapStartAngleRef.current;
-      const newAngle = snapStartAngleRef.current + angleDelta * eased;
-      
-      // Direct mutation of game state (no React state update)
-      rotationAngleRef.current = newAngle;
-      
-      if (progress >= 1) {
-        // [SNAP end] - Log when snap finishes
-        console.log('[SNAP end]', {
-          finalAngle: rotationAngleRef.current.toFixed(4),
-          planetId: snapPlanetIdRef.current
-        });
-        
-        isSnappingRef.current = false;
-        velocityRef.current = 0;
-        snapPlanetIdRef.current = null; // Clear frozen snap target
-      }
-    }
-    // INERTIA DISABLED: No after-scroll effects, immediate snap only
-    // else if (!isDraggingRef.current && Math.abs(velocityRef.current) > MIN_INERTIA_VELOCITY) {
-    //   setRotationAngle(prev => prev + velocityRef.current * deltaTime * 60);
-    //   velocityRef.current *= INERTIA_DECAY;
-    // }
+  }, [renderer, selectedUniverse, calculateLayouts]);
+
+  const update = useCallback((dt: number) => {
+    orbit.current.update(dt);
   }, []);
   
   // ============================================================================
@@ -654,295 +444,83 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     };
   }, [renderer, update, render]);
   
-  // ============================================================================
-  // SNAPPING LOGIC
-  // ============================================================================
-  
-  const snapToNearestPlanet = useCallback(() => {
-    // Prevent starting a new snap while one is already running (prevents oscillation)
-    if (isSnappingRef.current) return;
-    
-    // [SNAP start] - Log before angle-based snap calculation
-    console.log('[SNAP start]', {
-      rotation: rotationAngleRef.current,
-      isSnapping: isSnappingRef.current
-    });
-    
-    if (themes.length === 0) return;
-    
-    // PURE ANGLE-BASED SNAP: No distance, visibility, or screen position used
-    const angleStep = (Math.PI * 2) / themes.length;
-    const current = rotationAngleRef.current;
-    
-    // Snap threshold: 35% of angle step (prevents snap-back on small movements)
-    const SNAP_THRESHOLD = angleStep * 1;
-    
-    // Find nearest planet index by angle (works for any rotation value, positive or negative)
-    const nearestIndex = Math.round(current / angleStep);
-    const nearestAngle = nearestIndex * angleStep;
-    
-    // Skip snap if movement is too small (prevents immediate snap-back)
-    if (Math.abs(current - nearestAngle) < SNAP_THRESHOLD) {
-      console.log('[SNAP skipped: below threshold]', {
-        current: current.toFixed(4),
-        nearestAngle: nearestAngle.toFixed(4),
-        diff: Math.abs(current - nearestAngle).toFixed(4),
-        threshold: SNAP_THRESHOLD.toFixed(4)
-      });
-      return;
+  function chooseFocused() {
+    const focused = themes.find(theme => theme.id === focusedPlanetIdRef.current);
+    if (selectedUniverse && focused) onPlanetSelect(selectedUniverse, focused);
+  }
+
+  function selectAt(x: number, y: number, canvas: HTMLCanvasElement) {
+    if (!selectedUniverse) return;
+    const point = clientToCanvas(canvas, x, y);
+    const distance = (planet: PlanetLayout) => Math.hypot(point.x - planet.x, point.y - planet.y);
+    const nearest = planetLayoutsRef.current.reduce<PlanetLayout | undefined>((best, p) =>
+      !best || distance(p) < distance(best) ? p : best, undefined);
+    if (nearest && distance(nearest) < nearest.radius * PLANET_HITBOX_MULTIPLIER) {
+      onPlanetSelect(selectedUniverse, nearest.theme);
+    } else if (Math.hypot(point.x, point.y - canvas.height) < SUN_HITBOX_RADIUS) {
+      void handleSunClick();
     }
-    
-    const baseAngle = nearestAngle;
-    
-    // Snap to nearest equivalent angle (prevents visible jumps across full rotations)
-    const k = Math.round((current - baseAngle) / (Math.PI * 2));
-    const targetAngle = baseAngle + k * (Math.PI * 2);
-    
-    // Get planet ID from index (handle negative indices with modulo)
-    const safeIndex = ((nearestIndex % themes.length) + themes.length) % themes.length;
-    snapPlanetIdRef.current = themes[safeIndex].id;
-    
-    // [SNAP target] - Log angle-based snap target
-    console.log('[SNAP target]', {
-      planetId: snapPlanetIdRef.current,
-      baseAngle: baseAngle.toFixed(4),
-      targetAngle: targetAngle.toFixed(4),
-      current: rotationAngleRef.current.toFixed(4),
-      nearestIndex: nearestIndex,
-      safeIndex: safeIndex
-    });
-    
-    // Start snapping animation
-    isSnappingRef.current = true;
-    snapStartTimeRef.current = performance.now();
-    snapStartAngleRef.current = rotationAngleRef.current;
-    snapTargetAngleRef.current = targetAngle;
-    velocityRef.current = 0;
-  }, [themes, renderer]);
-  
-  // ============================================================================
-  // MOUSE INPUT
-  // ============================================================================
-  
-  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    // TEMPORARY: Touch/mouse distinction removed - all inputs treated equally
-    isDraggingRef.current = true;
-    isSnappingRef.current = false;
-    snapPlanetIdRef.current = null; // Clear frozen snap target when drag starts
-    velocityRef.current = 0;
-    
-    dragStartXRef.current = e.clientX;
-    dragStartAngleRef.current = rotationAngleRef.current;
-    lastDragXRef.current = e.clientX;
-    lastDragTimeRef.current = performance.now();
+  }
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!e.isPrimary || e.button !== 0 || !themes.length) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setHoveredSun(false);
+    const origin = orbit.current.position;
+    orbit.current.drag(origin);
+    drag.current = { pointer:e.pointerId, x:e.clientX, y:e.clientY, origin, lastTime:e.timeStamp, speed:0 };
   };
-  
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    // Check for sun hover (even when not dragging)
-    if (!isDraggingRef.current && renderer && canvasRef.current) {
-      const mouse = clientToCanvas(canvasRef.current, e.clientX, e.clientY);
-      const canvas = renderer.getContext().canvas;
-      const distanceToSun = Math.hypot(mouse.x, mouse.y - canvas.height);
-      setHoveredSun(distanceToSun < SUN_HITBOX_RADIUS);
-    }
-    
-    if (!isDraggingRef.current) return;
-    
-    const deltaX = e.clientX - dragStartXRef.current;
-    const newAngle = dragStartAngleRef.current + deltaX * DRAG_SENSITIVITY;
-    // Direct mutation of game state (no React state update)
-    rotationAngleRef.current = newAngle;
-    
-    // Calculate velocity for inertia
-    const now = performance.now();
-    const timeDelta = now - lastDragTimeRef.current;
-    if (timeDelta > 0) {
-      const xDelta = e.clientX - lastDragXRef.current;
-      velocityRef.current = (xDelta * DRAG_SENSITIVITY) / (timeDelta / 16.67); // Normalize to 60fps
-    }
-    
-    lastDragXRef.current = e.clientX;
-    lastDragTimeRef.current = now;
-  };
-  
-  const handleMouseUp = () => {
-    // TEMPORARY: Touch/mouse distinction removed
-    if (isDraggingRef.current) {
-      isDraggingRef.current = false;
-      velocityRef.current = 0; // Clear velocity (inertia disabled)
-      
-      // INERTIA DISABLED: Always snap immediately, no after-scroll
-      snapToNearestPlanet();
-    }
-  };
-  
-  const handleMouseLeave = () => {
-    setHoveredSun(false); // Clear sun hover on mouse leave
-    if (isDraggingRef.current) {
-      handleMouseUp();
-    }
-  };
-  
-  const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    // TEMPORARY: Touch/mouse distinction removed
-    if (!renderer || !selectedUniverse) return;
-    
-    if (!canvasRef.current) return;
-    const click = clientToCanvas(canvasRef.current, e.clientX, e.clientY);
-    const clickX = click.x;
-    const clickY = click.y;
-    const canvas = renderer.getContext().canvas;
-    
-    // Check if clicked on sun (bottom-left corner at 0, canvas.height)
-    const sunCenterX = 0;
-    const sunCenterY = canvas.height;
-    const distanceToSun = Math.hypot(clickX - sunCenterX, clickY - sunCenterY);
-    
-    if (distanceToSun < SUN_HITBOX_RADIUS) {
-      // Sun clicked! Show confirmation dialog
-      handleSunClick();
-      return;
-    }
-    
-    // Check if clicked on a planet
-    for (const planet of planetLayoutsRef.current) {
-      const distance = Math.hypot(clickX - planet.x, clickY - planet.y);
-      
-      if (distance < planet.radius * PLANET_HITBOX_MULTIPLIER) {
-        // Planet clicked! selectedUniverse is already the full Universe object
-        // Note: URL will be updated by handlePlanetSelect in App.tsx
-        onPlanetSelect(selectedUniverse, planet.theme);
-        return;
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current;
+    if (!d) {
+      if (e.pointerType === 'mouse') {
+        const point = clientToCanvas(e.currentTarget, e.clientX, e.clientY);
+        setHoveredSun(Math.hypot(point.x, point.y - e.currentTarget.height) < SUN_HITBOX_RADIUS);
       }
+      return;
+    }
+    if (d.pointer !== e.pointerId || themes.length < 2) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.axis) {
+      if (Math.hypot(dx, dy) < 6) return;
+      d.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+    }
+    const pixels = Math.max(100, Math.min(195, e.currentTarget.clientWidth * 0.36));
+    const next = d.origin - (d.axis === 'x' ? dx : dy) / pixels;
+    const dt = Math.max(8, e.timeStamp - d.lastTime);
+    const speed = (next - orbit.current.position) * 1000 / dt;
+    d.speed = dt > 100 ? speed : d.speed * 0.45 + speed * 0.55;
+    d.lastTime = e.timeStamp;
+    orbit.current.drag(next);
+  };
+
+  const finishPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current;
+    if (!d || d.pointer !== e.pointerId) return;
+    drag.current = null;
+    const released = e.type === 'pointerup';
+    const recent = released && e.timeStamp - d.lastTime < 85;
+    orbit.current.release(recent && d.axis ? d.speed : 0, reducedMotion());
+    if (released && !d.axis && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) {
+      selectAt(e.clientX, e.clientY, e.currentTarget);
     }
   };
-  
-  // ============================================================================
-  // WHEEL INPUT
-  // ============================================================================
-  
+
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    
-    let wheelTimeout: NodeJS.Timeout | null = null;
-    
+    if (!canvas || themes.length < 2) return;
     const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || drag.current) return;
       e.preventDefault();
-      
-      // Track wheel gesture as continuous
-      lastWheelTimeRef.current = performance.now();
-      wheelActiveRef.current = true;
-      
-      // If user is still scrolling during snap, cancel snap and take control
-      if (isSnappingRef.current) {
-        isSnappingRef.current = false;
-        snapPlanetIdRef.current = null;
-      }
-      
-      // TEMPORARY: Touch/mouse distinction removed
-      const delta = e.deltaY * WHEEL_SENSITIVITY;
-      // Direct mutation of game state (no React state update)
-      rotationAngleRef.current -= delta;
-      velocityRef.current = 0; // INERTIA DISABLED: No velocity accumulation
-      
-      // Clear previous timeout
-      if (wheelTimeout) {
-        clearTimeout(wheelTimeout);
-      }
-      
-      // Snap only once after >=200ms of wheel silence (prevents repeated snap cycles)
-      wheelTimeout = setTimeout(() => {
-        const quietMs = performance.now() - lastWheelTimeRef.current;
-        if (quietMs >= 200 && !isDraggingRef.current) {
-          wheelActiveRef.current = false;
-          snapToNearestPlanet();
-        }
-      }, 220);
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      const units = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? canvas.height : 1;
+      orbit.current.wheel(Math.max(-1, Math.min(1, delta * units / 150)), reducedMotion());
     };
-    
-    canvas.addEventListener('wheel', handleWheel, { passive: false });
-    
-    return () => {
-      canvas.removeEventListener('wheel', handleWheel);
-      if (wheelTimeout) {
-        clearTimeout(wheelTimeout);
-      }
-    };
-  }, [snapToNearestPlanet]);
-  
-  // ============================================================================
-  // TOUCH INPUT - TEMPORARY DIAGNOSTIC MODE
-  // ============================================================================
-  // Touch inputs are now treated EXACTLY like mouse inputs for diagnostic purposes.
-  // This helps isolate whether instability comes from touch-specific logic
-  // or from the underlying snap/layout system.
-  // ============================================================================
-  
-  const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
-    if (e.touches.length === 1) {
-      // TEMPORARY: Touch uses exact same logic as mouse
-      isDraggingRef.current = true;
-      isSnappingRef.current = false;
-      snapPlanetIdRef.current = null; // Clear frozen snap target when drag starts
-      velocityRef.current = 0;
-      
-      dragStartXRef.current = e.touches[0].clientX;
-      dragStartYRef.current = e.touches[0].clientY;
-      dragStartAngleRef.current = rotationAngleRef.current;
-      lastDragXRef.current = e.touches[0].clientX;
-      lastDragYRef.current = e.touches[0].clientY;
-      lastDragTimeRef.current = performance.now();
-    }
-  };
-  
-  const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
-    if (e.touches.length === 1 && isDraggingRef.current) {
-      e.preventDefault();
-      
-      // Support both horizontal and vertical swiping
-      // Use dominant direction (prefer horizontal if equal)
-      const deltaX = e.touches[0].clientX - dragStartXRef.current;
-      const deltaY = e.touches[0].clientY - dragStartYRef.current;
-      const absDeltaX = Math.abs(deltaX);
-      const absDeltaY = Math.abs(deltaY);
-      
-      // Use dominant direction for rotation (horizontal preferred if equal)
-      const dominantDelta = absDeltaX >= absDeltaY ? deltaX : deltaY;
-      const newAngle = dragStartAngleRef.current + dominantDelta * DRAG_SENSITIVITY;
-      
-      // Direct mutation of game state (no React state update)
-      rotationAngleRef.current = newAngle;
-      
-      // Calculate velocity (same as mouse, no capping)
-      const now = performance.now();
-      const timeDelta = now - lastDragTimeRef.current;
-      if (timeDelta > 0) {
-        const lastDeltaX = e.touches[0].clientX - lastDragXRef.current;
-        const lastDeltaY = e.touches[0].clientY - lastDragYRef.current;
-        const lastAbsDeltaX = Math.abs(lastDeltaX);
-        const lastAbsDeltaY = Math.abs(lastDeltaY);
-        const lastDominantDelta = lastAbsDeltaX >= lastAbsDeltaY ? lastDeltaX : lastDeltaY;
-        velocityRef.current = (lastDominantDelta * DRAG_SENSITIVITY) / (timeDelta / 16.67); // Normalize to 60fps
-      }
-      
-      lastDragXRef.current = e.touches[0].clientX;
-      lastDragYRef.current = e.touches[0].clientY;
-      lastDragTimeRef.current = now;
-    }
-  };
-  
-  const handleTouchEnd = () => {
-    // TEMPORARY: Touch uses exact same logic as mouse
-    if (isDraggingRef.current) {
-      isDraggingRef.current = false;
-      velocityRef.current = 0; // Clear velocity (inertia disabled)
-      
-      // INERTIA DISABLED: Always snap immediately, no after-scroll
-      snapToNearestPlanet();
-    }
-  };
-  
+    canvas.addEventListener('wheel', handleWheel, { passive:false });
+    return () => canvas.removeEventListener('wheel', handleWheel);
+  }, [themes.length]);
+
   // ============================================================================
   // RENDER UI
   // ============================================================================
@@ -986,19 +564,24 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
       <canvas
         ref={canvasRef}
         className="galaxy-universe-canvas"
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseLeave}
-        onClick={handleClick}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishPointer}
+        onPointerCancel={finishPointer}
+        onLostPointerCapture={finishPointer}
+        onPointerLeave={() => setHoveredSun(false)}
       />
       
-      <div className="orbit-guide" aria-hidden="true">
-        <span>↔</span> Bahn drehen<br/>Planet auswählen
-      </div>
+      {themes.length > 0 && (
+        <div className="orbit-guide" role="group" aria-label="Planeten">
+          {themes.length > 1 && <div className="orbit-turn">
+            <button type="button" aria-label="Vorheriger Planet" onClick={() => orbit.current.step(-1, reducedMotion())}>←</button>
+            <span>Bahn drehen</span>
+            <button type="button" aria-label="Nächster Planet" onClick={() => orbit.current.step(1, reducedMotion())}>→</button>
+          </div>}
+          <button type="button" className="orbit-select" onClick={chooseFocused}>Planet auswählen</button>
+        </div>
+      )}
       {/* Sun Hover Tooltip */}
       {hoveredSun && selectedUniverse && (
         <div className="sun-tooltip">

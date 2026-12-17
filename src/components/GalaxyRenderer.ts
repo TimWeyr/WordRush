@@ -168,30 +168,49 @@ export function renderMoon(
  */
 export function renderMoonLabel(
   moon: MoonLayout,
-  context: RenderContext
+  context: RenderContext,
+  occupied: DOMRect[] = []
 ): void {
   const { renderer, camera } = context;
   const ctx = renderer.getContext();
   
   const screenPos = camera.worldToScreen({ x: moon.x, y: moon.y });
   
+  const {width: w, height: h} = ctx.canvas;
+  if (screenPos.x < 0 || screenPos.x > w || screenPos.y < 0 || screenPos.y > h) return;
   ctx.save();
-  
-  const name = moon.chapter?.title || moon.chapterId;
-  const overview = camera.zoom <= 0.8;
-  const fontSize = ctx.canvas.width < 768 ? (overview ? 12 : 13) : 15;
+  const title = moon.chapter?.title || moon.chapterId;
+  const overview = camera.zoom < 0.62;
+  const short = title.match(/^F\d{1,3}(?:\.\d+)?\b/i)?.[0];
+  const name = overview && w < 640 && short ? short : title;
+  const fontSize = overview ? 12 : w < 768 ? 13 : 15;
   ctx.font = '600 ' + fontSize + 'px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  const limit = Math.min(ctx.canvas.width - 16, overview ? 124 : 172);
+  const limit = Math.max(1, Math.min(w - 16, overview ? 106 : 168));
   const lines = wrapText(ctx, name, limit);
   const width = Math.min(limit, Math.max(0, ...lines.map(line => ctx.measureText(line).width)));
-  const x = Math.max(width / 2 + 8, Math.min(ctx.canvas.width - width / 2 - 8, screenPos.x));
+  const x = Math.max(width / 2 + 8, Math.min(w - width / 2 - 8, screenPos.x));
+  const height = lines.length * (fontSize + 2);
   const below = screenPos.y + moon.radius + 11;
-  const above = screenPos.y - moon.radius - 11 - lines.length * (fontSize + 2);
+  const above = screenPos.y - moon.radius - 11 - height;
   const center = context.planetLayouts[0];
-  const y = overview && moon.y < center.y && above > 68 ? above : below;
-  if (screenPos.x >= 0 && screenPos.x <= ctx.canvas.width && y > 60 && y < ctx.canvas.height) {
+  const candidates = moon.y < center.y ? [above, below] : [below, above];
+  const y = candidates.find(row => {
+    const box = new DOMRect(x - width / 2 - 4, row - 2, width + 8, height + 4);
+    if (box.top < 62 || box.bottom > h || occupied.some(other =>
+      box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom)) return false;
+    const overlaps = (body: MoonLayout | PlanetLayout) => {
+      const p = camera.worldToScreen(body);
+      const dx = Math.max(box.left - p.x, 0, p.x - box.right);
+      const dy = Math.max(box.top - p.y, 0, p.y - box.bottom);
+      return Math.hypot(dx, dy) < body.radius * Math.min(1, camera.zoom / 0.65) + 6;
+    };
+    if (overlaps(center) || context.moonLayouts.get(center.id)?.some(m => m.id !== moon.id && overlaps(m))) return false;
+    occupied.push(box);
+    return true;
+  });
+  if (y !== undefined) {
     ctx.strokeStyle = '#070e24ed';
     ctx.lineWidth = 4;
     ctx.lineJoin = 'round';

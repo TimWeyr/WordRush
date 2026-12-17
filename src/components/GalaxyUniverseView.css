@@ -25,18 +25,51 @@
 .galaxy-universe-controls .universe-select { max-width:min(100%,340px); padding-right:12px }
 .orbit-guide {
   position:absolute;
-  pointer-events:none;
-  z-index:4;
   right:var(--side);
-  bottom:calc(22px + env(safe-area-inset-bottom));
-  font-size:13px;
-  font-weight:500;
-  color:#c5d6ef;
-  text-align:right;
-  line-height:1.55;
-  text-shadow:0 1px 6px #03071a;
+  bottom:calc(18px + env(safe-area-inset-bottom));
+  z-index:4;
+  display:grid;
+  gap:8px;
+  color:#c2d6f1;
+  font-size:12px;
 }
-.orbit-guide span { font-size:19px; color:#98e6ff; vertical-align:middle }
+.orbit-turn { display:flex; align-items:center; justify-content:space-between; gap:7px }
+.orbit-turn span { text-shadow:0 1px 5px #000 }
+.orbit-guide button {
+  min-height:44px;
+  min-width:44px;
+  display:grid;
+  place-items:center;
+  padding:0;
+  color:#ddf6ff;
+  background:#101e3cf5;
+  border:1px solid #99bff35e;
+  border-radius:14px;
+  font:500 20px system-ui,sans-serif;
+  letter-spacing:0;
+  text-transform:none;
+  box-shadow:inset 0 1px #ffffff12,0 6px 24px #02061b40;
+}
+.orbit-guide .orbit-select {
+  background:linear-gradient(110deg,#83eddc,#9dd8ff);
+  color:#081831;
+  font-size:14px;
+  font-weight:700;
+  padding:0 12px;
+}
+.orbit-guide button:hover { filter:brightness(1.16); border-color:#90e0ff }
+.orbit-guide button:focus-visible { outline:2px solid #b1faff; outline-offset:3px }
+.orbit-guide button:active { transform:scale(.97) }
+@media (max-width:360px) {
+  .orbit-turn span { display:none }
+  .orbit-guide .orbit-select { font-size:13px; padding:0 8px }
+  .orbit-turn button { flex:1 }
+}
+@media (max-height:450px) {
+  .orbit-guide { bottom:calc(8px + env(safe-area-inset-bottom)); gap:4px }
+  .orbit-turn span { display:none }
+  .orbit-turn button { flex:1 }
+}
 .sun-tooltip {
   position:absolute;
   z-index:5;

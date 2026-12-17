@@ -88,12 +88,10 @@ export class GalaxyCamera {
     const clampedZoom = Math.max(this.minZoom, Math.min(this.maxZoom, newZoom));
     
     if (centerX !== undefined && centerY !== undefined) {
-      // Zoom towards the center point
-      const worldX = this.screenToWorld({ x: centerX, y: centerY }).x;
-      const worldY = this.screenToWorld({ x: centerX, y: centerY }).y;
-      
-      this.targetX = worldX;
-      this.targetY = worldY;
+      // Keep the world point under the cursor or the midpoint of the pinch in place.
+      const anchor = this.screenToWorld({ x: centerX, y: centerY });
+      this.targetX = anchor.x - (centerX - this.screenWidth / 2) / clampedZoom;
+      this.targetY = anchor.y - (centerY - this.screenHeight / 2) / clampedZoom;
     }
     
     this.targetZoom = clampedZoom;

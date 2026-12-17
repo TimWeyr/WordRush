@@ -36,10 +36,10 @@ import './GalaxyPlanetView.css';
 
 const ITEM_VISIBILITY_ZOOM_THRESHOLD = 1.8;
 const MOON_DIRECT_START_ZOOM_THRESHOLD = 1.8;
-const MOON_LABEL_ZOOM_THRESHOLD = 0.8;
 const ITEM_HITBOX_RADIUS = 10;
 const LEVEL_RING_HITBOX_WIDTH = 5;
-const MOON_HITBOX_MULTIPLIER = 2;
+// At overview scale shrink bodies with their orbits. Keep close-ups at the designed size.
+function bodyScale(zoom: number) { return Math.min(1, zoom / 0.65); }
 const PARTICLE_DELTA_TIME = 0.016;
 const TOUCH_HOLD_HOVER_DELAY = 200; // milliseconds to wait before showing hover tooltip
 
@@ -155,6 +155,9 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   const [hoveredElement, setHoveredElement] = useState<HoveredElement | null>(null);
   const [tooltipText, setTooltipText] = useState<string>('');
   
+  const fitOverview = useRef<(() => void) | null>(null);
+  const movedMouse = useRef(false);
+  const mouseOrigin = useRef({ x: 0, y: 0 });
   const isDragging = useRef(false);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const lastTouchDistance = useRef<number | null>(null);
@@ -312,7 +315,9 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     if (!canvas || !renderer || !camera) return;
     return watchCanvasCssSize(canvas, (width, height) => {
       renderer.resize(width, height);
-      camera.resizeScreen(width, height);
+      // Layout coordinates stay in world space. Keep the point under the camera fixed.
+      camera.setScreenSize(width, height);
+      fitOverview.current?.();
     });
   }, [renderer, camera]);
   
@@ -382,9 +387,23 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       }
     }
     
-    // Center camera on planet with lower initial zoom to show all moons
-    // Zoom 0.7 = zoomed out view (shows entire planet system)
-    camera.setPositionImmediate(centerX, centerY, 0.7);
+    // Fit the real outer rings below the controls. Keep the same world positions on resize.
+    let left = centerX - 140, right = centerX + 140, top = centerY - 140, bottom = centerY + 140;
+    for (const moon of moonLayoutsRef.current) {
+      const rings = levelRingsRef.current.get(moon.id) || [];
+      const extent = Math.max(70, rings[rings.length - 1]?.radius || 0);
+      left = Math.min(left, moon.x - extent);
+      right = Math.max(right, moon.x + extent);
+      top = Math.min(top, moon.y - extent);
+      bottom = Math.max(bottom, moon.y + extent);
+    }
+    fitOverview.current = () => {
+      const fit = Math.min((canvas.width - 30) / (right - left), (canvas.height - 110) / (bottom - top));
+      camera.minZoom = Math.min(0.5, Math.max(0.28, fit));
+      const zoom = Math.max(camera.minZoom, Math.min(0.82, fit));
+      camera.setPositionImmediate((left + right) / 2, (top + bottom) / 2 - 30 / zoom, zoom);
+    };
+    fitOverview.current();
   }, [renderer, camera, theme, allItems, learningState]);
   
   useEffect(() => {
@@ -440,7 +459,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       
       // Then render moon (on top of rings)
       const chapterScore = getChapterScore(moon.chapterId, chapterItems, learningState);
-      renderMoon(moon, renderContext, chapterScore.percentage / 100);
+      renderMoon({ ...moon, radius: moon.radius * bodyScale(camera.zoom) }, renderContext, chapterScore.percentage / 100);
       
       // Update and render moon particle effect
       const effect = moonParticleEffectsRef.current.get(moon.id);
@@ -456,19 +475,17 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     const ctx = renderer.getContext();
     const screenPos = camera.worldToScreen({ x: planet.x, y: planet.y });
     ctx.save();
-    paintWorld(ctx, screenPos.x, screenPos.y, planet.radius, theme.id, theme.colorPrimary);
+    const planetRadius = planet.radius * bodyScale(camera.zoom);
+    paintWorld(ctx, screenPos.x, screenPos.y, planetRadius, theme.id, theme.colorPrimary);
     const themeShare = allItems.length > 0
       ? getChapterScore(theme.id, allItems, learningState).percentage / 100
       : 0;
-    renderProgressArc(ctx, screenPos.x, screenPos.y, planet.radius, themeShare);
+    renderProgressArc(ctx, screenPos.x, screenPos.y, planetRadius, themeShare);
     ctx.restore();
     
-    // Show chapter names at the starting zoom in smaller systems.
-    const sparse = moonLayoutsRef.current.length <= (ctx.canvas.width < 600 ? 7 : 10);
-    if (camera.zoom > MOON_LABEL_ZOOM_THRESHOLD || (sparse && camera.zoom >= 0.65)) {
-      for (const moon of moonLayoutsRef.current) {
-        renderMoonLabel(moon, renderContext);
-      }
+    const labelBounds: DOMRect[] = [];
+    for (const moon of moonLayoutsRef.current) {
+      renderMoonLabel({ ...moon, radius: moon.radius * bodyScale(camera.zoom) }, renderContext, labelBounds);
     }
     
     // Layer 5: Items (only when deeply zoomed)
@@ -535,7 +552,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     const planet = planetLayoutRef.current;
     if (planet) {
       const distance = Math.hypot(worldX - planet.x, worldY - planet.y);
-      if (distance < planet.radius * MOON_HITBOX_MULTIPLIER) {
+      if (distance < planet.radius * bodyScale(camera.zoom) / camera.zoom) {
         const chapterCount = Object.keys(theme.chapters).length;
         const itemCount = allItems.length;
         setHoveredElement({ type: 'moon', id: planet.id, x: screenX, y: screenY });
@@ -551,7 +568,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         const distance = Math.hypot(worldX - moon.x, worldY - moon.y);
         const distanceFromRing = Math.abs(distance - ring.radius);
         
-        if (distanceFromRing < LEVEL_RING_HITBOX_WIDTH) {
+        if (distanceFromRing < LEVEL_RING_HITBOX_WIDTH && distance * camera.zoom > Math.max(20, moon.radius * bodyScale(camera.zoom))) {
           const chapterItems = allItems.filter(item => item.chapter === moon.chapterId);
           const levelScore = getLevelScore(moon.chapterId, ring.level, chapterItems, learningState);
           const tooltipText = generateTooltipText(`Level ${ring.level}`, levelScore);
@@ -597,7 +614,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     for (const moon of moonLayoutsRef.current) {
       const distance = Math.hypot(worldX - moon.x, worldY - moon.y);
       
-      if (distance < moon.radius * MOON_HITBOX_MULTIPLIER) {
+      if (distance < Math.max(20, moon.radius * bodyScale(camera.zoom)) / camera.zoom) {
         const chapterItems = allItems.filter(item => item.chapter === moon.chapterId);
         const chapterScore = getChapterScore(moon.chapterId, chapterItems, learningState);
         const chapterTitle = moon.chapter?.title || moon.chapterId;
@@ -625,7 +642,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     const planet = planetLayoutRef.current;
     if (planet) {
       const distance = Math.hypot(worldX - planet.x, worldY - planet.y);
-      if (distance < planet.radius * MOON_HITBOX_MULTIPLIER) {
+      if (distance < planet.radius * bodyScale(camera.zoom) / camera.zoom) {
         // Click on planet = start CHAOTIC MODE (all chapters mixed)
         const chapterIds = Object.keys(theme.chapters);
         if (chapterIds.length > 0) {
@@ -649,7 +666,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         const distance = Math.hypot(worldX - moon.x, worldY - moon.y);
         const distanceFromRing = Math.abs(distance - ring.radius);
         
-        if (distanceFromRing < LEVEL_RING_HITBOX_WIDTH) {
+        if (distanceFromRing < LEVEL_RING_HITBOX_WIDTH && distance * camera.zoom > Math.max(20, moon.radius * bodyScale(camera.zoom))) {
           const chapterTitle = moon.chapter?.title || moon.chapterId;
           showLaunchScreenForSelection(
             `${chapterTitle} - Level ${ring.level}`,
@@ -693,7 +710,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     for (const moon of moonLayoutsRef.current) {
       const distance = Math.hypot(worldX - moon.x, worldY - moon.y);
       
-      if (distance < moon.radius * MOON_HITBOX_MULTIPLIER) {
+      if (distance < Math.max(20, moon.radius * bodyScale(camera.zoom)) / camera.zoom) {
         if (camera.zoom >= MOON_DIRECT_START_ZOOM_THRESHOLD) {
           const chapterTitle = moon.chapter?.title || moon.chapterId;
           showLaunchScreenForSelection(
@@ -706,6 +723,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
           );
         } else {
           // Zoom deeper to show items
+          fitOverview.current = null;
           camera.zoomToElement(moon.x, moon.y, 2.0);
         }
         return;
@@ -734,6 +752,9 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     if (isDragging.current && dragStart.current) {
       const deltaX = screenX - dragStart.current.x;
       const deltaY = screenY - dragStart.current.y;
+      if (Math.hypot(screenX - mouseOrigin.current.x, screenY - mouseOrigin.current.y) > 5) movedMouse.current = true;
+      if (!movedMouse.current) return;
+      fitOverview.current = null;
       camera.pan(-deltaX, -deltaY);
       dragStart.current = { x: screenX, y: screenY };
       return;
@@ -747,7 +768,8 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     isDragging.current = true;
     const point = pointer(e.clientX, e.clientY);
-    if (point) dragStart.current = point;
+    movedMouse.current = false;
+    if (point) mouseOrigin.current = dragStart.current = point;
   };
   
   const handleMouseUp = () => {
@@ -763,7 +785,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   };
   
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (isDragging.current) {
+    if (movedMouse.current || isDragging.current) {
       isDragging.current = false;
       return;
     }
@@ -792,6 +814,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       
       const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
       const point = clientToCanvas(canvas, e.clientX, e.clientY);
+      fitOverview.current = null;
       camera.zoomBy(zoomFactor, point.x, point.y);
     };
     
@@ -874,6 +897,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
           setTooltipText('');
         }
         
+        fitOverview.current = null;
         camera.pan(-deltaX, -deltaY);
         dragStart.current = { x: screenX, y: screenY };
       }
@@ -890,6 +914,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         const first = pointer(touch1.clientX, touch1.clientY);
         const second = pointer(touch2.clientX, touch2.clientY);
         if (first && second) {
+          fitOverview.current = null;
           camera.zoomBy(smoothScale, (first.x + second.x) / 2, (first.y + second.y) / 2);
         }
         lastTouchDistance.current = distance;

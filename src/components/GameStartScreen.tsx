@@ -78,7 +78,6 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   colorAccent,
   onConfirm,
   onCancel,
-  icon = '🚀',
   additionalStats = [],
   freeTierItemCount,
   onOpenSettings,
@@ -170,11 +169,11 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
         
         // Show toast notification for preset change
         const presetMessages: Record<GameplayPreset, string> = {
-          zen: '⏳ Ruhe: nichts bewegt sich außer du',
-          easy: '🟢 Langsam, max 6 Objekte',
-          medium: '🟡 Normal, max 10 Objekte',
-          hard: '🔴 Schnell, max 16 Objekte',
-          custom: '⚙️ Benutzerdefinierte Einstellungen'
+          zen: 'Ruhe: nichts bewegt sich außer du',
+          easy: 'Langsam, max 6 Objekte',
+          medium: 'Normal, max 10 Objekte',
+          hard: 'Schnell, max 16 Objekte',
+          custom: 'Benutzerdefinierte Einstellungen'
         };
         
         showToast(presetMessages[newPreset], 'info');
@@ -198,36 +197,27 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   // RENDER
   // ============================================================================
   
-  const contentStyle: React.CSSProperties = {
-    background: `rgba(${hexToRgb(colorPrimary)}, 0.1)`,
-    borderColor: colorPrimary,
-    boxShadow: `0 0 50px rgba(${hexToRgb(colorPrimary)}, 0.8)`
-  };
-  
-  const statValueStyle: React.CSSProperties = {
-    color: accentColor,
-    textShadow: `0 0 10px rgba(${hexToRgb(accentColor)}, 0.5)`
-  };
+  const contentStyle = { '--launch-hue': accentColor } as React.CSSProperties;
 
   return (
     <div className="launch-overlay">
       <div className="launch-content mobile-optimized" style={contentStyle}>
-        <h1 className="launch-title">{icon} {name}</h1>
+        <h1 className="launch-title">{name}</h1>
         
         <div className="launch-stats">
           <div className="stats-grid">
             {/* Always show item count */}
             <div className="stat-item">
-              <span className="stat-value" style={statValueStyle}>
+              <span className="stat-value">
                 {showAuthHint ? freeTierItemCount : itemCount}
               </span>
-              <span className="stat-label">{showAuthHint ? 'FreeTier Runden' : 'Runden'}</span>
+              <span className="stat-label">{showAuthHint ? 'freie Runden' : 'Runden'}</span>
             </div>
             
             {/* Show additional stats if provided */}
             {additionalStats.map((stat, index) => (
               <div key={index} className="stat-item">
-                <span className="stat-value" style={statValueStyle}>
+                <span className="stat-value">
                   {stat.value}
                 </span>
                 <span className="stat-label">{stat.label}</span>
@@ -238,9 +228,9 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
           {/* Auth Hint: Show locked content */}
           {showAuthHint && (
             <div className="auth-hint">
-              <div className="auth-hint-icon">🔒</div>
+              
               <div className="auth-hint-text">
-                <strong>{lockedItemCount} weitere Items</strong> verfügbar
+                <strong>{lockedItemCount} weitere Runden</strong> verfügbar
               </div>
               <button 
                 className="auth-hint-button" 
@@ -254,19 +244,19 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
           {/* Warning for large item counts */}
           {itemCount > 200 && (
             <div className="warning-message">
-              ⚠️ Das sind sehr viele Runden! Dies kann eine Weile dauern.
+              Das Laden der Runden kann etwas dauern.
             </div>
           )}
         </div>
         
         {/* Quick Settings */}
         <div className="launch-quick-settings">
-          <h3>⚙️ Quick Settings</h3>
+          <h3>Flugoptionen</h3>
           
           <div className="quick-settings-grid">
             {/* Game Mode Toggle */}
             <div className="quick-setting-item">
-              <label>Spielmodus:</label>
+              <label>Spielmodus</label>
               <div className="mode-toggle">
                 <button
                   className={`mode-toggle-btn ${gameMode === 'lernmodus' ? 'active' : ''}`}
@@ -275,7 +265,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
                     handleSettingsChange('lernmodus', undefined, undefined);
                   }}
                 >
-                  📚 Lernmodus
+                  Lernmodus
                 </button>
                 <button
                   className={`mode-toggle-btn ${gameMode === 'shooter' ? 'active' : ''}`}
@@ -284,14 +274,14 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
                     handleSettingsChange('shooter', undefined, undefined);
                   }}
                 >
-                  🎯 Shooter
+                  Shooter
                 </button>
               </div>
             </div>
             
             {/* Preset Buttons */}
             <div className="quick-setting-item full-width">
-              <label>Schwierigkeit:</label>
+              <label>Schwierigkeit</label>
               <div className="preset-buttons">
                 <button
                   className={`preset-button zen ${preset === 'zen' ? 'active' : ''}`}
@@ -301,7 +291,6 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
                   }}
                   title="Keine Bewegung, alle Objekte sofort sichtbar"
                 >
-                  <span className="preset-icon">⏳</span>
                   <span className="preset-name">Zen</span>
                 </button>
                 <button
@@ -312,7 +301,6 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
                   }}
                   title="Langsam, wenige Objekte, einfach"
                 >
-                  <span className="preset-icon">🟢</span>
                   <span className="preset-name">Easy</span>
                 </button>
                 <button
@@ -323,7 +311,6 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
                   }}
                   title="Normale Geschwindigkeit"
                 >
-                  <span className="preset-icon">🟡</span>
                   <span className="preset-name">Medium</span>
                 </button>
                 <button
@@ -334,7 +321,6 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
                   }}
                   title="Schnell, viele Objekte, herausfordernd"
                 >
-                  <span className="preset-icon">🔴</span>
                   <span className="preset-name">Hard</span>
                 </button>
               </div>
@@ -342,7 +328,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
             
             {/* Item Order Dropdown */}
             <div className="quick-setting-item">
-              <label htmlFor="order-select">Item-Reihenfolge:</label>
+              <label htmlFor="order-select">Reihenfolge</label>
               <select
                 id="order-select"
                 value={itemOrder}
@@ -352,11 +338,11 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
                   handleSettingsChange(undefined, undefined, newOrder);
                 }}
               >
-                <option value="default">📋 Standard</option>
-                <option value="random">🎲 Zufällig</option>
-                <option value="worst-first-unplayed">📉 Schlechte zuerst</option>
-                <option value="newest-first">🆕 Neueste zuerst</option>
-                <option value="easiest-first">🎯 Leichteste zuerst</option>
+                <option value="default">Standard</option>
+                <option value="random">Zufällig</option>
+                <option value="worst-first-unplayed">Schwächste zuerst</option>
+                <option value="newest-first">Neueste zuerst</option>
+                <option value="easiest-first">Leichteste zuerst</option>
               </select>
             </div>
           </div>
@@ -372,16 +358,16 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
             }}
             type="button"
           >
-            💡 Mehr Optionen in den Settings ⚙️
+            Weitere Einstellungen
           </button>
         </div>
         
         <div className="launch-buttons">
-          <button className="launch-button cancel" onClick={onCancel}>
+          <button className="launch-button cancel" aria-label="Abbrechen" onClick={onCancel}>
             ✕
           </button>
           <button className="launch-button primary" onClick={() => onConfirm(gameMode, itemOrder, preset)}>
-            {icon} Los geht's!
+            Starten →
           </button>
         </div>
       </div>
@@ -389,23 +375,3 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   );
 };
 
-// ============================================================================
-// HELPER FUNCTIONS
-// ============================================================================
-
-/**
- * Convert hex color to RGB string (for rgba() usage)
- * @param hex - Hex color string (e.g., "#4a90e2")
- * @returns RGB string (e.g., "74, 144, 226")
- */
-function hexToRgb(hex: string): string {
-  // Remove # if present
-  const cleanHex = hex.replace('#', '');
-  
-  // Parse hex to RGB
-  const r = parseInt(cleanHex.substring(0, 2), 16);
-  const g = parseInt(cleanHex.substring(2, 4), 16);
-  const b = parseInt(cleanHex.substring(4, 6), 16);
-  
-  return `${r}, ${g}, ${b}`;
-}

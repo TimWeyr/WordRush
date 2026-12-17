@@ -203,3 +203,20 @@ canvas.game-canvas {
 @media (prefers-reduced-motion: reduce) {
   .flight-hud * { transition:none !important; animation:none !important }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .game-container .game-over-content { animation: flightPanel .25s ease-out }
+  .game-container .chapter-complete::before {
+    content:"";
+    position:absolute;
+    inset:0;
+    pointer-events:none;
+    background:repeating-conic-gradient(from 6deg, transparent 0 6deg, #93d4ff44 6.05deg 6.15deg, transparent 6.2deg 15deg);
+    mask-image: radial-gradient(transparent 25%,black 53%,transparent 75%);
+    animation: flightExit .6s ease-out both;
+  }
+  .game-container .flight-hud { animation: flightHUD .3s ease-out }
+  @keyframes flightPanel { from {opacity:0; transform:translateY(12px)} }
+  @keyframes flightHUD { from {opacity:0; transform:translateY(-8px)} }
+  @keyframes flightExit { from {opacity:0;transform:scale(.3)} 40% {opacity:1} to {opacity:0;transform:scale(1.7)} }
+}

@@ -120,6 +120,8 @@ export class GameSession {
   private starfield: Starfield | null = null;
 
   private parallax = 0;
+  private sweep = 0;
+  private perfectSweep = false;
   private animationSpeed = 1;
   private mouse: Vector2 | null = null;
   private touch: Vector2 | null = null;
@@ -337,6 +339,7 @@ export class GameSession {
     }
 
     this.parallax += deltaTime * this.animationSpeed;
+    this.sweep = Math.max(0, this.sweep - deltaTime * 2.2);
     const anim = this.animationSpeed;
     if (this.starfield && anim > 0) {
       this.starfield.setSpeedMultiplier((0.10 + Math.min(0.12, Math.max(0, this.hud.score) / 60000)) * anim);
@@ -358,6 +361,29 @@ export class GameSession {
     renderer.setBackgroundColor('#070d20');
     this.starfield?.render(renderer);
     engine.getBase().render(renderer);
+    if (this.sweep > 0) {
+      const ctx = renderer.getContext();
+      const { width, height } = ctx.canvas;
+      const t = 1 - this.sweep;
+      const light = this.perfectSweep ? '#78ffdc' : '#9bccff';
+      const x = width * (0.1 + 0.8 * t);
+      ctx.save();
+      ctx.globalAlpha = Math.sin(t * Math.PI);
+      const pulse = ctx.createLinearGradient(x - 64, 0, x + 24, 0);
+      pulse.addColorStop(0, 'transparent');
+      pulse.addColorStop(0.75, light);
+      pulse.addColorStop(1, 'transparent');
+      ctx.fillStyle = pulse;
+      ctx.fillRect(x - 64, height - 106, 88, 2);
+      if (this.perfectSweep) {
+        const y = height * (1 - t);
+        ctx.fillStyle = light;
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = light;
+        for (const edge of [0, width - 2]) ctx.fillRect(edge, y - 64, 2, 128);
+      }
+      ctx.restore();
+    }
     const words = new WordLayer();
     for (const obj of engine.getObjects()) obj.render(renderer, words);
     for (const laser of engine.getLasers()) laser.render(renderer);
@@ -383,6 +409,7 @@ export class GameSession {
     }
     const item = items[index];
     const learningState = this.options.learningManager.getState(item.id);
+    this.sweep = this.animationSpeed > 0 ? 1 : 0;
     engine.loadRound(item, learningState, index === items.length - 1, index);
     this.hud.currentItemIndex = index;
     this.emit();
@@ -410,6 +437,7 @@ export class GameSession {
       levelsTotal: this.options.items.length,
       score: engine.getSessionScore(),
     });
+    this.perfectSweep = perfect;
     const nextIndex = this.hud.currentItemIndex + 1;
     this.hud.roundTransition = true;
     this.emit();

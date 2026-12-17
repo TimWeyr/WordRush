@@ -19,7 +19,11 @@ Math.random = randomSource(923);
 const settings = { description: '', icon: '', available: true, language: 'de',
   meta: { author:'fixture', version:'1', created:'2026-01-01' }, colorPrimary: '#8c7cfa', colorAccent: '#58d8ff', backgroundGradient: ['#482a97','#0b1c42'] };
 const universe: Universe = { ...settings, id: 'psychiatrie', name: 'Psychiatrie', themes: [] };
-const chapters = Object.fromEntries(['Wahrnehmung','Orientierung','Denken','Gedächtnis','Antrieb','Affektivität'].map((title, i) =>
+const dense = scene === 'dense';
+const titles = dense ? ['Allgemein','F00 Demenz Alzheimer','F01 Demenz Vaskulär','F02 Demenz Andere',
+  'F03 Demenz NNB','F04 Amnestisches Syndrom','F05 Delir','F06 Organische Psychosen',
+  'F07 Persönlichkeitsstörung','F09 NNB'] : ['Wahrnehmung','Orientierung','Denken','Gedächtnis','Antrieb','Affektivität'];
+const chapters = Object.fromEntries(titles.map((title, i) =>
   ['c' + i, { ...settings, id:'c'+i, title, name:title, spawnRate:2.5 }]));
 const colors = ['#5b87fd','#67cbd4','#ff9f61','#ff719c','#aa93f2','#3bc7d8'];
 const themes: Theme[] = Array.from({length: 16}, (_, i) => ({
@@ -34,7 +38,8 @@ Object.assign(jsonLoader, {
   loadUniversesList: async () => [universe],
   loadGalaxyView: async () => ({ok:true, data:{ universe, themes }}),
   loadChapter: async (_world: string, _theme: string, chapter: string) => Array.from({length: 12}, (_, i) => ({
-    id:chapter + '-' + i, chapter, theme:themes[0].id, level:1, freeTier:true,
+    id:chapter + '-' + i, chapter, theme:themes[0].id, freeTier:true,
+    level: dense ? 1 + i % [8,10,1,3,1,1,5,4,2,1][Number(chapter.slice(1))] : 1,
     base:{word:'Störungen der Wahrnehmung',type:'text',visual:{}},
     correct:[word('Illusion',0.79,0.9),word('Halluzination',0.23,1.05)],
     distractors:[word('Gedankenlautwerden',0.5,1.05),word('Antriebshemmung',0.09,0.85),
@@ -50,22 +55,39 @@ const callbacks = new Map<number, FrameRequestCallback>();
 let sequence = 0;
 window.requestAnimationFrame = fn => { callbacks.set(++sequence, fn); return sequence; };
 window.cancelAnimationFrame = id => { callbacks.delete(id); };
-const tick = window.setInterval(() => {
-  if (!callbacks.size) return;
-  if (!frames) clock = performance.now();
+function stepFrame() {
   const next = Array.from(callbacks.values());
   callbacks.clear();
   clock += 50;
   for (const fn of next) fn(clock);
-  if (++frames >= (scene === 'pause' ? 22 : innerHeight < 500 ? 47 : scene === 'learn' ? 60 : 82)) {
+}
+// Allow the browser checks to finish a motion after sending a real pointer or wheel event.
+window.addEventListener('advance-orbit', () => {
+  for (let i=0; i<24; i++) stepFrame();
+});
+const tick = window.setInterval(() => {
+  if (!callbacks.size) return;
+  if (!frames) clock = performance.now();
+  stepFrame();
+  ++frames;
+  if (frames === 10 && ['settings', 'sliders', 'export'].includes(scene)) {
+    document.querySelector<HTMLButtonElement>('.settings-icon-button')?.click();
+  }
+  if (frames === 20 && ['sliders','export'].includes(scene)) {
+    document.querySelectorAll<HTMLButtonElement>('.settings-tab')[scene === 'sliders' ? 1 : 2]?.click();
+  }
+  if (frames >= (scene === 'pause' ? 22 : innerHeight < 500 ? 47 : scene === 'learn' ? 60 : 82)) {
     window.clearInterval(tick);
     if (scene === 'pause') document.querySelector<HTMLButtonElement>('.pause-button')?.click();
     setTimeout(() => { document.body.dataset.ready = 'yes'; }, 140);
   }
 }, 12);
 const noAction = () => {};
-const view = scene === 'galaxy' ? <GalaxyUniverseView initialFocusedPlanetId="topic0" onPlanetSelect={noAction}/>
-  : scene === 'planet' || scene === 'launch'
+const view = ['galaxy','settings','sliders','export'].includes(scene)
+  ? <GalaxyUniverseView initialFocusedPlanetId="topic0" onPlanetSelect={(_, theme) => {
+    document.body.dataset.selected = theme.id;
+  }}/>
+  : scene === 'planet' || scene === 'launch' || dense
     ? <><GalaxyPlanetView universe={universe} theme={themes[0]} mode="shooter" onBack={noAction} onStart={noAction}/>
       {scene === 'launch' && <GameStartScreen name="Wahrnehmung" itemCount={12} colorPrimary={settings.colorPrimary}
         onConfirm={noAction} onCancel={noAction}/>}</>

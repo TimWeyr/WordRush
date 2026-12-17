@@ -81,6 +81,8 @@ const cases = [
   ['play',390,844], ['play',1100,700], ['learn',320,640], ['galaxy',390,844],
   ['galaxy',1100,700], ['planet',390,844], ['launch',390,844], ['pause',740,360],
   ['context',740,360], ['launch',320,640],
+  ['dense',390,844], ['dense',1232,960], ['settings',390,844], ['sliders',1100,800],
+  ['settings',320,640], ['sliders',320,640], ['export',390,844],
 ];
 try {
   await new Promise((ok, fail) => {
@@ -102,7 +104,8 @@ try {
       const result = await send('Runtime.evaluate',{expression:"document.body?.dataset.ready === 'yes'"}).catch(()=>null);
       if (result?.result?.value === true) {ok=true;break;}
     }
-    const selector = ({galaxy:'.galaxy-universe-canvas',planet:'.galaxy-planet-canvas',
+    const selector = ({galaxy:'.orbit-select',planet:'.galaxy-planet-canvas',dense:'.galaxy-planet-canvas',
+      settings:'dialog[open] .mode-options',sliders:'.gameplay-settings .preset-buttons',export:'.export-info',
       launch:'.launch-button.primary',pause:'.pause-overlay .restart-button',
       context:'.context-pause-content'})[view] ?? '.game-canvas';
     const report = await send('Runtime.evaluate',{expression:`JSON.stringify({
@@ -121,6 +124,32 @@ try {
     exceptions.length=0;
     const { data } = await send('Page.captureScreenshot',{format:'jpeg',quality:81});
     await writeFile(join(dir,view+width+'.jpg'),data,'base64');
+    if (['dense','settings','sliders','galaxy','export'].includes(view)) {
+      for (const chunk of data.match(/.{1,4096}/g)) console.log('FRAME-'+view+width+' '+chunk);
+    }
+    if (view === 'galaxy') {
+      const evaluate = async expression => (await send('Runtime.evaluate',{expression})).result.value;
+      const advance = () => evaluate("window.dispatchEvent(new Event('advance-orbit'))");
+      const choose = () => evaluate("document.querySelector('.orbit-select').click(); document.body.dataset.selected");
+      const initial = await choose();
+      await evaluate("delete document.body.dataset.selected");
+      const x = Math.round(width * 0.55), y = Math.round(height * 0.45);
+      await send('Input.dispatchMouseEvent',{type:'mousePressed',x:x+90,y,button:'left',buttons:1,clickCount:1});
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y,button:'left',buttons:1});
+      await send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',buttons:0,clickCount:1});
+      await advance();
+      const accidental = await evaluate("document.body.dataset.selected");
+      const dragged = await choose();
+      await send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:125});
+      await sleep(100);
+      await advance();
+      const wheel = await choose();
+      await evaluate("document.querySelector('.orbit-turn button').click()");
+      await advance();
+      const back = await choose();
+      console.log('VISUAL controls',width,{initial,accidental,dragged,wheel,back});
+      if (initial !== 'topic0' || accidental || dragged === initial || dragged === wheel || back !== dragged) failures++;
+    }
   }
   console.log('VISUAL screenshots',dir);
   if (failures) throw new Error(failures+' failed visual checks');

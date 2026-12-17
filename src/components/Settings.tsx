@@ -40,6 +40,14 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
   const [exportSuccess, setExportSuccess] = useState(false);
   const [exportScope, setExportScope] = useState<string>('');
 
+  const modal = React.useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = modal.current;
+    if (!isOpen || !node) return;
+    node.showModal();
+    return () => node.close();
+  }, [isOpen]);
+
   // Load settings on open
   useEffect(() => {
     if (isOpen) {
@@ -55,7 +63,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
         if (selection.chapterId && selection.themeId) {
           setExportScope(`Planet: ${selection.themeId} - ${selection.chapterId}`);
         } else if (selection.themeId) {
-          setExportScope(`Planet: ${selection.themeId} (alle Chapters)`);
+          setExportScope(`Planet: ${selection.themeId} (alle Kapitel)`);
         } else if (selection.universeId) {
           setExportScope(`Universum: ${selection.universeId} (alle Planeten)`);
         } else {
@@ -117,16 +125,6 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
       pauseOnContextMessages: gameplaySettings.pauseOnContextMessages ?? false
     });
     
-    // Show toast notification for preset change
-    const presetMessages: Record<GameplayPreset, string> = {
-      zen: '⏳ Ruhe: nichts bewegt sich außer du',
-      easy: '🟢 Langsam, max 6 Objekte',
-      medium: '🟡 Normal, max 10 Objekte',
-      hard: '🔴 Schnell, max 16 Objekte',
-      custom: '⚙️ Benutzerdefinierte Einstellungen'
-    };
-    
-    showToast(presetMessages[preset], 'info');
   };
 
   // Handle slider change - sets preset to 'custom'
@@ -183,7 +181,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
     }
   };
 
-  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleBackdropClick = (e: React.MouseEvent<HTMLDialogElement>) => {
     if (e.target === e.currentTarget) {
       onClose();
     }
@@ -192,32 +190,36 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
   if (!isOpen) return null;
 
   return (
-    <div className="settings-backdrop" onClick={handleBackdropClick}>
+    <dialog ref={modal} className="settings-backdrop" aria-labelledby="preferences-heading"
+      onCancel={e => { e.preventDefault(); onClose(); }} onClick={handleBackdropClick}>
       <div className="settings-modal" onClick={(e) => e.stopPropagation()}>
         <div className="settings-header">
-          <h2>⚙️ Settings</h2>
-          <button className="settings-close" onClick={onClose}>×</button>
+          <h2 id="preferences-heading">Einstellungen</h2>
+          <button className="settings-close" aria-label="Einstellungen schließen" onClick={onClose}>×</button>
         </div>
 
         {/* Tab Navigation */}
         <div className="settings-tabs">
           <button
+            aria-pressed={activeTab === 'settings'}
             className={`settings-tab ${activeTab === 'settings' ? 'active' : ''}`}
             onClick={() => setActiveTab('settings')}
           >
-            Einstellungen
+            Allgemein
           </button>
           <button
+            aria-pressed={activeTab === 'gameplay'}
             className={`settings-tab ${activeTab === 'gameplay' ? 'active' : ''}`}
             onClick={() => setActiveTab('gameplay')}
           >
-            🎮 Gameplay
+            Spiel
           </button>
           <button
+            aria-pressed={activeTab === 'export'}
             className={`settings-tab ${activeTab === 'export' ? 'active' : ''}`}
             onClick={() => setActiveTab('export')}
           >
-            📥 Export
+            Export
           </button>
         </div>
 
@@ -225,7 +227,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
         {activeTab === 'settings' && (
           <>
             {loading ? (
-              <div className="settings-loading">Loading...</div>
+              <div className="settings-loading">Wird geladen …</div>
             ) : (
               <div className="settings-content">
                 {/* Auth Status */}
@@ -233,9 +235,6 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
                   <div className="settings-group auth-status">
                     <div className="auth-info">
                       <div className="auth-email">
-                        <span className="auth-icon">
-                          {isVerified ? '✅' : '📧'}
-                        </span>
                         <div>
                           <div className="auth-label">
                             {isVerified ? 'Verifizierter Account' : 'Account (nicht verifiziert)'}
@@ -244,21 +243,21 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
                         </div>
                       </div>
                       <button className="logout-button" onClick={handleLogout}>
-                        🚪 Logout
+                        Abmelden
                       </button>
                     </div>
                     {!isVerified && (
                       <div className="verification-notice">
-                        ℹ️ Verifiziere deine E-Mail, um vollen Zugriff (Editor, alle Inhalte) zu erhalten
+                        Bestätige deine E-Mail für den Zugriff auf den Editor und alle Inhalte.
                       </div>
                     )}
                   </div>
                 ) : (
                   <div className="settings-group guest-notice">
                     <div className="guest-info">
-                      👤 Du bist als <strong>Gast</strong> unterwegs
+                      Du spielst als <strong>Gast</strong>
                     </div>
-                    <p>Nur freeTier-Content verfügbar. Registriere dich für vollen Zugriff!</p>
+                    <p>Als Gast kannst du die frei verfügbaren Runden spielen.</p>
                     <button
                       className="login-button"
                       onClick={() => {
@@ -266,14 +265,14 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
                         navigate('/login');
                       }}
                     >
-                      ✨ Jetzt registrieren / einloggen
+                      Anmelden oder registrieren
                     </button>
                   </div>
                 )}
 
                 {/* Display Name */}
                 <div className="settings-group">
-                  <label htmlFor="username">Display Name (optional):</label>
+                  <label htmlFor="username">Anzeigename <small>(optional)</small></label>
                   <input
                     id="username"
                     type="text"
@@ -282,13 +281,11 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
                     placeholder="Dein Anzeigename"
                     maxLength={50}
                   />
-                  <small style={{ color: 'rgba(255, 255, 255, 0.6)', fontSize: '0.85rem' }}>
-                    Wird für Highscores und Export verwendet
-                  </small>
+                  <small>Für die Bestenliste und den PDF-Export</small>
                 </div>
 
                 <div className="settings-group">
-                  <label htmlFor="itemOrder">Item-Reihenfolge:</label>
+                  <label htmlFor="itemOrder">Reihenfolge der Runden</label>
                   <select
                     id="itemOrder"
                     value={itemOrder}
@@ -303,30 +300,17 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
                 </div>
 
                 <div className="settings-group">
-                  <label>Spielmodus:</label>
-                  <button
-                    className={`mode-toggle-button ${gameMode === 'lernmodus' ? 'learn-mode' : 'shooter-mode'}`}
-                    onClick={() => {
-                      const newMode = gameMode === 'lernmodus' ? 'shooter' : 'lernmodus';
-                      setGameMode(newMode);
-                      
-                      // Show toast notification
-                      if (newMode === 'lernmodus') {
-                        showToast('Lösungen sind nun grün markiert', 'success');
-                      } else {
-                        showToast('Zeig was du gelernt hast', 'success');
-                      }
-                    }}
-                    type="button"
-                  >
-                    <span className="mode-icon">{gameMode === 'lernmodus' ? '🎓' : '🎯'}</span>
-                    <span className="mode-text">{gameMode === 'lernmodus' ? 'Lern' : 'Shooter'}</span>
-                  </button>
-                  <small style={{ color: 'rgba(255, 255, 255, 0.6)', fontSize: '0.85rem', display: 'block', marginTop: '8px' }}>
-                    {gameMode === 'lernmodus' 
-                      ? '🎓 Lernmodus: Farbcodiert (Grün/Rot), 10% Punkte' 
-                      : '🎯 Shooter-Modus: Volle Punkte, keine Hilfe'}
-                  </small>
+                  <label>Spielmodus</label>
+                  <div className="mode-options" role="group" aria-label="Spielmodus">
+                    {(['lernmodus', 'shooter'] as const).map(mode => (
+                      <button key={mode} type="button" onClick={() => setGameMode(mode)} aria-pressed={gameMode === mode}>
+                        {mode === 'lernmodus' ? 'Lernmodus' : 'Shooter'}
+                      </button>
+                    ))}
+                  </div>
+                  <small>{gameMode === 'lernmodus'
+                    ? 'Farben helfen dir beim Zuordnen. Du erhältst 10 % der Punkte.'
+                    : 'Alle Wörter sehen gleich aus. Du erhältst die volle Punktzahl.'}</small>
                 </div>
 
                 <div className="settings-actions">
@@ -345,54 +329,53 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
         {activeTab === 'gameplay' && (
           <div className="settings-content gameplay-settings">
             <div className="settings-group">
-              <label>🎮 Spiel-Modus:</label>
-              {gameplaySettings.preset === 'custom' && (
-                <div className="custom-badge">
-                  ⚙️ Custom - Manuelle Einstellungen
-                </div>
-              )}
+              <label>Schwierigkeit</label>
               <div className="preset-buttons">
                 <button
+                  aria-pressed={gameplaySettings.preset === 'zen'}
                   className={`preset-button zen ${gameplaySettings.preset === 'zen' ? 'active' : ''}`}
                   onClick={() => handlePresetClick('zen')}
                   title="Keine Bewegung, alle Objekte sofort sichtbar"
                 >
-                  <span className="preset-icon">⏳</span>
                   <span className="preset-name">Zen</span>
                 </button>
                 <button
+                  aria-pressed={gameplaySettings.preset === 'easy'}
                   className={`preset-button easy ${gameplaySettings.preset === 'easy' ? 'active' : ''}`}
                   onClick={() => handlePresetClick('easy')}
                   title="Langsam, wenige Objekte, einfach"
                 >
-                  <span className="preset-icon">🟢</span>
                   <span className="preset-name">Easy</span>
                 </button>
                 <button
+                  aria-pressed={gameplaySettings.preset === 'medium'}
                   className={`preset-button medium ${gameplaySettings.preset === 'medium' ? 'active' : ''}`}
                   onClick={() => handlePresetClick('medium')}
                   title="Normale Geschwindigkeit"
                 >
-                  <span className="preset-icon">🟡</span>
                   <span className="preset-name">Medium</span>
                 </button>
                 <button
+                  aria-pressed={gameplaySettings.preset === 'hard'}
                   className={`preset-button hard ${gameplaySettings.preset === 'hard' ? 'active' : ''}`}
                   onClick={() => handlePresetClick('hard')}
                   title="Schnell, viele Objekte, herausfordernd"
                 >
-                  <span className="preset-icon">🔴</span>
                   <span className="preset-name">Hard</span>
                 </button>
               </div>
+              <small aria-live="polite">{({
+                zen: 'Die Wörter bleiben stehen.', easy: 'Langsam · bis zu 6 Wörter',
+                medium: 'Mittleres Tempo · bis zu 10 Wörter', hard: 'Schnell · bis zu 16 Wörter',
+                custom: 'Individuell angepasst',
+              })[gameplaySettings.preset]}</small>
             </div>
-
             {/* Sliders */}
             <div className="settings-group">
-              <label>⚡ Objekt-Geschwindigkeit: {gameplaySettings.objectSpeed}%</label>
+              <label htmlFor="opt-objectSpeed">Geschwindigkeit<output>{gameplaySettings.objectSpeed} %</output></label>
               <div className="slider-container">
                 <input
-                  type="range"
+                  id="opt-objectSpeed" type="range"
                   min="0"
                   max="100"
                   value={gameplaySettings.objectSpeed}
@@ -408,10 +391,10 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
             </div>
 
             <div className="settings-group">
-              <label>⏱️ Spawn-Rate: {gameplaySettings.spawnRate}%</label>
+              <label htmlFor="opt-spawnRate">Häufigkeit neuer Wörter<output>{gameplaySettings.spawnRate} %</output></label>
               <div className="slider-container">
                 <input
-                  type="range"
+                  id="opt-spawnRate" type="range"
                   min="0"
                   max="100"
                   value={gameplaySettings.spawnRate}
@@ -427,10 +410,10 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
             </div>
 
             <div className="settings-group">
-              <label>✅ Max Correct-Objekte: {gameplaySettings.maxCorrect === 10 ? 'Alle' : gameplaySettings.maxCorrect}</label>
+              <label htmlFor="opt-maxCorrect">Lösungen<output>{gameplaySettings.maxCorrect === 10 ? 'Alle' : gameplaySettings.maxCorrect}</output></label>
               <div className="slider-container">
                 <input
-                  type="range"
+                  id="opt-maxCorrect" type="range"
                   min="1"
                   max="10"
                   value={gameplaySettings.maxCorrect}
@@ -444,15 +427,15 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
                 </div>
               </div>
               {gameplaySettings.maxCorrect < 10 && (
-                <small className="slider-hint">ℹ️ Es werden die ersten {gameplaySettings.maxCorrect} Correct-Objekte aus der Datei verwendet</small>
+                <small className="slider-hint">Pro Runde bis zu {gameplaySettings.maxCorrect} Lösungen</small>
               )}
             </div>
 
             <div className="settings-group">
-              <label>❌ Max Distractor-Objekte: {gameplaySettings.maxDistractors === 10 ? 'Alle' : gameplaySettings.maxDistractors}</label>
+              <label htmlFor="opt-maxDistractors">Ablenker<output>{gameplaySettings.maxDistractors === 10 ? 'Alle' : gameplaySettings.maxDistractors}</output></label>
               <div className="slider-container">
                 <input
-                  type="range"
+                  id="opt-maxDistractors" type="range"
                   min="1"
                   max="10"
                   value={gameplaySettings.maxDistractors}
@@ -466,18 +449,18 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
                 </div>
               </div>
               {gameplaySettings.maxDistractors > 3 && gameplaySettings.maxDistractors < 10 && (
-                <small className="slider-hint">⚠️ Nicht jedes Item hat {gameplaySettings.maxDistractors} Distractors</small>
+                <small className="slider-hint">Manche Runden enthalten weniger Ablenker.</small>
               )}
               {gameplaySettings.maxDistractors <= 3 && (
-                <small className="slider-hint">ℹ️ Es werden die ersten {gameplaySettings.maxDistractors} Distractors aus der Datei verwendet</small>
+                <small className="slider-hint">Pro Runde bis zu {gameplaySettings.maxDistractors} Ablenker</small>
               )}
             </div>
 
             <div className="settings-group">
-              <label>✨ Animation-Intensität: {gameplaySettings.animationIntensity}</label>
+              <label htmlFor="opt-animationIntensity">Animationen<output>{gameplaySettings.animationIntensity}</output></label>
               <div className="slider-container">
                 <input
-                  type="range"
+                  id="opt-animationIntensity" type="range"
                   min="0"
                   max="10"
                   value={gameplaySettings.animationIntensity}
@@ -490,14 +473,12 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
                   <span>10 (Max)</span>
                 </div>
               </div>
-              <small className="slider-hint">Steuert Hintergrund-Effekte (Starfield, Nebula, etc.)</small>
+              <small className="slider-hint">Bestimmt, wie stark sich der Hintergrund bewegt.</small>
             </div>
 
             {/* Context Messages - See ContextPauseOverlay for feedback settings */}
             <div className="settings-group">
-              <p style={{color: 'rgba(255, 255, 255, 0.6)', fontSize: '14px', textAlign: 'center'}}>
-                ℹ️ Feedback-Einstellungen können im Spiel angepasst werden
-              </p>
+              <small>Die Rückmeldungen kannst du während des Spiels anpassen.</small>
             </div>
 
             <div className="settings-actions">
@@ -514,26 +495,26 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
         {activeTab === 'export' && (
           <div className="settings-content">
             <div className="settings-group">
-              <label>📥 Lernfortschritt Export</label>
+              <label>Lernfortschritt als PDF</label>
               <div className="export-info">
                 <p className="export-scope">
-                  <strong>Export-Bereich:</strong> {exportScope}
+                  <strong>{exportScope}</strong>
                 </p>
                 <p className="export-description">
-                  Erstelle ein PDF mit allen Items, Correct-Entries, Distractors und deinem aktuellen Punktestand.
+                  Das PDF enthält die Runden, Lösungen und Ablenker mit deinem aktuellen Punktestand.
                 </p>
               </div>
             </div>
 
             {exportError && (
               <div className="export-error">
-                ⚠️ {exportError}
+                {exportError}
               </div>
             )}
 
             {exportSuccess && (
               <div className="export-success">
-                ✅ PDF erfolgreich erstellt!
+                PDF erstellt
               </div>
             )}
 
@@ -543,7 +524,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
                 onClick={handleExportPDF}
                 disabled={exportLoading}
               >
-                {exportLoading ? '⏳ Erstelle PDF...' : '📄 PDF herunterladen'}
+                {exportLoading ? 'PDF wird erstellt …' : 'PDF herunterladen'}
               </button>
               <button className="settings-cancel" onClick={onClose}>
                 Schließen
@@ -551,15 +532,9 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
               <button
                 className="settings-cancel"
                 onClick={() => window.location.href = '/editor'}
-                style={{ 
-                  opacity: 0.3, 
-                  fontSize: '0.7rem', 
-                  padding: '0.3rem 0.6rem',
-                  marginLeft: 'auto'
-                }}
                 title="Editor (Admin)"
               >
-                ⚙️
+                Editor
               </button>
             </div>
           </div>
@@ -569,7 +544,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose }) => {
           WordRush {APP_VERSION} · Stand {APP_LAST_UPDATE_LABEL}
         </p>
       </div>
-    </div>
+    </dialog>
   );
 };
 

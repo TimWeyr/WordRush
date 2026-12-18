@@ -12,6 +12,7 @@ import { TextParserModal } from './TextParserModal';
 import { SearchableDropdown } from './SearchableDropdown';
 import { GameLamps } from './GameLamps';
 import { roleColors, themePalette, isWarmer } from './colorStudio';
+import { setByPath } from './setByPath';
 import { listChaptersForTheme, loadTagSuggestions, searchRelatedRounds, type RelatedHit } from '@/infra/editor/searchRelated';
 import { useEditorMobile, useEditorMobileSectionInitiallyOpen } from '@/hooks/useEditorMobile';
 import { uploadMediaFileToBucket } from '@/utils/media/uploadContentBucketMedia';

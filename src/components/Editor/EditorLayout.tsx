@@ -550,7 +550,7 @@ function EditorLayoutContent() {
       if (event.origin !== window.location.origin) return;
       const data = event.data as { source?: string; type?: string; kind?: string; word?: string } | null;
       if (!data || data.source !== 'wordrush' || data.type !== 'hit') return;
-      const kind = data.kind === 'distractor' ? 'distractor' : 'correct';
+      const kind: 'correct' | 'distractor' = data.kind === 'distractor' ? 'distractor' : 'correct';
       const pick = { word: data.word || '', kind };
       setHitFlash(pick);
       if (pick.word) setPickedHit(pick);

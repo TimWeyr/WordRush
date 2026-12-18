@@ -4,6 +4,7 @@ interface EditorHeaderProps {
   universe: Universe | null;
   theme: Theme | null;
   chapter: string;
+  chapterColor?: string;
   hasUnsavedChanges: boolean;
   saving: boolean;
   onSave: () => void;
@@ -11,12 +12,19 @@ interface EditorHeaderProps {
   onPlayChapter: () => void;
   onPlayItem?: () => void;
   onBack: () => void;
+  onOpenEditor: () => void;
+  onOpenUniverse: () => void;
+  onOpenTheme: () => void;
+  onOpenChapter: () => void;
+  colorSuit: 'author' | 'play';
+  onColorSuit: (suit: 'author' | 'play') => void;
 }
 
 export function EditorHeader({
   universe,
   theme,
   chapter,
+  chapterColor,
   hasUnsavedChanges,
   saving,
   onSave,
@@ -24,7 +32,14 @@ export function EditorHeader({
   onPlayChapter,
   onPlayItem,
   onBack,
+  onOpenEditor,
+  onOpenUniverse,
+  onOpenTheme,
+  onOpenChapter,
+  colorSuit,
+  onColorSuit,
 }: EditorHeaderProps) {
+  const chapterTitle = theme && chapter ? theme.chapters[chapter]?.title || chapter : chapter;
   return (
     <div className="editor-header">
       <div className="editor-header-left">
@@ -33,29 +48,56 @@ export function EditorHeader({
         </button>
         
         <div className="editor-breadcrumb">
-          <span>WordRush Editor</span>
+          <button type="button" className="editor-crumb" onClick={onOpenEditor}>
+            WordRush Editor
+          </button>
           {universe && (
             <>
               <span className="editor-breadcrumb-separator">›</span>
-              <span>{universe.name}</span>
+              <button
+                type="button"
+                className="editor-crumb"
+                style={{ background: universe.colorPrimary }}
+                onClick={onOpenUniverse}
+              >
+                {universe.name}
+              </button>
             </>
           )}
           {theme && (
             <>
               <span className="editor-breadcrumb-separator">›</span>
-              <span>{theme.name}</span>
+              <button
+                type="button"
+                className="editor-crumb"
+                style={{ background: theme.colorPrimary }}
+                onClick={onOpenTheme}
+              >
+                {theme.name}
+              </button>
             </>
           )}
           {chapter && (
             <>
               <span className="editor-breadcrumb-separator">›</span>
-              <span>{chapter}</span>
+              <button
+                type="button"
+                className="editor-crumb"
+                style={{ background: chapterColor || theme?.colorAccent }}
+                onClick={onOpenChapter}
+              >
+                {chapterTitle}
+              </button>
             </>
           )}
         </div>
       </div>
 
       <div className="editor-header-right">
+        <div className="editor-suit" role="group" aria-label="Farbanzug des Editors">
+          <button type="button" className={colorSuit === 'author' ? 'editor-suit-btn editor-suit-btn--on' : 'editor-suit-btn'} onClick={() => onColorSuit('author')}>Autor</button>
+          <button type="button" className={colorSuit === 'play' ? 'editor-suit-btn editor-suit-btn--on' : 'editor-suit-btn'} onClick={() => onColorSuit('play')}>Im Spiel</button>
+        </div>
         {hasUnsavedChanges && (
           <button className="editor-header-button danger" onClick={onDiscard}>
             🗑️ Discard Changes
@@ -77,14 +119,7 @@ export function EditorHeader({
 
         <button 
           className="editor-header-button primary" 
-          onClick={() => {
-            console.log('🟦 [EditorHeader] Save button CLICKED!');
-            console.log('🟦 hasUnsavedChanges:', hasUnsavedChanges);
-            console.log('🟦 saving:', saving);
-            console.log('🟦 disabled:', !hasUnsavedChanges || saving);
-            console.log('🟦 onSave function:', onSave);
-            onSave();
-          }}
+          onClick={onSave}
           disabled={!hasUnsavedChanges || saving}
         >
           {saving ? '💾 Saving...' : hasUnsavedChanges ? '💾 Save Changes' : '✅ Saved'}

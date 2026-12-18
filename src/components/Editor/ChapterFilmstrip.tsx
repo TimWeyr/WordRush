@@ -1,0 +1,93 @@
+import { useEffect, useRef, type CSSProperties } from 'react';
+import type { Item } from '@/types/content.types';
+
+interface ChapterFilmstripProps {
+  items: Item[];
+  activeId: string | null;
+  accent: string;
+  onSelect: (itemId: string) => void;
+}
+
+export function ChapterFilmstrip({ items, activeId, accent, onSelect }: ChapterFilmstripProps) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef({ pointer: -1, x: 0, left: 0, lastX: 0, vx: 0 });
+
+  useEffect(() => {
+    if (!activeId || !scrollerRef.current) return;
+    const card = scrollerRef.current.querySelector<HTMLElement>(`[data-film-id="${CSS.escape(activeId)}"]`);
+    card?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+  }, [activeId]);
+
+  useEffect(() => {
+    let raf = 0;
+    const step = () => {
+      const drag = dragRef.current;
+      const scroller = scrollerRef.current;
+      if (scroller && drag.pointer < 0 && Math.abs(drag.vx) > 0.4) {
+        scroller.scrollLeft -= drag.vx;
+        drag.vx *= 0.92;
+        raf = requestAnimationFrame(step);
+      }
+    };
+    const onUp = () => {
+      if (dragRef.current.pointer < 0) return;
+      dragRef.current.pointer = -1;
+      raf = requestAnimationFrame(step);
+    };
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointerup', onUp);
+      cancelAnimationFrame(raf);
+    };
+  }, []);
+
+  return (
+    <div
+      className="editor-filmstrip"
+      ref={scrollerRef}
+      style={{ '--film-accent': accent } as CSSProperties}
+      onPointerDown={event => {
+        if (event.button !== 0) return;
+        const scroller = scrollerRef.current;
+        if (!scroller) return;
+        dragRef.current = {
+          pointer: event.pointerId,
+          x: event.clientX,
+          left: scroller.scrollLeft,
+          lastX: event.clientX,
+          vx: 0,
+        };
+      }}
+      onPointerMove={event => {
+        const drag = dragRef.current;
+        const scroller = scrollerRef.current;
+        if (!scroller || drag.pointer !== event.pointerId) return;
+        const dx = event.clientX - drag.x;
+        if (Math.abs(dx) > 4) event.preventDefault();
+        drag.vx = event.clientX - drag.lastX;
+        drag.lastX = event.clientX;
+        scroller.scrollLeft = drag.left - dx;
+      }}
+    >
+      {items.map(item => {
+        const active = item.id === activeId;
+        const broken = !item.base.word || item.correct.length === 0 || item.correct.some(entry => !entry.entry.word);
+        return (
+          <button
+            key={item.id}
+            type="button"
+            data-film-id={item.id}
+            className={`editor-film-card${active ? ' editor-film-card--active' : ''}${broken ? ' editor-film-card--broken' : ''}`}
+            onClick={() => {
+              if (Math.abs(dragRef.current.vx) > 2) return;
+              onSelect(item.id);
+            }}
+          >
+            <span className="editor-film-id">{item.id}</span>
+            <span className="editor-film-word">{item.base.word || '—'}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

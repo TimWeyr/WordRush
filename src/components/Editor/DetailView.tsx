@@ -10,6 +10,9 @@ import { supabaseLoader } from '@/infra/utils/SupabaseLoader';
 import { useToast } from '../Toast/ToastContainer';
 import { TextParserModal } from './TextParserModal';
 import { SearchableDropdown } from './SearchableDropdown';
+import { GameLamps } from './GameLamps';
+import { roleColors, themePalette, isWarmer } from './colorStudio';
+import { listChaptersForTheme, loadTagSuggestions, searchRelatedRounds, type RelatedHit } from '@/infra/editor/searchRelated';
 import { useEditorMobile, useEditorMobileSectionInitiallyOpen } from '@/hooks/useEditorMobile';
 import { uploadMediaFileToBucket } from '@/utils/media/uploadContentBucketMedia';
 
@@ -21,6 +24,9 @@ interface DetailViewProps {
   universeId?: string;
   theme?: Theme | null;
   chapterId?: string;
+  universeThemeIds?: string[];
+  loadRevision?: number;
+  hitFlash?: { word: string; kind: 'correct' | 'distractor' } | null;
 }
 
 // Removed unused constants
@@ -759,8 +765,25 @@ function WysiwygContextEditor({
   );
 }
 
-export function DetailView({ item, allItems, onItemChange, onBack, universeId, theme, chapterId }: DetailViewProps) {
+export function DetailView({
+  item,
+  allItems,
+  onItemChange,
+  onBack,
+  universeId,
+  theme,
+  chapterId,
+  universeThemeIds,
+  loadRevision = 0,
+  hitFlash,
+}: DetailViewProps) {
   const [localItem, setLocalItem] = useState<Item | null>(item);
+  const [dirty, setDirty] = useState(false);
+  const [pickedKey, setPickedKey] = useState('');
+  const [cardShake, setCardShake] = useState<string | null>(null);
+  const [relatedHits, setRelatedHits] = useState<RelatedHit[]>([]);
+  const [relatedLoading, setRelatedLoading] = useState(false);
+  const [chapterOptions, setChapterOptions] = useState<{ id: string; title: string }[]>([]);
   const [relatedSearch, setRelatedSearch] = useState('');
   const [allThemeTags, setAllThemeTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
@@ -774,7 +797,6 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
   // Filter states for Related Items
   const [selectedFilterTheme, setSelectedFilterTheme] = useState<string>(theme?.id || '');
   const [selectedFilterChapter, setSelectedFilterChapter] = useState<string>(chapterId || '');
-  const [filteredItems, setFilteredItems] = useState<Item[]>(allItems);
   const [contextViewMode, setContextViewMode] = useState<'raw' | 'edited'>('raw');
   const [contextsExpanded, setContextsExpanded] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
@@ -826,11 +848,6 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
     textarea.style.height = 'auto';
     textarea.style.height = `${textarea.scrollHeight}px`;
   };
-  const [availableThemes, setAvailableThemes] = useState<Theme[]>([]);
-  const [availableChapters, setAvailableChapters] = useState<string[]>([]);
-  const [selectedFilterThemeObj, setSelectedFilterThemeObj] = useState<Theme | null>(theme || null);
-
-  // Move/Copy states
   const [moveTargetTheme, setMoveTargetTheme] = useState<string>(theme?.id || '');
   const [moveTargetChapter, setMoveTargetChapter] = useState<string>(chapterId || '');
   const [moveTargetThemeObj, setMoveTargetThemeObj] = useState<Theme | null>(theme || null);
@@ -840,31 +857,18 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
   // Update local item when prop changes
   if (item && localItem?.id !== item.id) {
     setLocalItem(item);
+    setDirty(false);
   }
 
-  const handleFieldChange = (path: string, value: any) => {
+  const commitItem = (next: Item) => {
+    setLocalItem(next);
+    setDirty(true);
+    onItemChange(next);
+  };
+
+  const handleFieldChange = (path: string, value: unknown) => {
     if (!localItem) return;
-
-    const newItem = { ...localItem };
-    const parts = path.split('.');
-    
-    let current: any = newItem;
-    for (let i = 0; i < parts.length - 1; i++) {
-      const part = parts[i];
-      if (part.includes('[')) {
-        const [arrayName, indexStr] = part.split('[');
-        const index = parseInt(indexStr.replace(']', ''));
-        current = current[arrayName][index];
-      } else {
-        current = current[part];
-      }
-    }
-
-    const lastPart = parts[parts.length - 1];
-    current[lastPart] = value;
-
-    setLocalItem(newItem);
-    onItemChange(newItem);
+    commitItem(setByPath(localItem, path, value));
   };
 
   /** Storage-Pfad = Editor-URL: /editor/{universe}/{theme}/{chapter}/{itemId} → media-Bucket gleiche Segmente */
@@ -1314,7 +1318,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
       source: '',
       details: '',
       visual: {
-        color: '#4CAF50',
+        color: roleColors(theme?.colorPrimary || '#4a90e2', theme?.colorAccent || '#7bb3f0').correct,
         variant: 'hexagon',
         fontSize: 1.0,
       },
@@ -1325,8 +1329,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
       correct: [...localItem.correct, newCorrect],
     };
 
-    setLocalItem(newItem);
-    onItemChange(newItem);
+    commitItem(newItem);
   };
 
   const handleRemoveCorrect = (index: number) => {
@@ -1337,8 +1340,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
       correct: localItem.correct.filter((_, i) => i !== index),
     };
 
-    setLocalItem(newItem);
-    onItemChange(newItem);
+    commitItem(newItem);
   };
 
   const handleAddDistractor = () => {
@@ -1359,7 +1361,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
       source: '',
       details: '',
       visual: {
-        color: '#f44336',
+        color: roleColors(theme?.colorPrimary || '#4a90e2', theme?.colorAccent || '#7bb3f0').distractor,
         variant: 'spike',
         fontSize: 1.0,
       },
@@ -1370,8 +1372,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
       distractors: [...localItem.distractors, newDistractor],
     };
 
-    setLocalItem(newItem);
-    onItemChange(newItem);
+    commitItem(newItem);
   };
 
   const handleRemoveDistractor = (index: number) => {
@@ -1382,9 +1383,81 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
       distractors: localItem.distractors.filter((_, i) => i !== index),
     };
 
-    setLocalItem(newItem);
-    onItemChange(newItem);
+    commitItem(newItem);
   };
+
+  const shakeCard = (key: string) => {
+    setCardShake(key);
+    window.setTimeout(() => setCardShake(current => (current === key ? null : current)), 450);
+  };
+
+  const reorderCorrect = (from: number, to: number) => {
+    if (!localItem || from === to) return;
+    const next = localItem.correct.slice();
+    const [moved] = next.splice(from, 1);
+    if (!moved) return;
+    next.splice(to, 0, moved);
+    commitItem({
+      ...localItem,
+      correct: next.map((entry, index) => ({ ...entry, collectionOrder: index })),
+    });
+  };
+
+  const reorderDistractors = (from: number, to: number) => {
+    if (!localItem || from === to) return;
+    const next = localItem.distractors.slice();
+    const [moved] = next.splice(from, 1);
+    if (!moved) return;
+    next.splice(to, 0, moved);
+    commitItem({ ...localItem, distractors: next });
+  };
+
+  const duplicateCorrect = (index: number) => {
+    if (!localItem) return;
+    const source = localItem.correct[index];
+    if (!source) return;
+    const copy: CorrectEntry = {
+      ...source,
+      uuid: undefined,
+      entry: { ...source.entry, word: source.entry.word ? `${source.entry.word} (Kopie)` : '' },
+    };
+    const next = localItem.correct.slice();
+    next.splice(index + 1, 0, copy);
+    commitItem({
+      ...localItem,
+      correct: next.map((entry, order) => ({ ...entry, collectionOrder: order })),
+    });
+  };
+
+  const duplicateDistractor = (index: number) => {
+    if (!localItem) return;
+    const source = localItem.distractors[index];
+    if (!source) return;
+    const copy: DistractorEntry = {
+      ...source,
+      uuid: undefined,
+      entry: { ...source.entry, word: source.entry.word ? `${source.entry.word} (Kopie)` : '' },
+    };
+    const next = localItem.distractors.slice();
+    next.splice(index + 1, 0, copy);
+    commitItem({ ...localItem, distractors: next });
+  };
+
+  const dropEntry = (target: 'correct' | 'distractor', index: number, payload: string) => {
+    const [kind, fromRaw] = payload.split(':');
+    const from = Number(fromRaw);
+    if (!Number.isInteger(from)) return;
+    if (kind !== target) {
+      shakeCard(`${target}:${index}`);
+      return;
+    }
+    if (target === 'correct') reorderCorrect(from, index);
+    else reorderDistractors(from, index);
+  };
+
+  const flashClass = (word?: string) => (
+    hitFlash && word && hitFlash.word === word ? ` editor-hit-flash editor-hit-flash--${hitFlash.kind}` : ''
+  );
 
   const handleToggleRelated = (relatedId: string) => {
     if (!localItem) return;
@@ -1402,69 +1475,65 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
       },
     };
 
-    setLocalItem(newItem);
-    onItemChange(newItem);
+    commitItem(newItem);
   };
 
-  // Load universe and all themes when universeId changes
+  const themeChoices = useMemo(() => {
+    const ids = universeThemeIds && universeThemeIds.length > 0 ? universeThemeIds : theme ? [theme.id] : [];
+    const current = theme;
+    return ids.map(id => ({
+      id,
+      name: current && id === current.id ? (current.name || id) : id,
+    }));
+  }, [universeThemeIds, theme]);
+
+  const allItemsRef = useRef(allItems);
+  allItemsRef.current = allItems;
+  const itemPropRef = useRef(item);
+  itemPropRef.current = item;
+
   useEffect(() => {
-    const loadUniverseAndThemes = async () => {
-      if (!universeId) return;
-      
-      try {
-        const universe = await jsonLoader.loadUniverse(universeId);
-        if (universe) {
-          // Load all themes
-          const themes: Theme[] = [];
-          for (const themeId of universe.themes) {
-            try {
-              const themeObj = await jsonLoader.loadTheme(universeId, themeId);
-              if (themeObj) {
-                themes.push(themeObj);
-              }
-            } catch (error) {
-              console.warn(`Failed to load theme ${themeId}:`, error);
-            }
-          }
-          setAvailableThemes(themes);
-          
-          // Initialize filter theme if not set and theme prop is available
-          if (theme && (!selectedFilterTheme || selectedFilterTheme !== theme.id)) {
-            setSelectedFilterTheme(theme.id);
-            setSelectedFilterThemeObj(theme);
-          } else if (!selectedFilterTheme && themes.length > 0 && theme) {
-            // Fallback: find theme in loaded themes
-            const foundTheme = themes.find(t => t.id === theme.id);
-            if (foundTheme) {
-              setSelectedFilterTheme(foundTheme.id);
-              setSelectedFilterThemeObj(foundTheme);
-            }
-          }
-        }
-      } catch (error) {
-        console.error('Failed to load universe:', error);
+    const next = itemPropRef.current;
+    if (!next) return;
+    setLocalItem(next);
+    setDirty(false);
+  }, [loadRevision]);
+
+  useEffect(() => {
+    const openParser = () => setShowTextParserModal(true);
+    const openVisual = () => setVisualSectionOpen(true);
+    const onPaint = (event: Event) => {
+      const detail = (event as CustomEvent<{ word?: string; kind?: string; color?: string }>).detail;
+      if (!detail?.word || !detail.color || !localItem) return;
+      if (detail.kind === 'correct') {
+        const index = localItem.correct.findIndex(entry => entry.entry.word === detail.word);
+        if (index >= 0) commitItem(setByPath(localItem, `correct[${index}].visual.color`, detail.color));
+      } else if (detail.kind === 'distractor') {
+        const index = localItem.distractors.findIndex(entry => entry.entry.word === detail.word);
+        if (index >= 0) commitItem(setByPath(localItem, `distractors[${index}].visual.color`, detail.color));
+      } else if (detail.kind === 'base' && localItem.base.word === detail.word) {
+        commitItem(setByPath(localItem, 'base.visual.color', detail.color));
       }
     };
-    
-    loadUniverseAndThemes();
-  }, [universeId, theme]);
+    const onPick = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as { source?: string; type?: string; kind?: string; word?: string } | null;
+      if (!data || data.source !== 'wordrush' || data.type !== 'hit' || !data.word) return;
+      setPickedKey(`${data.kind || 'correct'}:${data.word}`);
+      setVisualSectionOpen(true);
+    };
+    window.addEventListener('editor-open-parser', openParser);
+    window.addEventListener('editor-open-visual', openVisual);
+    window.addEventListener('editor-paint-entry', onPaint);
+    window.addEventListener('message', onPick);
+    return () => {
+      window.removeEventListener('editor-open-parser', openParser);
+      window.removeEventListener('editor-open-visual', openVisual);
+      window.removeEventListener('editor-paint-entry', onPaint);
+      window.removeEventListener('message', onPick);
+    };
+  }, [localItem]);
 
-  // Update available chapters when filter theme changes
-  useEffect(() => {
-    if (selectedFilterThemeObj) {
-      const chapters = Object.keys(selectedFilterThemeObj.chapters);
-      setAvailableChapters(chapters);
-      
-      // If current chapter is not in available chapters, clear it
-      if (selectedFilterChapter && !chapters.includes(selectedFilterChapter)) {
-        setSelectedFilterChapter('');
-      }
-    } else {
-      setAvailableChapters([]);
-    }
-  }, [selectedFilterThemeObj, selectedFilterChapter]);
-
-  // Update available chapters for move/copy when target theme changes
   useEffect(() => {
     if (moveTargetThemeObj) {
       const chapters = Object.keys(moveTargetThemeObj.chapters);
@@ -1479,121 +1548,83 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
     }
   }, [moveTargetThemeObj, moveTargetChapter]);
 
-  // Load items based on filter selection
   useEffect(() => {
-    const loadFilteredItems = async () => {
-      if (!universeId) return;
-      
-      try {
-        let items: Item[] = [];
-        
-        if (selectedFilterChapter && selectedFilterThemeObj) {
-          // Load items from specific chapter
-          items = await jsonLoader.loadChapter(universeId, selectedFilterTheme, selectedFilterChapter, false);
-          console.log(`📚 Loaded ${items.length} items from chapter: ${selectedFilterChapter}`);
-        } else if (selectedFilterThemeObj) {
-          // Load all items from theme
-          const chapterIds = Object.keys(selectedFilterThemeObj.chapters);
-          items = await jsonLoader.loadAllThemeItems(universeId, selectedFilterTheme, chapterIds);
-          console.log(`🎨 Loaded ${items.length} items from theme: ${selectedFilterTheme}`);
-        } else {
-          // Fallback to allItems prop
-          items = allItems;
-        }
-        
-        setFilteredItems(items);
-      } catch (error) {
-        console.error('Failed to load filtered items:', error);
-        setFilteredItems(allItems);
-      }
+    let cancelled = false;
+    if (!selectedFilterTheme) {
+      setChapterOptions([]);
+      return;
+    }
+    void listChaptersForTheme(selectedFilterTheme).then(options => {
+      if (!cancelled) setChapterOptions(options.map(option => ({ id: option.id, title: option.title })));
+    });
+    return () => {
+      cancelled = true;
     };
-    
-    loadFilteredItems();
-  }, [universeId, selectedFilterTheme, selectedFilterChapter, selectedFilterThemeObj, allItems]);
+  }, [selectedFilterTheme]);
 
-  // Initialize filter values when props change
   useEffect(() => {
-    if (theme && theme.id !== selectedFilterTheme) {
-      setSelectedFilterTheme(theme.id);
-      setSelectedFilterThemeObj(theme);
-    }
-    if (chapterId && chapterId !== selectedFilterChapter) {
-      setSelectedFilterChapter(chapterId);
-    }
+    if (theme && theme.id !== selectedFilterTheme) setSelectedFilterTheme(theme.id);
+    if (chapterId && chapterId !== selectedFilterChapter) setSelectedFilterChapter(chapterId);
+    // Only when the open round changes, not when the user picks another filter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theme, chapterId]);
 
-  // Load all tags from theme when universe/theme changes
   useEffect(() => {
-    const loadThemeTags = async () => {
-      if (!universeId || !theme) return;
-      
-      try {
-        const chapterIds = Object.keys(theme.chapters);
-        const allThemeItems = await jsonLoader.loadAllThemeItems(universeId, theme.id, chapterIds);
-        
-        // Extract all unique tags from all items
-        const tagsSet = new Set<string>();
-        allThemeItems.forEach(item => {
-          if (item.meta.tags) {
-            item.meta.tags.forEach(tag => {
-              if (tag && tag.trim()) {
-                tagsSet.add(tag.trim());
-              }
-            });
-          }
-        });
-        
-        const sortedTags = Array.from(tagsSet).sort();
-        setAllThemeTags(sortedTags);
-        console.log(`🏷️ Loaded ${sortedTags.length} unique tags from theme`);
-      } catch (error) {
-        console.error('Failed to load theme tags:', error);
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      const query = relatedSearch.trim();
+      const sameChapter = !selectedFilterChapter || selectedFilterChapter === chapterId;
+      if (query.length < 2 && sameChapter) {
+        const currentId = localItem?.id;
+        setRelatedHits(
+          allItemsRef.current
+            .filter(entry => entry.id !== currentId)
+            .slice(0, 20)
+            .map(entry => ({ id: entry.id, word: entry.base.word || '', level: entry.level })),
+        );
+        setRelatedLoading(false);
+        return;
       }
+      setRelatedLoading(true);
+      void searchRelatedRounds({
+        query: query.length >= 2 ? query : '',
+        chapterId: selectedFilterChapter || undefined,
+        themeId: selectedFilterChapter ? undefined : selectedFilterTheme || undefined,
+        excludeId: localItem?.id,
+      }).then(hits => {
+        if (!cancelled) setRelatedHits(hits);
+      }).finally(() => {
+        if (!cancelled) setRelatedLoading(false);
+      });
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
     };
-    
-    loadThemeTags();
-  }, [universeId, theme]);
+  }, [relatedSearch, selectedFilterChapter, selectedFilterTheme, chapterId, localItem?.id]);
 
-  // Filter related items by search (using filteredItems instead of allItems)
-  const filteredRelatedItems = useMemo(() => {
-    if (!relatedSearch) return filteredItems;
-    const search = relatedSearch.toLowerCase();
-    return filteredItems.filter(i => 
-      i.id !== localItem?.id && (
-        i.id.toLowerCase().includes(search) ||
-        i.base.word?.toLowerCase().includes(search)
-      )
-    );
-  }, [filteredItems, relatedSearch, localItem]);
+  useEffect(() => {
+    let cancelled = false;
+    if (!theme) return;
+    void loadTagSuggestions(Object.keys(theme.chapters)).then(tags => {
+      if (!cancelled) setAllThemeTags(tags);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [theme]);
 
-  // Handle filter theme change
-  const handleFilterThemeChange = async (themeId: string) => {
-    if (!universeId) return;
-    
-    try {
-      const themeObj = await jsonLoader.loadTheme(universeId, themeId);
-      if (themeObj) {
-        setSelectedFilterTheme(themeId);
-        setSelectedFilterThemeObj(themeObj);
-        // Clear chapter selection when theme changes
-        setSelectedFilterChapter('');
-      }
-    } catch (error) {
-      console.error('Failed to load theme:', error);
-      showToast('Failed to load theme', 'error');
-    }
+  const handleFilterThemeChange = (themeId: string) => {
+    setSelectedFilterTheme(themeId);
+    setSelectedFilterChapter('');
   };
 
-  // Handle filter chapter change
-  const handleFilterChapterChange = (chapterId: string) => {
-    setSelectedFilterChapter(chapterId);
+  const handleFilterChapterChange = (nextChapterId: string) => {
+    setSelectedFilterChapter(nextChapterId);
   };
 
-  // Get chapter title helper
-  const getChapterTitle = (chapterId: string): string => {
-    if (!selectedFilterThemeObj) return chapterId;
-    const chapterConfig = selectedFilterThemeObj.chapters[chapterId];
-    return chapterConfig?.title || chapterId;
+  const getChapterTitle = (id: string): string => {
+    return theme?.chapters[id]?.title || chapterOptions.find(option => option.id === id)?.title || id;
   };
 
   // Get chapter title for move target (uses moveTargetThemeObj)
@@ -1690,10 +1721,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
   }, [contextsExpanded]);
 
   // Check if there are unsaved changes
-  const hasUnsavedChanges = useMemo(() => {
-    if (!item || !localItem) return false;
-    return JSON.stringify(item) !== JSON.stringify(localItem);
-  }, [item, localItem]);
+  const hasUnsavedChanges = dirty;
 
   // Save item to database
   const handleSave = async () => {
@@ -1706,8 +1734,9 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
     try {
       const result = await jsonWriter.saveItem(universeId, theme.id, chapterId, localItem);
       
-      if (result.success) {
-        showToast(`✅ Item ${localItem.id} saved successfully!`, 'success');
+        if (result.success) {
+          setDirty(false);
+          showToast(`✅ Item ${localItem.id} saved successfully!`, 'success');
         // Update the original item prop by calling onItemChange
         onItemChange(localItem);
         onBack();
@@ -1739,6 +1768,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
         // Reset to original item
         if (item) {
           setLocalItem(item);
+          setDirty(false);
         }
         onBack();
       }
@@ -1872,6 +1902,13 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
   }
 
   const metaSourceCount = countMetaSources(localItem.meta.source || '');
+  const skyColor = (chapterId && theme?.chapters[chapterId]?.backgroundGradient?.[0])
+    || theme?.backgroundGradient?.[0]
+    || '#1a237e';
+  const objectPalette = theme ? themePalette(theme.colorPrimary, theme.colorAccent, theme.laserColor) : undefined;
+  const correctIsWarm = (color: string | undefined) => Boolean(
+    color && localItem.distractors.some(entry => entry.visual.color && isWarmer(color, entry.visual.color)),
+  );
 
   return (
     <div className="editor-detail-container">
@@ -1908,32 +1945,10 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
         <div className="editor-detail-section-title" style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>
           📋 Basic Information
         </div>
-        <div
-          className="editor-game-toggle editor-game-toggle--spaced"
-          title="Game: sw=both, s=StreetSmarts only, w=WordRush only"
-          role="group"
-          aria-label="Which games use this item"
-          style={{ marginBottom: '0.75rem' }}
-        >
-          {(['sw', 's', 'w'] as const).map((val) => {
-            const current = localItem.game ?? 'sw';
-            const active = current === val;
-            const label =
-              val === 'sw' ? 'Both games' : val === 's' ? 'StreetSmarts only' : 'WordRush only';
-            return (
-              <button
-                key={val}
-                type="button"
-                className={`editor-game-toggle__btn editor-game-toggle__btn--${val}${active ? ' editor-game-toggle__btn--active' : ''}`}
-                title={label}
-                aria-pressed={active}
-                onClick={() => handleFieldChange('game', val)}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+        <GameLamps
+          value={localItem.game ?? 'sw'}
+          onChange={value => handleFieldChange('game', value)}
+        />
         <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
           <input
             type="text"
@@ -1999,7 +2014,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
         <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.75rem' }}>
           <input
             type="text"
-            className="editor-form-input"
+            className={`editor-form-input${flashClass(localItem.base.word)}`}
             value={localItem.base.word || ''}
             onChange={(e) => handleFieldChange('base.word', e.target.value)}
             placeholder="Base Word"
@@ -2100,19 +2115,40 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
           <span style={{ fontSize: '1rem', fontWeight: 600 }}>✅ Correct Entries ({localItem.correct.length})</span>
         </div>
         {localItem.correct.map((correct, index) => (
-          <div key={index} style={{ 
-            background: 'rgba(76, 175, 80, 0.08)', 
-            borderRadius: '6px', 
-            padding: '0.75rem', 
+          <div
+            key={correct.uuid || `correct-${index}`}
+            className={`editor-entry-shell${cardShake === `correct:${index}` ? ' editor-card-shake' : ''}`}
+            style={{
+            background: 'rgba(76, 175, 80, 0.08)',
+            borderRadius: '6px',
+            padding: '0.75rem',
             marginBottom: '0.75rem',
             border: '1px solid rgba(76, 175, 80, 0.25)'
-          }}>
+          }}
+            onDragOver={event => event.preventDefault()}
+            onDrop={event => {
+              event.preventDefault();
+              dropEntry('correct', index, event.dataTransfer.getData('text/plain'));
+            }}
+          >
+            <button
+              type="button"
+              className="editor-card-grip"
+              draggable
+              title="Ziehen zum Sortieren"
+              onDragStart={event => {
+                event.dataTransfer.setData('text/plain', `correct:${index}`);
+                event.dataTransfer.effectAllowed = 'move';
+              }}
+            >
+              ⋮⋮
+            </button>
             <div className="editor-detail-entry-card">
               <div className="editor-detail-entry-main">
                 <div className="editor-detail-entry-row">
                   <input
                     type="text"
-                    className="editor-form-input"
+                    className={`editor-form-input${flashClass(correct.entry.word)}`}
                     value={correct.entry.word || ''}
                     onChange={(e) => handleFieldChange(`correct[${index}].entry.word`, e.target.value)}
                     placeholder="Correct Answer"
@@ -2349,6 +2385,14 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
                   </>
                 )}
               </div>
+              <div className="editor-entry-actions">
+                <button
+                  type="button"
+                  className="editor-button small"
+                  onClick={() => duplicateCorrect(index)}
+                >
+                  Duplizieren
+                </button>
               {localItem.correct.length > 1 && (
                 <button 
                   type="button"
@@ -2359,6 +2403,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
                   Remove
                 </button>
               )}
+              </div>
             </div>
           </div>
         ))}
@@ -2377,19 +2422,40 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
           <span style={{ fontSize: '1rem', fontWeight: 600 }}>❌ Distractor Entries ({localItem.distractors.length})</span>
         </div>
         {localItem.distractors.map((distractor, index) => (
-          <div key={index} style={{ 
-            background: 'rgba(244, 67, 54, 0.08)', 
-            borderRadius: '6px', 
-            padding: '0.75rem', 
+          <div
+            key={distractor.uuid || `distractor-${index}`}
+            className={`editor-entry-shell${cardShake === `distractor:${index}` ? ' editor-card-shake' : ''}`}
+            style={{
+            background: 'rgba(244, 67, 54, 0.08)',
+            borderRadius: '6px',
+            padding: '0.75rem',
             marginBottom: '0.75rem',
             border: '1px solid rgba(244, 67, 54, 0.25)'
-          }}>
+          }}
+            onDragOver={event => event.preventDefault()}
+            onDrop={event => {
+              event.preventDefault();
+              dropEntry('distractor', index, event.dataTransfer.getData('text/plain'));
+            }}
+          >
+            <button
+              type="button"
+              className="editor-card-grip"
+              draggable
+              title="Ziehen zum Sortieren"
+              onDragStart={event => {
+                event.dataTransfer.setData('text/plain', `distractor:${index}`);
+                event.dataTransfer.effectAllowed = 'move';
+              }}
+            >
+              ⋮⋮
+            </button>
             <div className="editor-detail-entry-card">
               <div className="editor-detail-entry-main">
                 <div className="editor-detail-entry-row">
                   <input
                     type="text"
-                    className="editor-form-input"
+                    className={`editor-form-input${flashClass(distractor.entry.word)}`}
                     value={distractor.entry.word || ''}
                     onChange={(e) => handleFieldChange(`distractors[${index}].entry.word`, e.target.value)}
                     placeholder="Distractor Word"
@@ -2592,6 +2658,14 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
                   </>
                 )}
               </div>
+              <div className="editor-entry-actions">
+                <button
+                  type="button"
+                  className="editor-button small"
+                  onClick={() => duplicateDistractor(index)}
+                >
+                  Duplizieren
+                </button>
               {localItem.distractors.length > 1 && (
                 <button 
                   type="button"
@@ -2602,6 +2676,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
                   Remove
                 </button>
               )}
+              </div>
             </div>
           </div>
         ))}
@@ -2769,7 +2844,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
               <div style={{ flex: 1 }}>
                 <SearchableDropdown
                   value={moveTargetTheme}
-                  options={availableThemes.map(t => ({ value: t.id, label: t.name || t.id }))}
+                  options={themeChoices.map(choice => ({ value: choice.id, label: choice.name }))}
                   onChange={handleMoveThemeChange}
                   placeholder="Select Target Theme..."
                   searchPlaceholder="🔍 Search themes..."
@@ -2871,20 +2946,20 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
             <div style={{ flex: 1 }}>
               <SearchableDropdown
                 value={selectedFilterTheme}
-                options={availableThemes.map(t => ({ value: t.id, label: t.name || t.id }))}
+                options={themeChoices.map(choice => ({ value: choice.id, label: choice.name }))}
                 onChange={handleFilterThemeChange}
                 placeholder="Select Theme..."
                 searchPlaceholder="🔍 Search themes..."
                 label="Filter by Theme"
               />
             </div>
-            {selectedFilterThemeObj && (
+            {selectedFilterTheme && (
               <div style={{ flex: 1 }}>
                 <SearchableDropdown
                   value={selectedFilterChapter}
-                  options={availableChapters.map(c => ({ 
-                    value: c, 
-                    label: getChapterTitle(c)
+                  options={chapterOptions.map(option => ({
+                    value: option.id,
+                    label: option.title,
                   }))}
                   onChange={handleFilterChapterChange}
                   placeholder="All Chapters..."
@@ -2913,7 +2988,8 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
           borderRadius: '8px',
           padding: '1rem'
         }}>
-          {filteredRelatedItems.slice(0, 50).map(relatedItem => {
+          {relatedLoading ? <div className="editor-related-status">Suche…</div> : null}
+          {relatedHits.map(relatedItem => {
             const isSelected = localItem.meta.related?.includes(relatedItem.id);
             return (
               <label
@@ -2947,7 +3023,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
                   {relatedItem.id}
                 </span>
                 <span style={{ flex: 1 }}>
-                  {relatedItem.base.word || '(no word)'}
+                  {relatedItem.word || '(no word)'}
                 </span>
                 <span style={{ opacity: 0.5, fontSize: '0.85rem' }}>
                   Level {relatedItem.level}
@@ -3243,8 +3319,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
               style={{ flex: '0 0 auto', alignSelf: 'center' }}
               onClick={() => {
                 const randomized = randomConfigGenerator.applyRandomToItem(localItem, allItems);
-                setLocalItem(randomized);
-                onItemChange(randomized);
+                commitItem(randomized);
               }}
               title="Generate random visual and spawn configs (ensures uniqueness)"
             >
@@ -3263,8 +3338,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
               style={{ width: '100%' }}
               onClick={() => {
                 const randomized = randomConfigGenerator.applyRandomToItem(localItem, allItems);
-                setLocalItem(randomized);
-                onItemChange(randomized);
+                commitItem(randomized);
               }}
               title="Generate random visual and spawn configs (ensures uniqueness)"
             >
@@ -3279,6 +3353,11 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
           onChange={(newConfig) => handleFieldChange('base.visual', newConfig)}
           label="🎯 Base Entry Visual"
           showPreview={true}
+          palette={objectPalette}
+          sky={skyColor}
+          role="base"
+          word={localItem.base.word}
+          picked={pickedKey === `base:${localItem.base.word || ''}`}
         />
 
         {/* Correct Entries Config */}
@@ -3289,6 +3368,12 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
               onChange={(newConfig) => handleFieldChange(`correct[${index}].visual`, newConfig)}
               label={`✅ Correct #${index + 1} - Visual`}
               showPreview={false}
+              palette={objectPalette}
+              sky={skyColor}
+              role="correct"
+              word={correct.entry.word}
+              warm={correctIsWarm(correct.visual.color)}
+              picked={pickedKey === `correct:${correct.entry.word || ''}`}
             />
             <SpawnConfig
               config={correct}
@@ -3306,6 +3391,11 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
               onChange={(newConfig) => handleFieldChange(`distractors[${index}].visual`, newConfig)}
               label={`❌ Distractor #${index + 1} - Visual`}
               showPreview={false}
+              palette={objectPalette}
+              sky={skyColor}
+              role="distractor"
+              word={distractor.entry.word}
+              picked={pickedKey === `distractor:${distractor.entry.word || ''}`}
             />
             <SpawnConfig
               config={distractor}
@@ -3587,7 +3677,7 @@ export function DetailView({ item, allItems, onItemChange, onBack, universeId, t
               }
             };
             
-            setLocalItem(updatedItem);
+            commitItem(updatedItem);
             setShowTextParserModal(false);
             showToast('✅ Changes applied from text parser', 'success', 2000);
           }}

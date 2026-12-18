@@ -1,13 +1,12 @@
 // Main App Component
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useNavigate, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './infra/auth/AuthContext';
 import { ToastProvider } from './components/Toast/ToastContainer';
 import { GalaxyUniverseView } from './components/GalaxyUniverseView';
 import { GalaxyPlanetView } from './components/GalaxyPlanetView';
 import { Game } from './components/Game';
-import { EditorLayout } from './components/Editor/EditorLayout';
 import { LoginScreen } from './components/Auth/LoginScreen';
 import { ResetPasswordScreen } from './components/Auth/ResetPasswordScreen';
 import { ProtectedRoute } from './components/Auth/ProtectedRoute';
@@ -26,6 +25,10 @@ import type { GameMode } from './types/game.types';
 
 // Initialize SessionManager on app startup
 import '@/infra/utils/SessionManager';
+
+const EditorLayout = lazy(() => import('./components/Editor/EditorLayout').then(module => ({
+  default: module.EditorLayout,
+})));
 
 interface LoadedTheme {
   universe: Universe;
@@ -324,6 +327,16 @@ function LinkStatus({ message, onBack }: { message: string; onBack?: () => void 
   );
 }
 
+function EditorShell() {
+  return (
+    <ProtectedRoute requiresVerification={true}>
+      <Suspense fallback={<div className="editor-layout" style={{ display: 'grid', placeItems: 'center' }}>Editor lädt…</div>}>
+        <Outlet />
+      </Suspense>
+    </ProtectedRoute>
+  );
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -340,46 +353,13 @@ function App() {
             <Route path="/reset-password" element={<ResetPasswordScreen />} />
             
             {/* Editor routes - Protected (requires verification) */}
-            <Route
-              path="/editor"
-              element={
-                <ProtectedRoute requiresVerification={true}>
-                  <EditorLayout />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/editor/:universe"
-              element={
-                <ProtectedRoute requiresVerification={true}>
-                  <EditorLayout />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/editor/:universe/:theme"
-              element={
-                <ProtectedRoute requiresVerification={true}>
-                  <EditorLayout />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/editor/:universe/:theme/:chapter"
-              element={
-                <ProtectedRoute requiresVerification={true}>
-                  <EditorLayout />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/editor/:universe/:theme/:chapter/:itemId"
-              element={
-                <ProtectedRoute requiresVerification={true}>
-                  <EditorLayout />
-                </ProtectedRoute>
-              }
-            />
+            <Route path="/editor" element={<EditorShell />}>
+              <Route index element={<EditorLayout />} />
+              <Route path=":universe" element={<EditorLayout />} />
+              <Route path=":universe/:theme" element={<EditorLayout />} />
+              <Route path=":universe/:theme/:chapter" element={<EditorLayout />} />
+              <Route path=":universe/:theme/:chapter/:itemId" element={<EditorLayout />} />
+            </Route>
             
             {/* Fallback */}
             <Route path="*" element={<Navigate to="/" replace />} />

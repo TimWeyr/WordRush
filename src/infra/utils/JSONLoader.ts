@@ -680,6 +680,21 @@ class JSONLoader {
     }
   }
 
+  invalidateChapterCache(universeId: string, themeId: string, chapterId: string): void {
+    for (const published of [true, false]) {
+      this.cache.delete(`chapter:${universeId}:${themeId}:${chapterId}:${published}:json`);
+      this.cache.delete(`chapter:${universeId}:${themeId}:${chapterId}:${published}:supabase`);
+    }
+    this.cache.delete(`all-items:${universeId}:${themeId}`);
+  }
+
+  /** Remember the chapter the editor just saved, so the next open does not refetch it. */
+  primeChapterCache(universeId: string, themeId: string, chapterId: string, items: Item[], filterPublished = false): void {
+    const source = import.meta.env.VITE_USE_SUPABASE_CONTENT === 'true' ? 'supabase' : 'json';
+    this.cache.set(`chapter:${universeId}:${themeId}:${chapterId}:${filterPublished}:${source}`, items);
+    this.cache.delete(`all-items:${universeId}:${themeId}`);
+  }
+
   // Clear cache
   clearCache(): void {
     this.cache.clear();

@@ -1,12 +1,16 @@
 import { useState, useEffect } from 'react';
 import type { Universe, Theme } from '@/types/content.types';
 import { GradientPicker } from './GradientPicker';
+import { ColorField } from './ColorField';
+import { ColorChainBar, type ChainLevel } from './ColorChainBar';
+import { paintPrimary, resolvedLaser, sameColor, sameGradient, LASER_FALLBACK } from './colorStudio';
 
 interface MetadataEditorProps {
   universe: Universe | null;
   theme: Theme | null;
   chapter: string;
   chapterConfig: any;
+  objectColor?: string;
   onSaveUniverse?: (universe: Universe) => void;
   onSaveTheme?: (theme: Theme) => void;
   onSaveChapter?: (chapterId: string, config: any) => void;
@@ -17,6 +21,7 @@ export function MetadataEditor({
   theme,
   chapter,
   chapterConfig,
+  objectColor,
   onSaveUniverse,
   onSaveTheme,
   onSaveChapter,
@@ -35,20 +40,30 @@ export function MetadataEditor({
     return null;
   }
 
-  const handleUniverseFieldChange = (field: string, value: any) => {
+  const handleUniverseFieldChange = (field: string, value: string | number | undefined) => {
     if (!localUniverse) return;
     setLocalUniverse({
       ...localUniverse,
       [field]: value,
-    });
+    } as Universe);
   };
 
-  const handleThemeFieldChange = (field: string, value: any) => {
+  const handleUniversePrimary = (value: string) => {
+    if (!localUniverse) return;
+    setLocalUniverse(paintPrimary(localUniverse, value));
+  };
+
+  const handleThemeFieldChange = (field: string, value: string | number | undefined) => {
     if (!localTheme) return;
     setLocalTheme({
       ...localTheme,
       [field]: value,
-    });
+    } as Theme);
+  };
+
+  const handleThemePrimary = (value: string) => {
+    if (!localTheme) return;
+    setLocalTheme(paintPrimary(localTheme, value, localUniverse));
   };
 
   const handleChapterFieldChange = (field: string, value: any) => {
@@ -74,6 +89,21 @@ export function MetadataEditor({
         }}>
           🌍 Metadata Editor
         </div>
+
+        <ColorChainBar
+          universe={localUniverse?.colorPrimary || universe?.colorPrimary}
+          theme={localTheme?.colorPrimary || theme?.colorPrimary}
+          chapter={localChapterConfig?.backgroundGradient?.[0] || theme?.backgroundGradient?.[0]}
+          object={objectColor}
+          skyWinner={localChapterConfig?.backgroundGradient?.[0] ? 'chapter' : theme ? 'theme' : 'universe'}
+          onOpen={(level: ChainLevel) => {
+            if (level === 'object') {
+              window.dispatchEvent(new CustomEvent('editor-open-visual'));
+              return;
+            }
+            setActiveSection(level);
+          }}
+        />
 
         {/* Toggle Buttons */}
         <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.5rem' }}>
@@ -146,41 +176,28 @@ export function MetadataEditor({
             </div>
 
             <div className="editor-form-row">
-              <div className="editor-form-group">
-                <label className="editor-form-label">Primary Color</label>
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <input
-                    type="color"
-                    value={localUniverse.colorPrimary}
-                    onChange={(e) => handleUniverseFieldChange('colorPrimary', e.target.value)}
-                    style={{ width: '50px', height: '40px', cursor: 'pointer', borderRadius: '6px' }}
-                  />
-                  <input
-                    type="text"
-                    className="editor-form-input"
-                    value={localUniverse.colorPrimary}
-                    onChange={(e) => handleUniverseFieldChange('colorPrimary', e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="editor-form-group">
-                <label className="editor-form-label">Accent Color</label>
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <input
-                    type="color"
-                    value={localUniverse.colorAccent}
-                    onChange={(e) => handleUniverseFieldChange('colorAccent', e.target.value)}
-                    style={{ width: '50px', height: '40px', cursor: 'pointer', borderRadius: '6px' }}
-                  />
-                  <input
-                    type="text"
-                    className="editor-form-input"
-                    value={localUniverse.colorAccent}
-                    onChange={(e) => handleUniverseFieldChange('colorAccent', e.target.value)}
-                  />
-                </div>
-              </div>
+              <ColorField label="Primary" value={localUniverse.colorPrimary} onChange={handleUniversePrimary} />
+              <ColorField
+                label="Accent"
+                value={localUniverse.colorAccent}
+                origin="eigen"
+                onChange={value => handleUniverseFieldChange('colorAccent', value)}
+              />
+              <ColorField
+                label="Laser"
+                value={localUniverse.laserColor || LASER_FALLBACK}
+                origin={localUniverse.laserColor ? 'eigen' : undefined}
+                onChange={value => handleUniverseFieldChange('laserColor', value)}
+                onReset={localUniverse.laserColor ? () => handleUniverseFieldChange('laserColor', undefined) : undefined}
+              />
             </div>
+            <GradientPicker
+              colors={localUniverse.backgroundGradient?.length ? localUniverse.backgroundGradient : ['#1a237e', '#283593']}
+              onChange={colors => setLocalUniverse({ ...localUniverse, backgroundGradient: colors })}
+              label="Himmel"
+              laser={localUniverse.laserColor || LASER_FALLBACK}
+              objectColor={objectColor}
+            />
 
             <div className="editor-form-group">
               <label className="editor-form-label">Ship Skin (Optional)</label>
@@ -263,41 +280,37 @@ export function MetadataEditor({
             </div>
 
             <div className="editor-form-row">
-              <div className="editor-form-group">
-                <label className="editor-form-label">Primary Color</label>
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <input
-                    type="color"
-                    value={localTheme.colorPrimary}
-                    onChange={(e) => handleThemeFieldChange('colorPrimary', e.target.value)}
-                    style={{ width: '50px', height: '40px', cursor: 'pointer', borderRadius: '6px' }}
-                  />
-                  <input
-                    type="text"
-                    className="editor-form-input"
-                    value={localTheme.colorPrimary}
-                    onChange={(e) => handleThemeFieldChange('colorPrimary', e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="editor-form-group">
-                <label className="editor-form-label">Accent Color</label>
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <input
-                    type="color"
-                    value={localTheme.colorAccent}
-                    onChange={(e) => handleThemeFieldChange('colorAccent', e.target.value)}
-                    style={{ width: '50px', height: '40px', cursor: 'pointer', borderRadius: '6px' }}
-                  />
-                  <input
-                    type="text"
-                    className="editor-form-input"
-                    value={localTheme.colorAccent}
-                    onChange={(e) => handleThemeFieldChange('colorAccent', e.target.value)}
-                  />
-                </div>
-              </div>
+              <ColorField
+                label="Primary"
+                value={localTheme.colorPrimary}
+                origin={localUniverse && sameColor(localTheme.colorPrimary, localUniverse.colorPrimary) ? 'Universum' : 'eigen'}
+                onChange={handleThemePrimary}
+                onReset={localUniverse ? () => handleThemePrimary(localUniverse.colorPrimary) : undefined}
+              />
+              <ColorField
+                label="Accent"
+                value={localTheme.colorAccent}
+                origin={localUniverse && sameColor(localTheme.colorAccent, localUniverse.colorAccent) ? 'Universum' : 'eigen'}
+                onChange={value => handleThemeFieldChange('colorAccent', value)}
+                onReset={localUniverse ? () => handleThemeFieldChange('colorAccent', localUniverse.colorAccent) : undefined}
+              />
+              <ColorField
+                label="Laser"
+                value={resolvedLaser(localTheme.laserColor, localUniverse?.laserColor)}
+                origin={localTheme.laserColor ? 'eigen' : 'Universum'}
+                onChange={value => handleThemeFieldChange('laserColor', value)}
+                onReset={() => handleThemeFieldChange('laserColor', undefined)}
+              />
             </div>
+            <GradientPicker
+              colors={localTheme.backgroundGradient?.length ? localTheme.backgroundGradient : ['#1a237e', '#283593']}
+              onChange={colors => setLocalTheme({ ...localTheme, backgroundGradient: colors })}
+              label="Himmel"
+              laser={resolvedLaser(localTheme.laserColor, localUniverse?.laserColor)}
+              objectColor={objectColor}
+              origin={localUniverse && sameGradient(localTheme.backgroundGradient, localUniverse.backgroundGradient) ? 'Universum' : 'eigen'}
+              onReset={localUniverse ? () => setLocalTheme({ ...localTheme, backgroundGradient: [...localUniverse.backgroundGradient] }) : undefined}
+            />
 
             {onSaveTheme && (
               <button
@@ -398,9 +411,13 @@ export function MetadataEditor({
             </div>
 
             <GradientPicker
-              colors={localChapterConfig?.backgroundGradient || ['#1a237e', '#283593']}
+              colors={localChapterConfig?.backgroundGradient || theme?.backgroundGradient || ['#1a237e', '#283593']}
               onChange={(colors) => handleChapterFieldChange('backgroundGradient', colors)}
-              label="🎨 Background Gradient"
+              label="Himmel"
+              laser={resolvedLaser(theme?.laserColor, universe?.laserColor)}
+              objectColor={objectColor}
+              origin={theme && sameGradient(localChapterConfig?.backgroundGradient, theme.backgroundGradient) ? 'Thema' : 'eigen'}
+              onReset={theme ? () => handleChapterFieldChange('backgroundGradient', [...theme.backgroundGradient]) : undefined}
             />
 
             {onSaveChapter && (

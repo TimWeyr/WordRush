@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import type { CorrectEntry, DistractorEntry } from '@/types/content.types';
+import { SpawnStage } from './SpawnStage';
 
 interface SpawnConfigProps {
   config: CorrectEntry | DistractorEntry;
@@ -9,8 +11,15 @@ interface SpawnConfigProps {
 const BEHAVIORS = ['linear_inward', 'seek_center', 'wave', 'zigzag', 'spiral', 'bounce'];
 
 export function SpawnConfig({ config, onChange, label }: SpawnConfigProps) {
-  const handleChange = (field: string, value: any) => {
-    onChange({ ...config, [field]: value });
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (!live) return;
+    const stop = () => setLive(false);
+    window.addEventListener('pointerup', stop);
+    return () => window.removeEventListener('pointerup', stop);
+  }, [live]);
+  const handleChange = (field: string, value: number | string) => {
+    onChange({ ...config, [field]: value } as CorrectEntry | DistractorEntry);
   };
 
   return (
@@ -26,8 +35,22 @@ export function SpawnConfig({ config, onChange, label }: SpawnConfigProps) {
         </div>
       )}
 
+      <SpawnStage
+        spawnPosition={config.spawnPosition}
+        spawnSpread={config.spawnSpread}
+        speed={config.speed}
+        behavior={config.behavior || 'linear_inward'}
+        live={live}
+      />
+
       {/* Row 1: Position, Spread, Speed (alle 30% breit) */}
-      <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.75rem' }}>
+      <div
+        style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.75rem' }}
+        onPointerDown={event => {
+          const target = event.target;
+          if (target instanceof HTMLInputElement && target.type === 'range') setLive(true);
+        }}
+      >
         <div style={{ flex: '0 0 30%', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
           <span style={{ fontSize: '0.75rem', opacity: 0.7 }}>📍 Position: {(config.spawnPosition * 100).toFixed(0)}%</span>
           <input

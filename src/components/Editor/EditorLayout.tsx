@@ -7,11 +7,46 @@ import { TableView } from './TableView';
 import { DetailView } from './DetailView';
 import { ValidationPanel } from './ValidationPanel';
 import { MetadataEditor } from './MetadataEditor';
+import { CommandPalette, type PaletteCommand } from './CommandPalette';
+import { ChapterFilmstrip } from './ChapterFilmstrip';
+import { PlayDock } from './PlayDock';
 import { useToast } from '../Toast/ToastContainer';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { jsonWriter } from '@/infra/utils/JSONWriter';
 import type { Universe, Theme, Item } from '@/types/content.types';
+import { setByPath } from './setByPath';
+import { roleColors } from './colorStudio';
 import './Editor.css';
+
+function dirtyItemIds(baseline: Map<string, Item>, current: readonly Item[]): Item[] {
+  return current.filter(item => baseline.get(item.id) !== item);
+}
+
+async function saveItems(items: readonly Item[], fallbackChapterId: string): Promise<string[]> {
+  const errors: string[] = [];
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(4, items.length) }, async () => {
+    while (cursor < items.length) {
+      const item = items[cursor];
+      cursor += 1;
+      const chapterId = item.chapter || fallbackChapterId;
+      const result = await jsonWriter.saveItem('', '', chapterId, item);
+      if (!result.success) errors.push(`${item.id}: ${result.error || 'Unbekannter Fehler'}`);
+    }
+  });
+  await Promise.all(workers);
+  return errors;
+}
+
+function playSearch(universeId: string, themeId: string, chapterId: string, itemId?: string): string {
+  const params = new URLSearchParams();
+  params.set('universe', universeId);
+  params.set('theme', themeId);
+  params.append('chapter', chapterId);
+  if (itemId) params.set('item', itemId);
+  params.set('editorDock', '1');
+  return `/?${params.toString()}`;
+}
 
 function EditorLayoutContent() {
   const navigate = useNavigate();
@@ -28,6 +63,16 @@ function EditorLayoutContent() {
   const [loadingProgress, setLoadingProgress] = useState<{ current: number; total: number; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [loadRevision, setLoadRevision] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [playUrl, setPlayUrl] = useState<string | null>(null);
+  const [hitFlash, setHitFlash] = useState<{ word: string; kind: 'correct' | 'distractor' } | null>(null);
+  const [pickedHit, setPickedHit] = useState<{ word: string; kind: 'correct' | 'distractor' } | null>(null);
+  const [colorSuit, setColorSuit] = useState<'author' | 'play'>(() => (
+    localStorage.getItem('editorColorSuit') === 'play' ? 'play' : 'author'
+  ));
+  const baselineRef = useRef<Map<string, Item>>(new Map());
+  const draftSink = useRef<Item[]>([]);
 
   const isEditorMobile = useEditorMobile();
   const metadataInitiallyOpen = useEditorMobileSectionInitiallyOpen();
@@ -85,17 +130,31 @@ function EditorLayoutContent() {
 
   // Load data when params change
   useEffect(() => {
-    console.log('🟣 [EditorLayout] URL params changed:');
-    console.log('🟣 universeParam:', universeParam);
-    console.log('🟣 themeParam:', themeParam);
-    console.log('🟣 chapterParam:', chapterParam);
-    
     if (universeParam && themeParam && chapterParam) {
-      console.log('✅ All params present, loading chapter data...');
-      loadChapterData(universeParam, themeParam, chapterParam);
-    } else {
-      console.warn('⚠️ Missing URL params - cannot load chapter');
+      void loadChapterData(universeParam, themeParam, chapterParam);
+      return;
     }
+    if (!universeParam) return;
+    let cancelled = false;
+    void (async () => {
+      const universe = await jsonLoader.loadUniverse(universeParam);
+      if (cancelled || !universe) return;
+      setSelectedUniverse(universe);
+      if (!themeParam) {
+        setSelectedTheme(null);
+        setSelectedChapter('');
+        setItems([]);
+        return;
+      }
+      const theme = await jsonLoader.loadTheme(universeParam, themeParam);
+      if (cancelled || !theme) return;
+      setSelectedTheme(theme);
+      setSelectedChapter('');
+      setItems([]);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [universeParam, themeParam, chapterParam]);
 
   // Set selected item when itemId param changes
@@ -122,44 +181,26 @@ function EditorLayoutContent() {
   };
 
   const loadChapterData = async (universeId: string, themeId: string, chapterId: string) => {
-    console.log('🟢 [EditorLayout] loadChapterData() called with:');
-    console.log('🟢 universeId:', universeId);
-    console.log('🟢 themeId:', themeId);
-    console.log('🟢 chapterId:', chapterId);
-    
     setLoading(true);
     setLoadingProgress({ current: 0, total: 0, message: 'Loading chapter data...' });
     try {
-      // Load universe
-      console.log('📖 Loading universe:', universeId);
       const universe = await jsonLoader.loadUniverse(universeId);
       if (!universe) throw new Error(`Universe ${universeId} not found`);
-      console.log('✅ Universe loaded:', universe.id);
       setSelectedUniverse(universe);
 
-      // Load theme
-      console.log('📖 Loading theme:', themeId);
       const theme = await jsonLoader.loadTheme(universeId, themeId);
       if (!theme) throw new Error(`Theme ${themeId} not found`);
-      console.log('✅ Theme loaded:', theme.id);
       setSelectedTheme(theme);
-
-      console.log('✅ Chapter set:', chapterId);
       setSelectedChapter(chapterId);
 
-      // Draft functionality removed - all data is loaded from Supabase directly
-      // No LocalStorage caching needed
-
-      // Load chapter items (including unpublished for editing)
-      console.log('📖 [EditorLayout] Loading chapter items...');
       const loadedItems = await jsonLoader.loadChapter(universeId, themeId, chapterId, false);
-      console.log(`✅ [EditorLayout] Loaded ${loadedItems.length} items`);
-      console.log(`   Item IDs from DB:`, loadedItems.map(i => i.id));
-      console.log(`   Current items in state:`, items.map(i => i.id));
+      baselineRef.current = new Map(loadedItems.map(item => [item.id, item]));
+      draftSink.current = loadedItems;
       setItems(loadedItems);
       setHasUnsavedChanges(false);
+      setLoadRevision(revision => revision + 1);
     } catch (error) {
-      console.error('❌ Failed to load chapter data:', error);
+      console.error('Failed to load chapter data:', error);
       showToast(`Failed to load chapter: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
     } finally {
       setLoading(false);
@@ -377,95 +418,73 @@ function EditorLayoutContent() {
   };
 
   const handleSave = async () => {
-    console.log('🔵 [EditorLayout] handleSave() CALLED!');
-    console.log('🔵 viewMode:', viewMode);
-    console.log('🔵 selectedUniverse:', selectedUniverse?.id);
-    console.log('🔵 selectedTheme:', selectedTheme?.id);
-    console.log('🔵 selectedChapter:', selectedChapter);
-    console.log('🔵 selectedItemId:', selectedItemId);
-    console.log('🔵 items.length:', items.length);
-    
-    if (!selectedUniverse || !selectedTheme || !selectedChapter) {
-      console.warn('⚠️ [EditorLayout] Save aborted - missing selection!');
-      return;
-    }
+    if (!selectedUniverse || !selectedTheme) return;
+    const source = viewMode === 'table'
+      ? (draftSink.current.length > 0 ? draftSink.current : items)
+      : items;
+    const chapterId = selectedChapter || source.find(item => item.chapter)?.chapter || '';
+    if (!chapterId && viewMode === 'detail') return;
 
-    console.log('🟢 [EditorLayout] All checks passed, starting save...');
     setSaving(true);
     try {
-      // In Detail View: Save only the current item
       if (viewMode === 'detail' && selectedItemId) {
-        const currentItem = items.find(i => i.id === selectedItemId);
+        const currentItem = source.find(item => item.id === selectedItemId);
         if (!currentItem) {
-          showToast('❌ Item not found', 'error');
+          showToast('Item nicht gefunden', 'error');
           return;
         }
-
-        console.log(`💾 [EditorLayout] Saving single item: ${currentItem.id} to Supabase...`);
-        console.log('💾 Universe:', selectedUniverse.id);
-        console.log('💾 Theme:', selectedTheme.id);
-        console.log('💾 Chapter:', selectedChapter);
-        
-        const result = await jsonWriter.saveItem(
-          selectedUniverse.id,
-          selectedTheme.id,
-          selectedChapter,
-          currentItem
-        );
-
-        console.log('💾 Save result:', result);
-
+        const itemChapter = currentItem.chapter || chapterId;
+        const result = await jsonWriter.saveItem(selectedUniverse.id, selectedTheme.id, itemChapter, currentItem);
         if (result.success) {
-          setHasUnsavedChanges(false);
-          showToast(`✅ Item ${currentItem.id} saved successfully!`, 'success');
+          baselineRef.current.set(currentItem.id, currentItem);
+          jsonLoader.invalidateChapterCache(selectedUniverse.id, selectedTheme.id, itemChapter);
+          jsonLoader.primeChapterCache(selectedUniverse.id, selectedTheme.id, itemChapter, source);
+          setHasUnsavedChanges(dirtyItemIds(baselineRef.current, source).length > 0);
+          showToast(`Item ${currentItem.id} gespeichert`, 'success');
         } else {
-          showToast(
-            `❌ Failed to save item: ${result.error || 'Unknown error'}`,
-            'error'
-          );
-          console.warn('❌ Save error:', result.error);
+          showToast(`Speichern fehlgeschlagen: ${result.error || 'Unbekannter Fehler'}`, 'error');
         }
+        return;
+      }
+
+      const dirty = dirtyItemIds(baselineRef.current, source);
+      if (dirty.length === 0) {
+        setHasUnsavedChanges(false);
+        showToast('Keine geänderten Runden', 'info', 1600);
+        return;
+      }
+      const errors = await saveItems(dirty, chapterId);
+      if (errors.length === 0) {
+        for (const item of dirty) baselineRef.current.set(item.id, item);
+        const chapters = new Set(dirty.map(item => item.chapter || chapterId));
+        for (const id of chapters) {
+          jsonLoader.invalidateChapterCache(selectedUniverse.id, selectedTheme.id, id);
+          const chapterItems = source.filter(item => (item.chapter || chapterId) === id);
+          if (chapterItems.length > 0) {
+            jsonLoader.primeChapterCache(selectedUniverse.id, selectedTheme.id, id, chapterItems);
+          }
+        }
+        setItems(source.slice());
+        setHasUnsavedChanges(false);
+        showToast(`${dirty.length} ${dirty.length === 1 ? 'Runde' : 'Runden'} gespeichert`, 'success');
       } else {
-        // Table View: Save all items (batch operation)
-        console.log(`💾 [EditorLayout] Saving ${items.length} items to Supabase...`);
-        console.log('💾 Universe:', selectedUniverse.id);
-        console.log('💾 Theme:', selectedTheme.id);
-        console.log('💾 Chapter:', selectedChapter);
-        
-        const result = await jsonWriter.saveChapter(
-          selectedUniverse.id,
-          selectedTheme.id,
-          selectedChapter,
-          items
-        );
-
-        console.log('💾 Save result:', result);
-
-        if (result.success) {
-          setHasUnsavedChanges(false);
-          showToast(`✅ ${items.length} items saved successfully!`, 'success');
-        } else {
-          // Partial success - some items failed
-          const errorCount = result.errors.length;
-          const successCount = items.length - errorCount;
-          showToast(
-            `⚠️ Saved ${successCount}/${items.length} items. ${errorCount} failed.`,
-            'warning'
-          );
-          console.warn('❌ Save errors:', result.errors);
+        const failed = new Set(errors.map(error => error.split(':')[0]));
+        for (const item of dirty) {
+          if (!failed.has(item.id)) baselineRef.current.set(item.id, item);
         }
+        setHasUnsavedChanges(true);
+        showToast(`Gespeichert ${dirty.length - errors.length}/${dirty.length}. ${errors.length} fehlgeschlagen.`, 'warning');
       }
     } catch (error) {
-      console.error('❌ [EditorLayout] Failed to save:', error);
-      showToast(
-        `❌ Failed to save: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        'error'
-      );
+      console.error('Failed to save:', error);
+      showToast(`Speichern fehlgeschlagen: ${error instanceof Error ? error.message : 'Unbekannter Fehler'}`, 'error');
     } finally {
-      console.log('🔵 [EditorLayout] setSaving(false)');
       setSaving(false);
     }
   };
+
+  const saveRef = useRef(handleSave);
+  saveRef.current = handleSave;
 
   const handleDiscard = () => {
     if (!selectedUniverse || !selectedTheme || !selectedChapter) return;
@@ -483,27 +502,126 @@ function EditorLayoutContent() {
   };
 
   const handleItemsChange = (updatedItems: Item[]) => {
+    draftSink.current = updatedItems;
     setItems(updatedItems);
-    setHasUnsavedChanges(true);
+    setHasUnsavedChanges(dirtyItemIds(baselineRef.current, updatedItems).length > 0);
   };
 
-  const handlePlayChapter = () => {
+  const openPlay = (itemId?: string) => {
     if (!selectedUniverse || !selectedTheme || !selectedChapter) return;
-    
-    // Open game in new window with current chapter
-    const gameUrl = `/?universe=${selectedUniverse.id}&theme=${selectedTheme.id}`;
-    window.open(gameUrl, '_blank', 'noopener,noreferrer');
-    showToast(`🎮 Opening game for ${selectedUniverse.name} - ${selectedTheme.name}`, 'info', 2000);
+    setPlayUrl(playSearch(selectedUniverse.id, selectedTheme.id, selectedChapter, itemId));
   };
 
+  const handlePlayChapter = () => openPlay();
   const handlePlayItem = () => {
-    if (!selectedUniverse || !selectedTheme || !selectedChapter || !selectedItemId) return;
-    
-    // Open game in new window with specific item
-    const gameUrl = `/?universe=${selectedUniverse.id}&theme=${selectedTheme.id}`;
-    window.open(gameUrl, '_blank', 'noopener,noreferrer');
-    showToast(`🎮 Opening game for item ${selectedItemId}`, 'info', 2000);
+    if (selectedItemId) openPlay(selectedItemId);
   };
+
+  useEffect(() => {
+    const onLeave = (event: BeforeUnloadEvent) => {
+      if (!hasUnsavedChanges) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onLeave);
+    return () => window.removeEventListener('beforeunload', onLeave);
+  }, [hasUnsavedChanges]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        void saveRef.current();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen(open => !open);
+        return;
+      }
+      if (event.key === 'Escape') setPlayUrl(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as { source?: string; type?: string; kind?: string; word?: string } | null;
+      if (!data || data.source !== 'wordrush' || data.type !== 'hit') return;
+      const kind = data.kind === 'distractor' ? 'distractor' : 'correct';
+      const pick = { word: data.word || '', kind };
+      setHitFlash(pick);
+      if (pick.word) setPickedHit(pick);
+      window.setTimeout(() => setHitFlash(current => (current?.word === pick.word ? null : current)), 700);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  const paletteCommands: PaletteCommand[] = [
+    { id: 'save', label: 'Speichern', hint: 'Strg+S', run: () => { void saveRef.current(); } },
+    { id: 'discard', label: 'Änderungen verwerfen', run: handleDiscard },
+    { id: 'play-chapter', label: 'Kapitel spielen', run: handlePlayChapter },
+    {
+      id: 'recolor-roles',
+      label: 'Farben: Correct auf Accent, Distraktoren daneben',
+      run: () => {
+        if (!selectedTheme) return;
+        const roles = roleColors(selectedTheme.colorPrimary, selectedTheme.colorAccent);
+        handleItemsChange(items.map(item => ({
+          ...item,
+          base: { ...item.base, visual: { ...item.base.visual, color: roles.base } },
+          correct: item.correct.map(entry => ({ ...entry, visual: { ...entry.visual, color: roles.correct } })),
+          distractors: item.distractors.map(entry => ({ ...entry, visual: { ...entry.visual, color: roles.distractor } })),
+        })));
+      },
+    },
+  ];
+  if (selectedItemId) {
+    paletteCommands.push({ id: 'play-item', label: `Runde spielen · ${selectedItemId}`, run: handlePlayItem });
+  }
+  paletteCommands.push({
+    id: 'parser',
+    label: 'Text-Parser öffnen',
+    run: () => window.dispatchEvent(new CustomEvent('editor-open-parser')),
+  });
+  for (const universe of universes) {
+    paletteCommands.push({
+      id: `universe:${universe.id}`,
+      label: universe.name || universe.id,
+      hint: 'Universum',
+      run: () => { void handleUniverseChange(universe.id); },
+    });
+  }
+  for (const themeId of selectedUniverse?.themes ?? []) {
+    paletteCommands.push({
+      id: `theme:${themeId}`,
+      label: themeId === selectedTheme?.id ? (selectedTheme.name || themeId) : themeId,
+      hint: 'Thema',
+      run: () => { void handleThemeChange(themeId); },
+    });
+  }
+  if (selectedTheme) {
+    for (const chapterId of Object.keys(selectedTheme.chapters)) {
+      const title = selectedTheme.chapters[chapterId]?.title || chapterId;
+      paletteCommands.push({
+        id: `chapter:${chapterId}`,
+        label: title,
+        hint: 'Kapitel',
+        run: () => { void handleChapterChange(chapterId); },
+      });
+    }
+  }
+  for (const item of items) {
+    paletteCommands.push({
+      id: `item:${item.id}`,
+      label: `${item.id} · ${item.base.word || 'ohne Wort'}`,
+      hint: 'Runde',
+      run: () => handleItemSelect(item.id),
+    });
+  }
 
   if (loading) {
     return (
@@ -557,17 +675,28 @@ function EditorLayoutContent() {
 
   return (
     <div
-      className={`editor-layout${isEditorMobile && editorScrollChromeHidden ? ' editor-layout--mobile-chrome-hidden' : ''}`}
+      className={`editor-layout editor-layout--${colorSuit}${isEditorMobile && editorScrollChromeHidden ? ' editor-layout--mobile-chrome-hidden' : ''}`}
       style={{
-      '--theme-primary': selectedTheme?.colorPrimary || selectedUniverse?.colorPrimary || '#2196F3',
-      '--theme-accent': selectedTheme?.colorAccent || selectedUniverse?.colorAccent || '#64B5F6',
-    } as CSSProperties}
+        '--theme-primary': colorSuit === 'play'
+          ? (selectedTheme?.colorPrimary || selectedUniverse?.colorPrimary || '#2196F3')
+          : '#243044',
+        '--theme-accent': colorSuit === 'play'
+          ? (selectedTheme?.colorAccent || selectedUniverse?.colorAccent || '#64B5F6')
+          : '#3d4f66',
+        '--editor-sky-0': colorSuit === 'play'
+          ? (selectedTheme?.chapters[selectedChapter]?.backgroundGradient?.[0] || selectedTheme?.backgroundGradient?.[0] || selectedUniverse?.backgroundGradient?.[0] || '#1a237e')
+          : '#0e1422',
+        '--editor-sky-1': colorSuit === 'play'
+          ? (selectedTheme?.chapters[selectedChapter]?.backgroundGradient?.[1] || selectedTheme?.backgroundGradient?.[1] || selectedUniverse?.backgroundGradient?.[1] || '#0a0e1a')
+          : '#0a0e1a',
+      } as CSSProperties}
     >
       <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
         <EditorHeader
           universe={selectedUniverse}
           theme={selectedTheme}
           chapter={selectedChapter}
+          chapterColor={selectedTheme?.chapters[selectedChapter]?.backgroundGradient?.[0]}
           hasUnsavedChanges={hasUnsavedChanges}
           saving={saving}
           onSave={handleSave}
@@ -575,6 +704,19 @@ function EditorLayoutContent() {
           onPlayChapter={handlePlayChapter}
           onPlayItem={viewMode === 'detail' ? handlePlayItem : undefined}
           onBack={() => navigate('/')}
+          onOpenEditor={() => navigate('/editor')}
+          onOpenUniverse={() => {
+            if (selectedUniverse) navigate(`/editor/${selectedUniverse.id}`);
+          }}
+          onOpenTheme={() => {
+            if (selectedUniverse && selectedTheme) navigate(`/editor/${selectedUniverse.id}/${selectedTheme.id}`);
+          }}
+          onOpenChapter={handleBackToTable}
+          colorSuit={colorSuit}
+          onColorSuit={(suit) => {
+            setColorSuit(suit);
+            localStorage.setItem('editorColorSuit', suit);
+          }}
         />
 
         <div className="editor-body">
@@ -592,9 +734,12 @@ function EditorLayoutContent() {
           onCreateTheme={handleCreateTheme}
           onCreateChapter={handleCreateChapter}
           onLoadAllThemeItems={(themeItems) => {
-            // Load all theme items into TableView
+            baselineRef.current = new Map(themeItems.map(item => [item.id, item]));
+            draftSink.current = themeItems;
             setItems(themeItems);
-            setSelectedChapter(''); // Clear chapter selection since we're showing all theme items
+            setHasUnsavedChanges(false);
+            setLoadRevision(revision => revision + 1);
+            setSelectedChapter('');
             showToast(`📊 Showing ${themeItems.length} items from entire theme`, 'info', 2000);
           }}
         />
@@ -639,6 +784,7 @@ function EditorLayoutContent() {
                   theme={selectedTheme}
                   chapter={selectedChapter}
                   chapterConfig={selectedTheme?.chapters[selectedChapter]}
+                  objectColor={(items.find(item => item.id === selectedItemId) || items[0])?.base.visual.color}
                   onSaveUniverse={async (updated) => {
                     console.log('💾 [EditorLayout] Save Universe:', updated);
                     try {
@@ -711,12 +857,32 @@ function EditorLayoutContent() {
                 />
                 )}
 
+                {items.length > 0 && (
+                  <ChapterFilmstrip
+                    items={items}
+                    activeId={selectedItemId}
+                    accent={selectedTheme?.chapters[selectedChapter]?.backgroundGradient?.[0] || selectedTheme?.colorPrimary || '#4a90e2'}
+                    onSelect={handleItemSelect}
+                  />
+                )}
+
                 {/* Items Editor - Show TableView when chapter is selected OR when items are loaded */}
                 {(selectedChapter || items.length > 0) && selectedTheme && selectedUniverse ? (
                   viewMode === 'table' ? (
                     <TableView
                       items={items}
                       onItemsChange={handleItemsChange}
+                      onEditing={() => setHasUnsavedChanges(true)}
+                      onPersisted={item => {
+                        baselineRef.current.set(item.id, item);
+                        if (selectedUniverse && selectedTheme) {
+                          jsonLoader.invalidateChapterCache(selectedUniverse.id, selectedTheme.id, item.chapter || selectedChapter);
+                        }
+                        const source = draftSink.current.length > 0 ? draftSink.current : items;
+                        setHasUnsavedChanges(dirtyItemIds(baselineRef.current, source).length > 0);
+                      }}
+                      loadRevision={loadRevision}
+                      draftSink={draftSink}
                       onItemSelect={handleItemSelect}
                       chapterId={selectedChapter}
                       themeId={selectedTheme?.id}
@@ -735,6 +901,9 @@ function EditorLayoutContent() {
                       universeId={selectedUniverse?.id}
                       theme={selectedTheme}
                       chapterId={selectedChapter}
+                      universeThemeIds={selectedUniverse.themes}
+                      loadRevision={loadRevision}
+                      hitFlash={hitFlash}
                     />
                   )
                 ) : (
@@ -766,6 +935,34 @@ function EditorLayoutContent() {
           )}
         </div>
       </div>
+      {paletteOpen ? <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} /> : null}
+      {playUrl ? (
+        <PlayDock
+          url={playUrl}
+          hit={hitFlash}
+          onClose={() => setPlayUrl(null)}
+          onSampleSky={pickedHit ? () => {
+            const sky = selectedTheme?.chapters[selectedChapter]?.backgroundGradient?.[0]
+              || selectedTheme?.backgroundGradient?.[0]
+              || '#1a237e';
+            if (viewMode === 'detail') {
+              window.dispatchEvent(new CustomEvent('editor-paint-entry', {
+                detail: { word: pickedHit.word, kind: pickedHit.kind, color: sky },
+              }));
+              return;
+            }
+            handleItemsChange(items.map(item => {
+              const entries = pickedHit.kind === 'correct' ? item.correct : item.distractors;
+              const index = entries.findIndex(entry => entry.entry.word === pickedHit.word);
+              if (index < 0) return item;
+              const path = pickedHit.kind === 'correct'
+                ? `correct[${index}].visual.color`
+                : `distractors[${index}].visual.color`;
+              return setByPath(item, path, sky);
+            }));
+          } : undefined}
+        />
+      ) : null}
     </div>
   );
 }

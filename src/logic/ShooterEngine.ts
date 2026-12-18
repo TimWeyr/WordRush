@@ -965,6 +965,13 @@ export class ShooterEngine {
     obj: CorrectObject | DistractorObject,
     scoreChange: number
   ): void {
+    if (typeof window !== 'undefined' && window.parent !== window) {
+      const kind = eventType.startsWith('distractor') ? 'distractor' : 'correct';
+      window.parent.postMessage(
+        { source: 'wordrush', type: 'hit', kind, word: obj.word, eventType },
+        window.location.origin,
+      );
+    }
     const now = performance.now();
     const timestamp = new Date().toISOString();
     const spawnTimestamp = obj.spawnTime;

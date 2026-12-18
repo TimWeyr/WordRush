@@ -1,11 +1,19 @@
 import { useState, useRef, useEffect } from 'react';
 import type { VisualConfig as VisualConfigType } from '@/types/content.types';
+import { feedbackColor } from '@/core/feedbackPaint';
+import { contrastRatio } from './colorStudio';
 
 interface VisualConfigProps {
   config: VisualConfigType;
   onChange: (config: VisualConfigType) => void;
   label?: string;
   showPreview?: boolean;
+  palette?: string[];
+  sky?: string;
+  role?: 'base' | 'correct' | 'distractor';
+  word?: string;
+  warm?: boolean;
+  picked?: boolean;
 }
 
 const SHAPE_VARIANTS = [
@@ -28,7 +36,18 @@ const THEME_COLORS = [
   '#795548', // Brown
 ];
 
-export function VisualConfig({ config, onChange, label, showPreview = true }: VisualConfigProps) {
+export function VisualConfig({
+  config,
+  onChange,
+  label,
+  showPreview = true,
+  palette,
+  sky,
+  role = 'base',
+  word,
+  warm = false,
+  picked = false,
+}: VisualConfigProps) {
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [customColor, setCustomColor] = useState(config.color || '#2196F3');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -39,11 +58,16 @@ export function VisualConfig({ config, onChange, label, showPreview = true }: Vi
     }
   }, [config, showPreview]);
 
-  const handleChange = (field: keyof VisualConfigType, value: any) => {
-    onChange({
-      ...config,
-      [field]: value,
-    });
+  const swatches = palette && palette.length > 0 ? palette : THEME_COLORS;
+  const paintResult = role === 'distractor' ? 'incorrect' : 'correct';
+  const learningBody = feedbackColor({ result: paintResult, surface: 'body', mode: 'lernmodus', contentColor: config.color });
+  const shooterBody = role === 'base'
+    ? (config.color || '#2196F3')
+    : feedbackColor({ result: paintResult, surface: 'body', mode: 'shooter', contentColor: config.color });
+  const skyContrast = sky ? contrastRatio(config.color || '#2196F3', sky) : null;
+
+  const handleChange = (field: keyof VisualConfigType, value: VisualConfigType[keyof VisualConfigType]) => {
+    onChange({ ...config, [field]: value } as VisualConfigType);
   };
 
   const drawPreview = () => {
@@ -198,6 +222,7 @@ export function VisualConfig({ config, onChange, label, showPreview = true }: Vi
           {/* Color Picker Button */}
           <div style={{ position: 'relative' }}>
             <div
+              className={`${picked ? 'editor-color-picked' : ''}${warm && role === 'correct' ? ' editor-warm-dot' : ''}`}
               style={{
                 width: '50px',
                 height: '50px',
@@ -227,11 +252,11 @@ export function VisualConfig({ config, onChange, label, showPreview = true }: Vi
                 boxShadow: '0 4px 12px rgba(0, 0, 0, 0.5)',
                 minWidth: '200px',
               }}>
-                <div style={{ fontSize: '0.85rem', marginBottom: '0.5rem', opacity: 0.7 }}>Theme Colors</div>
+                <div style={{ fontSize: '0.85rem', marginBottom: '0.5rem', opacity: 0.7 }}>{palette ? 'Thema' : 'Palette'}</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.5rem', marginBottom: '1rem' }}>
-                  {THEME_COLORS.map(color => (
+                  {swatches.map((color, index) => (
                     <div
-                      key={color}
+                      key={`${color}-${index}`}
                       style={{
                         width: '40px',
                         height: '40px',
@@ -384,6 +409,59 @@ export function VisualConfig({ config, onChange, label, showPreview = true }: Vi
           />
         )}
       </div>
+      {sky ? (
+        <div className="editor-dual-paint">
+          <PaintFace
+            label="Lernmodus"
+            body={learningBody}
+            sky={sky}
+            word={word || 'Wort'}
+            note={role === 'base' ? undefined : 'Objektfarbe wird hier nicht gezeichnet'}
+            stored={config.color}
+          />
+          <PaintFace
+            label="Shooter"
+            body={shooterBody}
+            sky={sky}
+            word={word || 'Wort'}
+            warn={warm && role === 'correct'}
+            contrast={skyContrast}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PaintFace({
+  label,
+  body,
+  sky,
+  word,
+  note,
+  stored,
+  warn = false,
+  contrast,
+}: {
+  label: string;
+  body: string;
+  sky: string;
+  word: string;
+  note?: string;
+  stored?: string;
+  warn?: boolean;
+  contrast?: number | null;
+}) {
+  return (
+    <div className="editor-paint-face" style={{ background: sky }}>
+      <div className="editor-paint-face-label">{label}</div>
+      <div className="editor-paint-orb" style={{ background: body }}>
+        {stored && stored.toLowerCase() !== body.toLowerCase() ? <span style={{ background: stored }} /> : null}
+        {word}
+      </div>
+      {note ? <div className="editor-paint-note">{note}</div> : null}
+      {warn ? <div className="editor-paint-note editor-paint-note--warn">Wärmer als ein Distraktor</div> : null}
+      {contrast != null && contrast < 2 ? <div className="editor-paint-note editor-paint-note--warn">Wenig Kontrast zur Spielfläche</div> : null}
     </div>
   );
 }

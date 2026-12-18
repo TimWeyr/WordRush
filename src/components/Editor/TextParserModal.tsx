@@ -559,11 +559,29 @@ export function TextParserModal({ isOpen, onClose, onSave, chapterId, initialIte
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Tab') {
+      const info = getCursorInfo(e.currentTarget);
+      if (!info || info.lineType === 'comment' || info.lineType === 'tags') return;
+      if (info.hasTooManyFields || info.actualPipeCount >= info.fieldNames.length - 1) {
+        if (info.hasTooManyFields) e.preventDefault();
+        return;
+      }
+      e.preventDefault();
+      const textarea = e.currentTarget;
+      const pos = textarea.selectionStart;
+      const insert = ' | ';
+      const next = text.slice(0, pos) + insert + text.slice(pos);
+      setText(next);
+      window.requestAnimationFrame(() => {
+        textarea.selectionStart = pos + insert.length;
+        textarea.selectionEnd = pos + insert.length;
+        setCursorInfo(getCursorInfo(textarea));
+      });
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
-      // Auto-validate on Enter (new line)
       setTimeout(() => handleValidate(), 100);
     }
-    // Update cursor info on key press
     setTimeout(() => handleCursorChange(e), 0);
   };
 
@@ -696,6 +714,7 @@ export function TextParserModal({ isOpen, onClose, onSave, chapterId, initialIte
         style={{
           background: 'rgba(0, 0, 0, 0.5)',
           border: hasTooManyFields ? '1px solid rgba(255, 152, 0, 0.5)' : '1px solid rgba(255, 255, 255, 0.2)',
+          animation: hasTooManyFields ? 'editor-shake 0.35s ease' : undefined,
           borderRadius: '8px',
           padding: '0.75rem 1rem',
           marginBottom: '1rem',
@@ -765,6 +784,9 @@ export function TextParserModal({ isOpen, onClose, onSave, chapterId, initialIte
             ⚠ Nur {expectedFieldCount} Feld{expectedFieldCount > 1 ? 'er' : ''} erwartet: {fieldNames.join(', ')}. Zusätzliche Felder werden ignoriert.
           </div>
         )}
+        {!hasTooManyFields && fieldIndex < fieldNames.length - 1 && (
+          <div className="editor-ghost-chip">Tab · {fieldNames[fieldIndex + 1]}</div>
+        )}
       </div>
     );
   };
@@ -796,8 +818,8 @@ export function TextParserModal({ isOpen, onClose, onSave, chapterId, initialIte
           background: 'linear-gradient(135deg, #1a1f35 0%, #0a0e1a 100%)',
           borderRadius: '16px',
           padding: '2rem',
-          width: '80%',
-          maxWidth: '900px',
+          width: 'min(1100px, 94vw)',
+          maxWidth: '1100px',
           height: '90vh',
           maxHeight: '90vh',
           display: 'flex',
@@ -833,6 +855,7 @@ export function TextParserModal({ isOpen, onClose, onSave, chapterId, initialIte
         {renderFormatHint()}
 
         {/* Textarea */}
+        <div className="editor-parser-split">
         <textarea
           ref={textareaRef}
           value={text}
@@ -878,6 +901,28 @@ l. 2`}
             marginBottom: '1rem',
           }}
         />
+        <aside className="editor-parser-preview" aria-label="Runde aus dem Text">
+          {(() => {
+            const parsed = parseText(text);
+            const rounds = parsed.data ?? [];
+            if (rounds.length === 0) return <p className="editor-parser-empty">Die Runde setzt sich hier zusammen.</p>;
+            return rounds.slice(0, 3).map((round, index) => (
+              <article key={`${round.rid || round.base}-${index}`} className="editor-parser-card">
+                <header>{round.rid || `Runde ${index + 1}`} · {round.base || '—'}</header>
+                {round.baseContext ? <p>{round.baseContext}</p> : null}
+                <ul>
+                  {round.corrects.map((correct, correctIndex) => (
+                    <li key={`c-${correctIndex}`} className="editor-parser-correct">{correct.word || '—'}</li>
+                  ))}
+                  {round.distractors.map((distractor, distractorIndex) => (
+                    <li key={`d-${distractorIndex}`} className="editor-parser-distractor">{distractor.word || '—'}</li>
+                  ))}
+                </ul>
+              </article>
+            ));
+          })()}
+        </aside>
+        </div>
 
         {/* Error Display */}
         {errors.length > 0 && (

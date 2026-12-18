@@ -1,19 +1,25 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import type { Item, Theme } from '@/types/content.types';
 import { jsonWriter } from '@/infra/utils/JSONWriter';
 import { useToast } from '../Toast/ToastContainer';
 import { SplitDropdownButton } from './SplitDropdownButton';
 import { TextParserModal, type ParsedItemData } from './TextParserModal';
 import { distributeCorrectAndDistractors } from '@/utils/spawnDistribution';
+import { setByPath } from './setByPath';
+import { estimateRoundHeight, prefixHeights, visibleRange } from './editorVirtual';
 
 interface TableViewProps {
   items: Item[];
   onItemsChange: (items: Item[]) => void;
+  onEditing?: () => void;
+  onPersisted?: (item: Item) => void;
+  loadRevision?: number;
+  draftSink?: { current: Item[] };
   onItemSelect: (itemId: string) => void;
   chapterId?: string;
   themeId?: string;
   universeId?: string;
-  theme?: Theme | null; // Theme object for chapter colors
+  theme?: Theme | null;
 }
 
 const MAX_CONTEXT_LENGTH = 60;
@@ -24,9 +30,60 @@ function streetSmartsItemUrl(itemId: string): string {
   return `${STREETSMARTS_APP_ORIGIN}/?entry=${encodeURIComponent(itemId)}`;
 }
 
-export function TableView({ items, onItemsChange, onItemSelect, chapterId, themeId, universeId, theme }: TableViewProps) {
+export function TableView({
+  items: loadedItems,
+  onItemsChange,
+  onEditing,
+  onPersisted,
+  loadRevision = 0,
+  draftSink,
+  onItemSelect,
+  chapterId,
+  themeId,
+  universeId,
+  theme,
+}: TableViewProps) {
   const { showToast, showConfirm } = useToast();
+  const [items, setItems] = useState(loadedItems);
+  const itemsRef = useRef(loadedItems);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewport, setViewport] = useState(640);
+  const [laserId, setLaserId] = useState<string | null>(null);
+  const [undoEntry, setUndoEntry] = useState<{ items: Item[]; label: string } | null>(null);
+  const seenRevision = useRef(loadRevision);
+  if (draftSink) draftSink.current = itemsRef.current;
+
+  const commitNow = (next: Item[]) => {
+    itemsRef.current = next;
+    if (draftSink) draftSink.current = next;
+    setItems(next);
+    onItemsChange(next);
+  };
+  const commitEdit = (next: Item[]) => {
+    itemsRef.current = next;
+    if (draftSink) draftSink.current = next;
+    setItems(next);
+    onEditing?.();
+  };
+
+  useEffect(() => {
+    const incoming = loadedItems.map(item => item.id).join('\n');
+    const local = itemsRef.current.map(item => item.id).join('\n');
+    const reloaded = seenRevision.current !== loadRevision;
+    seenRevision.current = loadRevision;
+    if (reloaded || incoming !== local) {
+      itemsRef.current = loadedItems;
+      if (draftSink) draftSink.current = loadedItems;
+      setItems(loadedItems);
+    }
+  }, [loadedItems, loadRevision, draftSink]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(searchQuery), 150);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
   const [sortBy, setSortBy] = useState<'id' | 'level' | 'word'>(() => {
     const saved = localStorage.getItem('tableViewSortBy');
     return saved === 'id' || saved === 'level' || saved === 'word' ? saved : 'id';
@@ -38,20 +95,15 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
   // View mode: 'compact' (all entries in one row) or 'expanded' (one entry per row)
   const [viewMode, setViewMode] = useState<'compact' | 'expanded'>(() => {
     const saved = localStorage.getItem('tableViewMode');
-    console.log('🔍 [TableView] Loading viewMode from localStorage:', saved);
     return (saved === 'expanded' || saved === 'compact') ? saved : 'compact';
   });
 
   // Save view mode to localStorage when it changes
   const handleViewModeToggle = () => {
     const newMode = viewMode === 'compact' ? 'expanded' : 'compact';
-    console.log('🔄 [TableView] Switching viewMode:', viewMode, '→', newMode);
     setViewMode(newMode);
     localStorage.setItem('tableViewMode', newMode);
   };
-
-  // Debug log on render
-  console.log('🎨 [TableView] Current viewMode:', viewMode);
 
   // Helper function to get chapter color and info
   const getChapterInfo = (item: Item): { color: string; name: string; id: string } => {
@@ -97,8 +149,8 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
     let filtered = items;
     
     // Apply search filter
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
+    if (debouncedQuery) {
+      const query = debouncedQuery.toLowerCase();
       filtered = items.filter(item => 
         item.id.toLowerCase().includes(query) ||
         item.base.word?.toLowerCase().includes(query) ||
@@ -123,36 +175,15 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
     });
     
     return sorted;
-  }, [items, searchQuery, sortBy]);
+  }, [items, debouncedQuery, sortBy]);
 
 
-  const handleCellChange = (itemId: string, path: string, value: any) => {
+  const handleCellChange = (itemId: string, path: string, value: unknown) => {
     const updatedItems = items.map(item => {
       if (item.id !== itemId) return item;
-
-      const newItem = { ...item };
-      const parts = path.split('.');
-
-      // Navigate to the correct property and update it
-      let current: any = newItem;
-      for (let i = 0; i < parts.length - 1; i++) {
-        const part = parts[i];
-        if (part.includes('[')) {
-          const [arrayName, indexStr] = part.split('[');
-          const index = parseInt(indexStr.replace(']', ''));
-          current = current[arrayName][index];
-        } else {
-          current = current[part];
-        }
-      }
-
-      const lastPart = parts[parts.length - 1];
-      current[lastPart] = value;
-
-      return newItem;
+      return setByPath(item, path, value);
     });
-
-    onItemsChange(updatedItems);
+    commitEdit(updatedItems);
   };
 
   const handleToggleSelect = (itemId: string) => {
@@ -173,6 +204,16 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
     }
   };
 
+  const remember = (label: string) => {
+    setUndoEntry({ items: itemsRef.current.slice(), label });
+  };
+
+  const undoBulk = () => {
+    if (!undoEntry) return;
+    commitNow(undoEntry.items);
+    setUndoEntry(null);
+  };
+
   const handleBulkLevelChange = (delta: number) => {
     if (selectedItems.size === 0) return;
 
@@ -184,8 +225,8 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
       };
     });
 
-    onItemsChange(updatedItems);
-    setSelectedItems(new Set());
+    remember(`${selectedItems.size} Runden · Level ${delta > 0 ? '+' : ''}${delta}`);
+    commitNow(updatedItems);
   };
 
   const handleBulkPublishToggle = () => {
@@ -199,7 +240,8 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
       };
     });
 
-    onItemsChange(updatedItems);
+    remember('Veröffentlicht umgeschaltet');
+    commitNow(updatedItems);
   };
 
   const handleBulkDelete = () => {
@@ -239,12 +281,12 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
           showToast(`❌ Failed to delete ${failId}: ${failError}`, 'error');
           if (successCount > 0) {
             const updatedItems = items.filter(item => !idsToDelete.slice(0, successCount).includes(item.id));
-            onItemsChange(updatedItems);
+            commitNow(updatedItems);
             setSelectedItems(new Set(idsToDelete.slice(successCount)));
           }
         } else {
           const updatedItems = items.filter(item => !selectedItems.has(item.id));
-          onItemsChange(updatedItems);
+          commitNow(updatedItems);
           setSelectedItems(new Set());
           showToast(`🗑️ ${roundCount} round(s) deleted`, 'success', 2000);
         }
@@ -284,13 +326,14 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
       };
     });
 
-    onItemsChange(updatedItems);
+    commitNow(updatedItems);
     showToast(`✨ Redistributed spawn positions for ${selectedItems.size} item(s)`, 'success', 3000);
   };
 
   // 💾 Save single item
   const handleSaveItem = async (item: Item) => {
-    if (!universeId || !themeId || !chapterId) {
+    const targetChapter = chapterId || item.chapter;
+    if (!universeId || !themeId || !targetChapter) {
       showToast('❌ Missing universe/theme/chapter ID', 'error');
       return;
     }
@@ -298,14 +341,10 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
     setSavingItems(prev => new Set(prev).add(item.id));
     
     try {
-      console.log(`💾 [TableView] Saving item ${item.id}...`);
-      console.log(`   Current items in state BEFORE save:`, items.map(i => i.id));
-      
-      const result = await jsonWriter.saveItem(universeId, themeId, chapterId, item);
+      const result = await jsonWriter.saveItem(universeId, themeId, targetChapter, item);
       
       if (result.success) {
-        console.log(`✅ [TableView] Item ${item.id} saved successfully`);
-        console.log(`   Current items in state AFTER save:`, items.map(i => i.id));
+        onPersisted?.(item);
         showToast(`💾 Item ${item.id} saved!`, 'success', 2000);
       } else {
         console.error(`❌ [TableView] Failed to save ${item.id}:`, result.error);
@@ -337,7 +376,7 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
           if (result.success) {
             // Remove from local state
             const updatedItems = items.filter(i => i.id !== item.id);
-            onItemsChange(updatedItems);
+            commitNow(updatedItems);
             showToast(`🗑️ Item ${item.id} deleted`, 'success', 2000);
           } else {
             showToast(`❌ Failed to delete ${item.id}: ${result.error}`, 'error');
@@ -447,7 +486,7 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
     };
 
     const updatedItems = [...items, newItem];
-    onItemsChange(updatedItems);
+    commitNow(updatedItems);
     
     // Stay in table view and scroll to new item
     setTimeout(() => {
@@ -693,7 +732,7 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
     
     // Add new items (those not already in list)
     const newItems = itemsToProcess.filter(i => !items.some(existing => existing.id === i.id));
-    onItemsChange([...updatedItems, ...newItems]);
+    commitNow([...updatedItems, ...newItems]);
 
     // Save to database
     const savePromises = itemsToProcess.map(item => {
@@ -778,7 +817,7 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
     };
 
     const updatedItems = [...items, clonedItem];
-    onItemsChange(updatedItems);
+    commitNow(updatedItems);
     onItemSelect(newId); // Jump to detail view
   };
 
@@ -810,7 +849,7 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
       };
     });
 
-    onItemsChange(updatedItems);
+    commitNow(updatedItems);
   };
 
   const handleAddDistractorEntry = (itemId: string) => {
@@ -842,7 +881,7 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
       };
     });
 
-    onItemsChange(updatedItems);
+    commitNow(updatedItems);
   };
 
   const renderTextInput = (
@@ -871,20 +910,97 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
     );
   };
 
+  const heights = useMemo(
+    () => filteredItems.map(item => estimateRoundHeight(item.correct.length, item.distractors.length, viewMode)),
+    [filteredItems, viewMode],
+  );
+  const metrics = useMemo(() => prefixHeights(heights), [heights]);
+  const windowed = visibleRange(metrics.starts, metrics.total, scrollTop, viewport, 360);
+  const visibleItems = filteredItems.slice(windowed.start, windowed.end);
+  const filteredRef = useRef(filteredItems);
+  const laserRef = useRef(laserId);
+  filteredRef.current = filteredItems;
+  laserRef.current = laserId;
+  const laserActions = useRef({
+    open: (_id: string) => {},
+    toggle: (_id: string) => {},
+    publish: (_id: string) => {},
+    level: (_id: string, _level: number) => {},
+    scrollTo: (_index: number) => {},
+  });
+  laserActions.current = {
+    open: onItemSelect,
+    toggle: handleToggleSelect,
+    publish: (id: string) => {
+      commitNow(itemsRef.current.map(item => (
+        item.id === id ? { ...item, published: item.published === false } : item
+      )));
+    },
+    level: (id: string, level: number) => {
+      commitNow(itemsRef.current.map(item => (item.id === id ? { ...item, level } : item)));
+    },
+    scrollTo: (index: number) => {
+      const top = metrics.starts[index] ?? 0;
+      const el = scrollRef.current;
+      if (!el) return;
+      if (top < el.scrollTop || top > el.scrollTop + el.clientHeight - 80) {
+        el.scrollTop = Math.max(0, top - 48);
+      }
+    },
+  };
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => setViewport(el.clientHeight || 640);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const openParser = () => setShowTextParserModal(true);
+    window.addEventListener('editor-open-parser', openParser);
+    return () => window.removeEventListener('editor-open-parser', openParser);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (document.querySelector('[data-editor-palette]')) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) {
+        if (active.closest('input, textarea, select, button, a, [contenteditable="true"]')) return;
+        if (active !== document.body && scrollRef.current && !scrollRef.current.contains(active)) return;
+      }
+      const list = filteredRef.current;
+      if (list.length === 0) return;
+      const key = event.key.toLowerCase();
+      const navigates = key === 'j' || key === 'k' || key === 'arrowdown' || key === 'arrowup';
+      const acts = key === 'enter' || key === ' ' || key === 'p' || (key >= '1' && key <= '9');
+      if (!navigates && !acts) return;
+      event.preventDefault();
+      let index = list.findIndex(item => item.id === laserRef.current);
+      if (index < 0) index = 0;
+      if (key === 'j' || key === 'arrowdown') index = Math.min(list.length - 1, index + 1);
+      if (key === 'k' || key === 'arrowup') index = Math.max(0, index - 1);
+      const item = list[index];
+      if (!item) return;
+      laserRef.current = item.id;
+      setLaserId(item.id);
+      laserActions.current.scrollTo(index);
+      if (key === 'enter') laserActions.current.open(item.id);
+      if (key === ' ') laserActions.current.toggle(item.id);
+      if (key === 'p') laserActions.current.publish(item.id);
+      if (key >= '1' && key <= '9') laserActions.current.level(item.id, Number(key));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   return (
-    <div 
-      ref={(el) => {
-        if (el) {
-          console.log(`🎁 tableViewModeWidth [${viewMode}] OUTER CONTAINER:`, {
-            outerWidth: el.offsetWidth,
-            outerParentWidth: el.parentElement?.offsetWidth,
-            outerComputedWidth: window.getComputedStyle(el).width,
-            outerMaxWidth: window.getComputedStyle(el).maxWidth,
-            parentClassName: el.parentElement?.className
-          });
-        }
-      }}
-      className="editor-table-container">
+    <div className="editor-table-container">
       <div className="editor-table-header">
         <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
           <input
@@ -946,32 +1062,11 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
                 accentColor: 'var(--accent-color, #2196F3)',
               }}
             />
-            <span style={{ fontSize: '12px', opacity: 0.8 }}>
-              {viewMode === 'compact' ? 'Compact' : 'Expanded'} v2
-            </span>
+            <span className="editor-key-hint">J/K · Enter · Space · 1–9 · P</span>
           </label>
         </div>
 
         <div className="editor-table-actions">
-          {selectedItems.size > 0 && (
-            <>
-              <button className="editor-button small" onClick={() => handleBulkLevelChange(-1)}>
-                Level -1
-              </button>
-              <button className="editor-button small" onClick={() => handleBulkLevelChange(1)}>
-                Level +1
-              </button>
-              <button className="editor-button small" onClick={handleBulkPublishToggle}>
-                Toggle Published
-              </button>
-              <button className="editor-button small" onClick={handleRedistributeSpawns} title="Smart distribution based on word length and count">
-                ✨ Redistribute Spawns
-              </button>
-              <button className="editor-button small danger" onClick={handleBulkDelete}>
-                Delete ({selectedItems.size})
-              </button>
-            </>
-          )}
           <SplitDropdownButton
             mainLabel="+ New Item"
             mainAction={handleAddNewItem}
@@ -1002,7 +1097,26 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
         />
       )}
 
-      <div style={{ overflowX: 'auto', width: '100%' }}>
+      <div
+        ref={scrollRef}
+        className="editor-table-scroll"
+        tabIndex={0}
+        onScroll={event => setScrollTop(event.currentTarget.scrollTop)}
+        onMouseDown={event => {
+          const row = (event.target as HTMLElement).closest('tr[data-item-id]');
+          if (row instanceof HTMLElement && row.dataset.itemId) {
+            laserRef.current = row.dataset.itemId;
+            setLaserId(row.dataset.itemId);
+          }
+          if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, button, a')) return;
+          scrollRef.current?.focus();
+        }}
+        onBlur={event => {
+          const next = event.relatedTarget;
+          if (next instanceof Node && event.currentTarget.contains(next)) return;
+          onItemsChange(itemsRef.current);
+        }}
+      >
         <table 
           className={`editor-table ${viewMode === 'compact' ? 'editor-table-3line' : 'editor-table-expanded'}`} 
           style={{ 
@@ -1105,7 +1219,17 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
             )}
           </thead>
           <tbody>
-            {filteredItems.map((item, itemIndex) => (
+            {windowed.topPad > 0 ? (
+              <tr>
+                <td colSpan={100} style={{ height: windowed.topPad, padding: 0, border: 'none' }} />
+              </tr>
+            ) : null}
+            {visibleItems.map((item, offset) => {
+              const itemIndex = windowed.start + offset;
+              const broken = !item.base.word || item.correct.length === 0 || item.correct.some(entry => !entry.entry.word);
+              const laser = item.id === laserId ? '1' : undefined;
+              const health = broken ? 'bad' : 'ok';
+              return (
               <React.Fragment key={item.id}>
                 {/* Spacing row between rounds */}
                 {itemIndex > 0 && (
@@ -1114,14 +1238,11 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
                   </tr>
                 )}
                 
-                {(() => {
-                  console.log(`🎨 Rendering item ${item.id} in viewMode: ${viewMode}`);
-                  return viewMode === 'compact';
-                })() ? (
+                {viewMode === 'compact' ? (
                   // COMPACT VIEW: 3-line layout (original)
                   <>
                     {/* Line 1: Base Entry Row */}
-                    <tr key={`${item.id}-base`} className="editor-table-3line-row" data-item-id={item.id}>
+                    <tr key={`${item.id}-base`} className="editor-table-3line-row" data-item-id={item.id} data-laser={laser} data-health={health}>
                       {/* Actions Column - FIRST! */}
                       <td rowSpan={3} style={{ verticalAlign: 'middle', borderRight: '2px solid rgba(255,255,255,0.2)', padding: '0.3rem' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
@@ -1421,7 +1542,7 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
                   // EXPANDED VIEW: One row per correct/distractor entry
                   <>
                     {/* Base row (always first) */}
-                    <tr key={`${item.id}-base`} className="editor-table-3line-row" data-item-id={item.id}>
+                    <tr key={`${item.id}-base`} className="editor-table-3line-row" data-item-id={item.id} data-laser={laser} data-health={health}>
                       <td rowSpan={3 + item.correct.length + item.distractors.length} style={{ verticalAlign: 'top', borderRight: '2px solid rgba(255,255,255,0.2)', padding: '0.3rem' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                           <button
@@ -1720,10 +1841,32 @@ export function TableView({ items, onItemsChange, onItemSelect, chapterId, theme
                   </>
                 )}
               </React.Fragment>
-            ))}
+              );
+            })}
+            {windowed.bottomPad > 0 ? (
+              <tr>
+                <td colSpan={100} style={{ height: windowed.bottomPad, padding: 0, border: 'none' }} />
+              </tr>
+            ) : null}
           </tbody>
         </table>
       </div>
+
+      {selectedItems.size > 0 && (
+        <div className="editor-selection-dock">
+          <strong>{selectedItems.size} ausgewählt</strong>
+          <button type="button" className="editor-button small" onClick={() => handleBulkLevelChange(-1)}>Level −1</button>
+          <button type="button" className="editor-button small" onClick={() => handleBulkLevelChange(1)}>Level +1</button>
+          <button type="button" className="editor-button small" onClick={handleBulkPublishToggle}>Publish</button>
+          <button type="button" className="editor-button small" onClick={handleRedistributeSpawns}>Spawns</button>
+          <button type="button" className="editor-button small danger" onClick={handleBulkDelete}>Löschen</button>
+          {undoEntry ? (
+            <button type="button" className="editor-undo-chip" onClick={undoBulk}>
+              {undoEntry.label} · Rückgängig
+            </button>
+          ) : null}
+        </div>
+      )}
 
       {filteredItems.length === 0 && (
         <div style={{ 

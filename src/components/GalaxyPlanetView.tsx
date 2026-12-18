@@ -17,7 +17,7 @@ import { Renderer } from '@/core/Renderer';
 import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
 import { GalaxyCamera } from '@/logic/GalaxyCamera';
 import { calculateMoonPositionsAdaptive, calculateItemPositions, calculateLevelRings, type PlanetLayout, type MoonLayout, type ItemLayout, type LevelRingLayout } from '@/logic/GalaxyLayout';
-import { renderMoon, renderMoonLabel, renderItemParticle, renderLevelRing, renderConnectionLines, renderProgressArc, renderTooltip, type RenderContext } from './GalaxyRenderer';
+import { renderMoon, renderMoonLabel, renderItemParticle, renderLevelRing, renderConnectionLines, renderProgressArc, type RenderContext } from './GalaxyRenderer';
 import { MoonParticleEffect } from '@/effects/MoonParticleEffect';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
@@ -41,7 +41,6 @@ const LEVEL_RING_HITBOX_WIDTH = 5;
 // At overview scale shrink bodies with their orbits. Keep close-ups at the designed size.
 function bodyScale(zoom: number) { return Math.min(1, zoom / 0.65); }
 const PARTICLE_DELTA_TIME = 0.016;
-const TOUCH_HOLD_HOVER_DELAY = 200; // milliseconds to wait before showing hover tooltip
 
 // ============================================================================
 // TYPES
@@ -76,11 +75,14 @@ interface HoveredElement {
 // HELPER FUNCTIONS
 // ============================================================================
 
-function generateTooltipText(
-  name: string,
-  score: { totalScore: number; maxScore: number; percentage: number }
-): string {
-  return `${name}\nScore: ${score.totalScore}/${score.maxScore} (${score.percentage.toFixed(1)}%)`;
+interface HoverReadout {
+  title: string;
+  score?: string;
+  note?: string;
+}
+
+function formatScore(score: { totalScore: number; maxScore: number; percentage: number }): string {
+  return `${score.totalScore}/${score.maxScore} (${score.percentage.toFixed(1)}%)`;
 }
 
 function saveCameraStateHelper(
@@ -153,7 +155,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   // ============================================================================
   
   const [hoveredElement, setHoveredElement] = useState<HoveredElement | null>(null);
-  const [tooltipText, setTooltipText] = useState<string>('');
+  const [hoverReadout, setHoverReadout] = useState<HoverReadout | null>(null);
   
   const fitOverview = useRef<(() => void) | null>(null);
   const movedMouse = useRef(false);
@@ -161,7 +163,8 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   const isDragging = useRef(false);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const lastTouchDistance = useRef<number | null>(null);
-  const touchHoldTimer = useRef<number | null>(null);
+  const suppressHoverUntil = useRef(0);
+  const hoverKey = useRef('');
   const hasMovedDuringTouch = useRef(false);
   
   // ============================================================================
@@ -501,11 +504,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       }
     }
     
-    // Layer 6: Tooltip
-    if (tooltipText && hoveredElement) {
-      renderTooltip(tooltipText, { x: hoveredElement.x, y: hoveredElement.y }, renderContext);
-    }
-  }, [renderer, camera, theme, universe, allItems, learningState, hoveredElement, tooltipText]);
+  }, [renderer, camera, theme, universe, allItems, learningState, hoveredElement]);
   
   // ============================================================================
   // UPDATE LOOP
@@ -545,6 +544,21 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   // HOVER DETECTION
   // ============================================================================
   
+  const publishHover = useCallback((element: HoveredElement, readout: HoverReadout) => {
+    const key = `${element.type}:${element.id}:${readout.title}:${readout.score ?? ''}:${readout.note ?? ''}`;
+    if (hoverKey.current === key) return;
+    hoverKey.current = key;
+    setHoveredElement(element);
+    setHoverReadout(readout);
+  }, []);
+
+  const clearHover = useCallback(() => {
+    if (hoverKey.current === '') return;
+    hoverKey.current = '';
+    setHoveredElement(null);
+    setHoverReadout(null);
+  }, []);
+
   const checkHover = useCallback((worldX: number, worldY: number, screenX: number, screenY: number) => {
     if (!camera) return;
     
@@ -554,9 +568,10 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       const distance = Math.hypot(worldX - planet.x, worldY - planet.y);
       if (distance < planet.radius * bodyScale(camera.zoom) / camera.zoom) {
         const chapterCount = Object.keys(theme.chapters).length;
-        const itemCount = allItems.length;
-        setHoveredElement({ type: 'moon', id: planet.id, x: screenX, y: screenY });
-        setTooltipText(`${theme.icon} ${theme.name}\n🎲 Chaotic Mode: Alle ${chapterCount} Chapters (${itemCount} Items)`);
+        publishHover(
+          { type: 'moon', id: planet.id, x: screenX, y: screenY },
+          { title: 'Alles gemischt', note: `Alle ${chapterCount} Kapitel · ${allItems.length} Items` }
+        );
         return;
       }
     }
@@ -572,11 +587,14 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
             const item = allItems.find(i => i.id === itemLayout.itemId);
             if (item) {
               const scoreData = getItemScore(item.id, item, learningState);
-              const baseWord = item.base?.word || item.id;
-              const tooltipText = generateTooltipText(baseWord, scoreData);
-              
-              setHoveredElement({ type: 'item', id: item.id, x: screenX, y: screenY });
-              setTooltipText(tooltipText);
+              publishHover(
+                { type: 'item', id: item.id, x: screenX, y: screenY },
+                {
+                  title: item.base?.word || item.id,
+                  score: formatScore(scoreData),
+                  note: moon.chapter?.title || moon.chapterId
+                }
+              );
               return;
             }
           }
@@ -594,17 +612,21 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         if (distanceFromRing < LEVEL_RING_HITBOX_WIDTH && distance * camera.zoom > Math.max(20, moon.radius * bodyScale(camera.zoom))) {
           const chapterItems = allItems.filter(item => item.chapter === moon.chapterId);
           const levelScore = getLevelScore(moon.chapterId, ring.level, chapterItems, learningState);
-          const tooltipText = generateTooltipText(`Level ${ring.level}`, levelScore);
-          
-          setHoveredElement({
-            type: 'levelRing',
-            id: `${moon.id}_level_${ring.level}`,
-            level: ring.level,
-            moonId: moon.id,
-            x: screenX,
-            y: screenY
-          });
-          setTooltipText(tooltipText);
+          publishHover(
+            {
+              type: 'levelRing',
+              id: `${moon.id}_level_${ring.level}`,
+              level: ring.level,
+              moonId: moon.id,
+              x: screenX,
+              y: screenY
+            },
+            {
+              title: `Level ${ring.level}`,
+              score: formatScore(levelScore),
+              note: moon.chapter?.title || moon.chapterId
+            }
+          );
           return;
         }
       }
@@ -617,19 +639,16 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       if (distance < Math.max(20, moon.radius * bodyScale(camera.zoom)) / camera.zoom) {
         const chapterItems = allItems.filter(item => item.chapter === moon.chapterId);
         const chapterScore = getChapterScore(moon.chapterId, chapterItems, learningState);
-        const chapterTitle = moon.chapter?.title || moon.chapterId;
-        const tooltipText = generateTooltipText(chapterTitle, chapterScore);
-        
-        setHoveredElement({ type: 'moon', id: moon.id, x: screenX, y: screenY });
-        setTooltipText(tooltipText);
+        publishHover(
+          { type: 'moon', id: moon.id, x: screenX, y: screenY },
+          { title: moon.chapter?.title || moon.chapterId, score: formatScore(chapterScore) }
+        );
         return;
       }
     }
     
-    // No hover
-    setHoveredElement(null);
-    setTooltipText('');
-  }, [camera, allItems, learningState, theme]);
+    clearHover();
+  }, [camera, allItems, learningState, theme, publishHover, clearHover]);
   
   // ============================================================================
   // CLICK HANDLING
@@ -760,7 +779,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       return;
     }
     
-    // Check hover
+    if (Date.now() < suppressHoverUntil.current) return;
     const worldPos = camera.screenToWorld({ x: screenX, y: screenY });
     checkHover(worldPos.x, worldPos.y, screenX, screenY);
   };
@@ -780,8 +799,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   const handleMouseLeave = () => {
     isDragging.current = false;
     dragStart.current = null;
-    setHoveredElement(null);
-    setTooltipText('');
+    clearHover();
   };
   
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -830,32 +848,15 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   // ============================================================================
   
   const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    suppressHoverUntil.current = Date.now() + 800;
+    clearHover();
     if (e.touches.length === 1) {
       isDragging.current = true;
       hasMovedDuringTouch.current = false;
       const touch = e.touches[0];
       const point = pointer(touch.clientX, touch.clientY);
-      if (point) {
-        dragStart.current = point;
-
-        // Start touch-hold timer to show hover tooltip after delay
-        touchHoldTimer.current = window.setTimeout(() => {
-          if (!hasMovedDuringTouch.current && camera) {
-            const held = pointer(touch.clientX, touch.clientY);
-            if (!held) return;
-            const worldPos = camera.screenToWorld(held);
-            checkHover(worldPos.x, worldPos.y, held.x, held.y);
-          }
-        }, TOUCH_HOLD_HOVER_DELAY);
-      }
+      if (point) dragStart.current = point;
     } else if (e.touches.length === 2) {
-      // Cancel hover timer on multi-touch (zoom gesture)
-      if (touchHoldTimer.current) {
-        clearTimeout(touchHoldTimer.current);
-        touchHoldTimer.current = null;
-      }
-      setHoveredElement(null);
-      setTooltipText('');
       
       isDragging.current = false;
       dragStart.current = null;
@@ -884,19 +885,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         // Detect movement (cancel hover timer if user is dragging)
         const movementDistance = Math.hypot(deltaX, deltaY);
         if (!hasMovedDuringTouch.current && movementDistance <= 5) return;
-        if (!hasMovedDuringTouch.current) {
-          hasMovedDuringTouch.current = true;
-          
-          // Cancel hover timer if still running
-          if (touchHoldTimer.current) {
-            clearTimeout(touchHoldTimer.current);
-            touchHoldTimer.current = null;
-          }
-          
-          // Clear any existing hover tooltip
-          setHoveredElement(null);
-          setTooltipText('');
-        }
+        if (!hasMovedDuringTouch.current) hasMovedDuringTouch.current = true;
         
         fitOverview.current = null;
         camera.pan(-deltaX, -deltaY);
@@ -924,20 +913,11 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   };
   
   const handleTouchEnd = (e: React.TouchEvent<HTMLCanvasElement>) => {
-    // Cancel hover timer
-    if (touchHoldTimer.current) {
-      clearTimeout(touchHoldTimer.current);
-      touchHoldTimer.current = null;
-    }
-    
+    suppressHoverUntil.current = Date.now() + 800;
     if (e.touches.length === 0) {
       const wasTap = isDragging.current && dragStart.current !== null && !hasMovedDuringTouch.current;
       
       if (wasTap) {
-        // Clear hover tooltip before handling click
-        setHoveredElement(null);
-        setTooltipText('');
-        
         const touch = e.changedTouches[0];
         const point = pointer(touch.clientX, touch.clientY);
         if (point && camera) {
@@ -999,6 +979,14 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
       />
+
+      {hoverReadout && !showLaunchScreen && (
+        <div className="galaxy-hover-status" role="status">
+          <div className="galaxy-hover-status-title">{hoverReadout.title}</div>
+          {hoverReadout.score && <div className="galaxy-hover-status-score">{hoverReadout.score}</div>}
+          {hoverReadout.note && <div className="galaxy-hover-status-note">{hoverReadout.note}</div>}
+        </div>
+      )}
       
       {showLaunchScreen && launchScreenData && (
         <GameStartScreen

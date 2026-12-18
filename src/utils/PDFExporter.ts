@@ -8,6 +8,7 @@ import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { getItemScore } from './ScoreCalculator';
 import { getCurrentPdfSelection } from './pdfSelection';
+import { toPdfText, wrapPdfParagraphs, wrapPdfRuns, type PdfRun } from './pdfText';
 
 interface ExportScope {
   universe: Universe;
@@ -16,24 +17,31 @@ interface ExportScope {
   items: Item[];
 }
 
-// Removed ASCII ship emoji
+const INK: readonly [number, number, number] = [28, 36, 48];
+const MUTED: readonly [number, number, number] = [109, 117, 128];
+const RULE: readonly [number, number, number] = [214, 218, 224];
+const CORRECT: readonly [number, number, number] = [40, 72, 58];
+const DISTRACTOR: readonly [number, number, number] = [112, 74, 74];
+
+interface PaintedLine {
+  runs: PdfRun[];
+  size: number;
+  leading: number;
+  color: readonly [number, number, number];
+}
 
 export class PDFExporter {
-  private doc!: jsPDF; // Will be initialized in generatePDF()
-  private pageWidth: number;
-  private pageHeight: number;
-  private marginTop: number = 20;
-  private marginLeft: number = 15;
-  private marginRight: number = 15;
-  private currentY: number = 0;
-  private lineHeight: number = 7;
-
-  constructor() {
-    // Set default A4 dimensions - will be refreshed in generatePDF()
-    this.pageWidth = 210;
-    this.pageHeight = 297;
-    this.currentY = this.marginTop;
-  }
+  private doc!: jsPDF;
+  private pageWidth = 210;
+  private pageHeight = 297;
+  private marginLeft = 16;
+  private marginRight = 16;
+  private currentY = 16;
+  private contentBottom = 277;
+  private bodyStart = 16;
+  private headerUniverse: Universe | null = null;
+  private headerTheme: Theme | undefined;
+  private headerChapterId: string | undefined;
 
   /**
    * Load items for export based on selection
@@ -130,373 +138,175 @@ export class PDFExporter {
   }
 
 
-  /**
-   * Add page header with title, using theme colors (no emojis - encoding issues)
-   */
-  private addPageHeader(universe: Universe, theme?: Theme, chapterId?: string): void {
-    // Get color - prefer theme color, fallback to universe color
-    const colorHex = theme?.colorPrimary || universe.colorPrimary;
-    const rgb = this.hexToRgb(colorHex);
-    
-    // Build title WITHOUT icons (emojis cause encoding issues in PDF)
-    let title = universe.name;
+  private get contentWidth(): number {
+    return this.pageWidth - this.marginLeft - this.marginRight;
+  }
+
+  private measure(text: string, bold: boolean): number {
+    this.doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    return this.doc.getTextWidth(text);
+  }
+
+  private paintRuns(lines: PdfRun[][], size: number, color: readonly [number, number, number], leading: number): void {
+    this.doc.setFontSize(size);
+    for (const line of lines) {
+      let x = this.marginLeft;
+      for (const run of line) {
+        const ink = run.color ?? color;
+        this.doc.setFont('helvetica', run.bold ? 'bold' : 'normal');
+        this.doc.setTextColor(ink[0], ink[1], ink[2]);
+        this.doc.text(run.text, x, this.currentY);
+        x += this.doc.getTextWidth(run.text);
+      }
+      this.currentY += leading;
+    }
+  }
+
+  private paintHeader(): void {
+    const universe = this.headerUniverse;
+    if (!universe) return;
+    const theme = this.headerTheme;
+    const chapterId = this.headerChapterId;
+    this.currentY = 16;
+    this.doc.setCharSpace(0);
+
     if (theme) {
-      title += ` - ${theme.name}`;
-    }
-    if (chapterId && theme) {
-      const chapterConfig = theme.chapters[chapterId];
-      if (chapterConfig) {
-        title += ` - ${chapterId}`;
-      }
-    }
-
-    this.doc.setFontSize(18);
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.setTextColor(rgb.r, rgb.g, rgb.b);
-    
-    this.doc.text(title, this.marginLeft, this.currentY);
-    
-    this.currentY += this.lineHeight * 1.2;
-    
-    // Add separator line with same color
-    this.doc.setDrawColor(rgb.r, rgb.g, rgb.b);
-    this.doc.setLineWidth(0.8);
-    this.doc.line(this.marginLeft, this.currentY, this.pageWidth - this.marginRight, this.currentY);
-    this.currentY += this.lineHeight * 0.8;
-  }
-
-  /**
-   * Convert hex color to RGB
-   */
-  private hexToRgb(hex: string): { r: number; g: number; b: number } {
-    // Remove # if present
-    hex = hex.replace('#', '');
-    
-    // Parse hex values
-    const r = parseInt(hex.substring(0, 2), 16);
-    const g = parseInt(hex.substring(2, 4), 16);
-    const b = parseInt(hex.substring(4, 6), 16);
-    
-    return { r, g, b };
-  }
-
-  /**
-   * Add page footer with copyright (no ship image - SVG not supported)
-   */
-  private addPageFooter(pageNumber: number): void {
-    const footerY = this.pageHeight - 6; // Extremely close to bottom
-    
-    // Left: Page number
-    this.doc.setFontSize(8);
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setTextColor(120, 120, 120);
-    this.doc.text(`Seite ${pageNumber}`, this.marginLeft, footerY);
-    
-    // Center: Copyright
-    const copyrightText = 'WordRush by Tim Weyrauch';
-    const copyrightWidth = this.doc.getTextWidth(copyrightText);
-    const copyrightX = (this.pageWidth - copyrightWidth) / 2;
-    this.doc.setFontSize(8);
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setTextColor(120, 120, 120);
-    this.doc.text(copyrightText, copyrightX, footerY);
-  }
-
-  /**
-   * Calculate the height needed for an item
-   */
-  private calculateItemHeight(item: Item, learningState: LearningState): number {
-    let height = 0;
-    
-    // Get real score info
-    const scoreInfo = getItemScore(item.id, item, learningState);
-    
-    // Header height (with wrapping)
-    this.doc.setFontSize(15);
-    this.doc.setFont('helvetica', 'bold');
-    const headerWidth = this.pageWidth - this.marginLeft - this.marginRight;
-    const headerText = `${item.base.word || 'N/A'} (Level ${item.level}) - ${scoreInfo.bestScore} / ${scoreInfo.maxScore} Punkte`;
-    const headerLines = this.doc.splitTextToSize(headerText, headerWidth);
-    height += headerLines.length * this.lineHeight * 1.4;
-    height += this.lineHeight * 0.2; // Small spacing after header
-    
-    // Correct entries height
-    if (item.correct && item.correct.length > 0) {
-      this.doc.setFontSize(10);
+      const kicker = toPdfText(universe.name).toUpperCase();
       this.doc.setFont('helvetica', 'normal');
-      const textWidth = this.pageWidth - this.marginLeft - this.marginRight - 3;
-      
-      for (const correct of item.correct) {
-        const word = correct.entry.word || 'N/A';
-        const context = correct.context || '';
-        
-        let text: string;
-        if (context && context.includes(word)) {
-          // Word is in context - will be shown as formatted text
-          text = `${context}`;
-        } else if (context) {
-          // Word not in context - show both
-          text = `${word} - ${context}`;
-        } else {
-          // No context
-          text = word;
-        }
-        
-        // Calculate wrapped lines
-        const lines = this.doc.splitTextToSize(text, textWidth);
-        height += lines.length * this.lineHeight * 1.1;
-      }
-    }
-    
-    // Distractors height
-    if (item.distractors && item.distractors.length > 0) {
-      this.doc.setFontSize(10);
-      this.doc.setFont('helvetica', 'normal');
-      const textWidth = this.pageWidth - this.marginLeft - this.marginRight - 3;
-      
-      for (const distractor of item.distractors) {
-        const word = distractor.entry.word || 'N/A';
-        const redirect = distractor.redirect || '';
-        const context = distractor.context || '';
-        
-        const displayText = redirect || context;
-        let text: string;
-        if (displayText && displayText.includes(word)) {
-          // Word is in text - will be shown as formatted
-          text = displayText;
-        } else if (displayText) {
-          // Word not in text - show both
-          text = `${word} - ${displayText}`;
-        } else {
-          // No additional text
-          text = word;
-        }
-        
-        // Calculate wrapped lines
-        const lines = this.doc.splitTextToSize(text, textWidth);
-        height += lines.length * this.lineHeight * 1.1;
-      }
-    }
-    
-    // Spacing after item
-    height += this.lineHeight * 0.8;
-    
-    return height;
-  }
-
-  /**
-   * Add wrapped text with line breaks
-   */
-  private addWrappedText(text: string, x: number, y: number, maxWidth: number, lineHeight: number): number {
-    const lines = this.doc.splitTextToSize(text, maxWidth);
-    let currentY = y;
-    
-    for (const line of lines) {
-      this.doc.text(line, x, currentY);
-      currentY += lineHeight;
-    }
-    
-    return currentY;
-  }
-
-  /**
-   * Add text with bold highlighting for a specific word
-   */
-  private addTextWithBoldWord(
-    text: string, 
-    wordToBold: string, 
-    x: number, 
-    y: number, 
-    maxWidth: number, 
-    lineHeight: number
-  ): number {
-    let currentY = y;
-    const lines = this.doc.splitTextToSize(text, maxWidth);
-    
-    for (const line of lines) {
-      // Check if the word to bold is in this line
-      if (line.includes(wordToBold)) {
-        // Split the line at the word position
-        const index = line.indexOf(wordToBold);
-        const before = line.substring(0, index);
-        const word = line.substring(index, index + wordToBold.length);
-        const after = line.substring(index + wordToBold.length);
-        
-        let currentX = x;
-        
-        // Print text before the word (normal)
-        if (before) {
-          this.doc.setFont('helvetica', 'normal');
-          this.doc.text(before, currentX, currentY);
-          currentX += this.doc.getTextWidth(before);
-        }
-        
-        // Print the word (bold)
-        this.doc.setFont('helvetica', 'bold');
-        this.doc.text(word, currentX, currentY);
-        currentX += this.doc.getTextWidth(word);
-        
-        // Print text after the word (normal)
-        if (after) {
-          this.doc.setFont('helvetica', 'normal');
-          this.doc.text(after, currentX, currentY);
-        }
+      this.doc.setFontSize(8);
+      this.doc.setTextColor(MUTED[0], MUTED[1], MUTED[2]);
+      const tracked = this.doc.getTextWidth(kicker) + Math.max(0, kicker.length - 1) * 0.22;
+      if (tracked <= this.contentWidth) {
+        this.doc.setCharSpace(0.22);
+        this.doc.text(kicker, this.marginLeft, this.currentY);
+        this.doc.setCharSpace(0);
+        this.currentY += 6;
       } else {
-        // No word to bold in this line, print normally
-        this.doc.text(line, x, currentY);
+        const lines = wrapPdfRuns([{ text: kicker, bold: false }], this.contentWidth, (text, bold) => this.measure(text, bold));
+        this.paintRuns(lines, 8, MUTED, 3.6);
+        this.currentY += 1.5;
       }
-      
-      currentY += lineHeight;
     }
-    
-    return currentY;
+
+    const headline = toPdfText(theme?.name || universe.name);
+    if (headline) {
+      this.doc.setFontSize(13);
+      const title = wrapPdfRuns(
+        [{ text: headline, bold: true }],
+        this.contentWidth,
+        (text, bold) => this.measure(text, bold),
+      );
+      this.paintRuns(title, 13, INK, 5.6);
+      const chapterTitle = theme && chapterId ? theme.chapters[chapterId]?.title || chapterId : '';
+      const chapter = toPdfText(chapterTitle);
+      if (theme && chapter && chapter !== toPdfText(theme.name)) {
+        this.doc.setFontSize(10);
+        const lines = wrapPdfRuns(
+          [{ text: chapter, bold: false }],
+          this.contentWidth,
+          (text, bold) => this.measure(text, bold),
+        );
+        this.paintRuns(lines, 10, MUTED, 4.4);
+      }
+    }
+
+    this.currentY += 1.2;
+    this.doc.setDrawColor(RULE[0], RULE[1], RULE[2]);
+    this.doc.setLineWidth(0.25);
+    this.doc.line(this.marginLeft, this.currentY, this.pageWidth - this.marginRight, this.currentY);
+    this.currentY += 7;
+    this.bodyStart = this.currentY;
   }
 
-  /**
-   * Add an item to the PDF
-   */
-  private addItemToPDF(
-    item: Item,
-    learningState: LearningState
-  ): void {
-    const scoreInfo = getItemScore(item.id, item, learningState);
-
-    // Item header: Base Word (bold, black) + Level/Score (normal, gray)
-    this.doc.setFontSize(15);
-    const headerWidth = this.pageWidth - this.marginLeft - this.marginRight;
-    
-    const baseWord = item.base.word || 'N/A';
-    const levelScoreText = ` (Level ${item.level}) - ${scoreInfo.bestScore} / ${scoreInfo.maxScore} Punkte`;
-    
-    // Calculate if text fits on one line
-    this.doc.setFont('helvetica', 'bold');
-    const baseWordWidth = this.doc.getTextWidth(baseWord);
+  private finishPage(): void {
+    const y = this.pageHeight - 11;
+    this.doc.setCharSpace(0);
+    this.doc.setDrawColor(RULE[0], RULE[1], RULE[2]);
+    this.doc.setLineWidth(0.2);
+    this.doc.line(this.marginLeft, y - 4.5, this.pageWidth - this.marginRight, y - 4.5);
     this.doc.setFont('helvetica', 'normal');
-    const levelScoreWidth = this.doc.getTextWidth(levelScoreText);
-    
-    if (baseWordWidth + levelScoreWidth <= headerWidth) {
-      // Fits on one line - print in two parts with different styles
-      this.doc.setFont('helvetica', 'bold');
-      this.doc.setTextColor(0, 0, 0);
-      this.doc.text(baseWord, this.marginLeft, this.currentY);
-      
-      this.doc.setFont('helvetica', 'normal');
-      this.doc.setTextColor(100, 100, 100); // Gray
-      this.doc.text(levelScoreText, this.marginLeft + baseWordWidth, this.currentY);
-      
-      this.currentY += this.lineHeight * 1.4;
-    } else {
-      // Doesn't fit - wrap as single string (fallback)
-      const fullHeader = `${baseWord}${levelScoreText}`;
-      this.doc.setFont('helvetica', 'bold');
-      this.doc.setTextColor(0, 0, 0);
-      this.currentY = this.addWrappedText(fullHeader, this.marginLeft, this.currentY, headerWidth, this.lineHeight * 1.4);
-    }
-    
-    this.currentY += this.lineHeight * 0.2; // Small spacing after header
+    this.doc.setFontSize(8);
+    this.doc.setTextColor(MUTED[0], MUTED[1], MUTED[2]);
+    this.doc.text('WordRush  ·  Tim Weyrauch', this.marginLeft, y);
+    const label = `Seite ${this.doc.getNumberOfPages()}`;
+    this.doc.text(label, this.pageWidth - this.marginRight - this.doc.getTextWidth(label), y);
+  }
 
-    // Correct entries
-    if (item.correct && item.correct.length > 0) {
-      this.doc.setFontSize(10);
-      this.doc.setTextColor(0, 100, 0); // Dark green
-      
-      const textWidth = this.pageWidth - this.marginLeft - this.marginRight;
-      
-      for (let i = 0; i < item.correct.length; i++) {
-        const correct = item.correct[i];
-        const word = (correct.entry.word || 'N/A').trim().replace(/^[''`]+/, ''); // Remove leading quotes
-        const context = (correct.context || '').trim().replace(/^[''`]+/, ''); // Remove leading quotes
-        
-        this.doc.setFont('helvetica', 'normal');
-        
-        if (context && context.includes(word)) {
-          // Word is in context - show context with word in bold
-          this.currentY = this.addTextWithBoldWord(
-            context, 
-            word, 
-            this.marginLeft, 
-            this.currentY, 
-            textWidth, 
-            this.lineHeight * 1.1
-          );
-        } else if (context) {
-          // Word not in context - show both
-          const displayText = `${word} - ${context}`;
-          this.doc.setFont('helvetica', 'normal');
-          this.currentY = this.addWrappedText(
-            displayText, 
-            this.marginLeft, 
-            this.currentY, 
-            textWidth, 
-            this.lineHeight * 1.1
-          );
-        } else {
-          // No context - just show word
-          this.doc.setFont('helvetica', 'normal');
-          this.currentY = this.addWrappedText(
-            word, 
-            this.marginLeft, 
-            this.currentY, 
-            textWidth, 
-            this.lineHeight * 1.1
-          );
-        }
+  private newPage(): void {
+    this.finishPage();
+    this.doc.addPage();
+    this.paintHeader();
+  }
+
+  private ensureSpace(needed: number): void {
+    if (this.currentY + needed <= this.contentBottom) return;
+    this.newPage();
+  }
+
+  private entryText(word: string, context: string): string {
+    const safe = toPdfText(context);
+    if (safe && word && safe.includes(word)) return safe;
+    if (safe) return `${word} - ${safe}`;
+    return word;
+  }
+
+  private layoutItem(item: Item, learningState: LearningState): PaintedLine[] {
+    const score = getItemScore(item.id, item, learningState);
+    const word = toPdfText(item.base.word || 'Eintrag');
+    const meta = `   Level ${item.level}   ·   ${score.bestScore} / ${score.maxScore} Punkte`;
+    this.doc.setFontSize(12);
+    const title = wrapPdfRuns(
+      [
+        { text: word, bold: true, color: INK },
+        { text: meta, bold: false, color: MUTED },
+      ],
+      this.contentWidth,
+      (text, bold) => this.measure(text, bold),
+    );
+    const lines: PaintedLine[] = title.map(runs => ({ runs, size: 12, leading: 5.2, color: INK }));
+    lines.push({ runs: [], size: 0, leading: 1.4, color: INK });
+
+    const pushBody = (text: string, boldWord: string, color: readonly [number, number, number]): void => {
+      this.doc.setFontSize(9.5);
+      const wrapped = wrapPdfParagraphs(text, boldWord, this.contentWidth, (value, bold) => this.measure(value, bold));
+      for (const runs of wrapped) lines.push({ runs, size: 9.5, leading: 4.15, color });
+    };
+
+    for (const correct of item.correct ?? []) {
+      const answer = toPdfText((correct.entry.word || '').replace(/^[''`]+/, ''));
+      const context = (correct.context || '').replace(/^[''`]+/, '');
+      pushBody(this.entryText(answer, context), answer, CORRECT);
+    }
+    if ((item.correct?.length ?? 0) > 0 && (item.distractors?.length ?? 0) > 0) {
+      lines.push({ runs: [], size: 0, leading: 1.3, color: INK });
+    }
+    for (const distractor of item.distractors ?? []) {
+      const answer = toPdfText((distractor.entry.word || '').replace(/^[''`]+/, ''));
+      const extra = (distractor.redirect || distractor.context || '').replace(/^[''`]+/, '');
+      pushBody(this.entryText(answer, extra), answer, DISTRACTOR);
+    }
+    lines.push({ runs: [], size: 0, leading: 5.2, color: INK });
+    return lines;
+  }
+
+  private paintItem(lines: PaintedLine[]): void {
+    for (const line of lines) {
+      if (line.runs.length === 0) {
+        if (this.currentY + line.leading <= this.contentBottom) this.currentY += line.leading;
+        continue;
       }
-    }
-
-    // Distractors
-    if (item.distractors && item.distractors.length > 0) {
-      this.doc.setFontSize(10);
-      this.doc.setTextColor(150, 0, 0); // Dark red
-      
-      const textWidth = this.pageWidth - this.marginLeft - this.marginRight;
-      
-      for (let i = 0; i < item.distractors.length; i++) {
-        const distractor = item.distractors[i];
-        const word = (distractor.entry.word || 'N/A').trim().replace(/^[''`]+/, ''); // Remove leading quotes
-        const redirect = (distractor.redirect || '').trim().replace(/^[''`]+/, ''); // Remove leading quotes
-        const context = (distractor.context || '').trim().replace(/^[''`]+/, ''); // Remove leading quotes
-        
-        const displayText = redirect || context;
-        this.doc.setFont('helvetica', 'normal');
-        
-        if (displayText && displayText.includes(word)) {
-          // Word is in text - show text with word in bold
-          this.currentY = this.addTextWithBoldWord(
-            displayText, 
-            word, 
-            this.marginLeft, 
-            this.currentY, 
-            textWidth, 
-            this.lineHeight * 1.1
-          );
-        } else if (displayText) {
-          // Word not in text - show both
-          const fullText = `${word} - ${displayText}`;
-          this.doc.setFont('helvetica', 'normal');
-          this.currentY = this.addWrappedText(
-            fullText, 
-            this.marginLeft, 
-            this.currentY, 
-            textWidth, 
-            this.lineHeight * 1.1
-          );
-        } else {
-          // No additional text - just show word
-          this.doc.setFont('helvetica', 'normal');
-          this.currentY = this.addWrappedText(
-            word, 
-            this.marginLeft, 
-            this.currentY, 
-            textWidth, 
-            this.lineHeight * 1.1
-          );
-        }
+      this.ensureSpace(line.leading);
+      this.doc.setFontSize(line.size);
+      let x = this.marginLeft;
+      for (const run of line.runs) {
+        const ink = run.color ?? line.color;
+        this.doc.setFont('helvetica', run.bold ? 'bold' : 'normal');
+        this.doc.setTextColor(ink[0], ink[1], ink[2]);
+        this.doc.text(run.text, x, this.currentY);
+        x += this.doc.getTextWidth(run.text);
       }
+      this.currentY += line.leading;
     }
-
-    // Add spacing between items
-    this.currentY += this.lineHeight * 0.8;
   }
 
   /**
@@ -512,81 +322,51 @@ export class PDFExporter {
       });
       this.pageWidth = this.doc.internal.pageSize.getWidth();
       this.pageHeight = this.doc.internal.pageSize.getHeight();
-      this.currentY = this.marginTop;
+      this.contentBottom = this.pageHeight - 20;
       
-      // Load export scope
       const scope = await PDFExporter.loadItemsForExport();
       if (!scope || scope.items.length === 0) {
         throw new Error('Keine Items zum Exportieren gefunden.');
       }
 
-      // Load learning state
       const learningState = await localProgressProvider.getLearningState();
 
-      // Add first page header
-      this.addPageHeader(scope.universe, scope.theme, scope.chapterId);
+      this.headerUniverse = scope.universe;
+      this.headerTheme = scope.theme;
+      this.headerChapterId = scope.chapterId;
+      this.paintHeader();
 
-      // Track current theme and chapter for page breaks
-      let currentTheme: Theme | undefined = scope.theme;
-      let currentChapterId: string | undefined = scope.chapterId;
       let lastThemeId: string | undefined = scope.theme?.id;
       let lastChapterId: string | undefined = scope.chapterId;
       
-      // Add all items
       for (let i = 0; i < scope.items.length; i++) {
         const item = scope.items[i];
-        
-        // Check if theme OR chapter changed - force page break
         const themeChanged = item.theme !== lastThemeId;
         const chapterChanged = item.chapter !== lastChapterId;
         
         if (themeChanged || chapterChanged) {
-          // Load new theme if changed
           if (themeChanged) {
             const loadedTheme = await jsonLoader.loadTheme(scope.universe.id, item.theme);
             if (loadedTheme) {
-              currentTheme = loadedTheme;
+              this.headerTheme = loadedTheme;
               lastThemeId = item.theme;
             }
           }
-          
-          // Update chapter tracking
           if (chapterChanged) {
-            currentChapterId = item.chapter;
+            this.headerChapterId = item.chapter;
             lastChapterId = item.chapter;
           }
-          
-          // Force new page with updated header (only if not first item)
-          if (i > 0) {
-            const currentPage = (this.doc.internal.pages.length - 1) || 1;
-            this.addPageFooter(currentPage);
-            this.doc.addPage();
-            this.currentY = this.marginTop;
-            this.addPageHeader(scope.universe, currentTheme, currentChapterId);
-          }
+          if (i > 0) this.newPage();
         }
         
-        // Calculate item height before adding
-        const itemHeight = this.calculateItemHeight(item, learningState);
-        const availableHeight = this.pageHeight - 10 - this.currentY; // Only 10mm from bottom for footer
-        
-        // If item doesn't fit on current page, start new page
-        // IMPORTANT: Never break within an item
-        if (itemHeight > availableHeight) {
-          const currentPage = (this.doc.internal.pages.length - 1) || 1;
-          this.addPageFooter(currentPage);
-          this.doc.addPage();
-          this.currentY = this.marginTop;
-          this.addPageHeader(scope.universe, currentTheme, currentChapterId);
-        }
-        
-        // Add item (will handle text wrapping internally)
-        this.addItemToPDF(item, learningState);
+        const lines = this.layoutItem(item, learningState);
+        const itemHeight = lines.reduce((sum, line) => sum + line.leading, 0);
+        const room = this.contentBottom - this.currentY;
+        if (this.currentY > this.bodyStart + 0.5 && itemHeight > room) this.newPage();
+        this.paintItem(lines);
       }
 
-      // Add footer to last page
-      const totalPages = (this.doc.internal.pages.length - 1) || 1;
-      this.addPageFooter(totalPages);
+      this.finishPage();
 
       // Generate filename
       let filename = scope.universe.name;

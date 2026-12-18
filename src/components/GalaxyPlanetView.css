@@ -12,3 +12,37 @@
   text-shadow:0 1px 5px #000;
 }
 .galaxy-planet-controls .back-button { white-space:nowrap }
+.galaxy-hover-status {
+  position:absolute;
+  z-index:6;
+  right:var(--side);
+  bottom:calc(18px + env(safe-area-inset-bottom));
+  max-width:min(280px, calc(100vw - 2 * var(--side)));
+  pointer-events:none;
+  text-align:right;
+  background:#0b1533ee;
+  border:1px solid #f4d0a474;
+  border-radius:14px;
+  padding:10px 14px;
+  box-shadow:inset 0 1px #ffffff12, 0 8px 24px #02061b55;
+}
+.galaxy-hover-status-title {
+  color:#f2f8ff;
+  font-weight:650;
+  font-size:15px;
+  line-height:1.25;
+  overflow-wrap:anywhere;
+}
+.galaxy-hover-status-score {
+  margin-top:3px;
+  color:#ffdda0;
+  font-size:13px;
+  font-variant-numeric:tabular-nums;
+}
+.galaxy-hover-status-note {
+  margin-top:4px;
+  color:#bccce2;
+  font-size:12px;
+  line-height:1.3;
+  overflow-wrap:anywhere;
+}

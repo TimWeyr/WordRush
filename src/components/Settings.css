@@ -110,6 +110,19 @@ dialog.settings-backdrop {
 }
 .settings-modal .settings-group > small { margin-top:6px }
 .settings-modal .settings-app-meta { text-align:center; font-size:11px; color:#879fc3; margin:0; padding:7px var(--pad) 14px }
+.settings-modal .settings-editor-link {
+  display:inline;
+  min-height:0;
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:none;
+  color:inherit;
+  font:inherit;
+  letter-spacing:inherit;
+  cursor:pointer;
+}
+.settings-modal .settings-editor-link:hover { border:0; background:none; color:inherit }
 .settings-modal .guest-notice, .settings-modal .auth-status, .settings-modal .export-info {
   background:linear-gradient(120deg,#21456688,#25275594);
   padding:14px 16px;

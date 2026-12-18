@@ -517,13 +517,6 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose: closeSettin
               <button className="settings-cancel" onClick={onClose}>
                 Schließen
               </button>
-              <button
-                className="settings-cancel"
-                onClick={() => window.location.href = '/editor'}
-                title="Editor (Admin)"
-              >
-                Editor
-              </button>
             </div>
           </div>
         )}
@@ -535,8 +528,11 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose: closeSettin
           </div>
         )}
 
-        <p className="settings-app-meta" aria-label={`WordRush Version ${APP_VERSION}, Stand ${APP_LAST_UPDATE_LABEL}`}>
-          WordRush {APP_VERSION} · Stand {APP_LAST_UPDATE_LABEL}
+        <p className="settings-app-meta">
+          <button type="button" className="settings-editor-link" onClick={() => navigate('/editor')}>
+            WordRush
+          </button>
+          {' '}{APP_VERSION} · Stand {APP_LAST_UPDATE_LABEL}
         </p>
       </div>
       {feedback.toast}

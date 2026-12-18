@@ -34,6 +34,12 @@ describe('pdf play stats', () => {
     expect(playedRounds([event({ itemId: 'a' }), event({ itemId: 'a' }), event({ itemId: 'b' })])).toBe(2);
   });
 
+  it('counts a shield contact among distractors that got through', () => {
+    const tally = tallyEvents([event({ eventType: 'distractor_hit_shield' })]);
+    expect(tally.distractorsThrough).toBe(1);
+    expect(tally.distractorsStopped).toBe(0);
+  });
+
   it('keeps charts for a full log and for a thin one', () => {
     const sparse = [event({}), event({ eventType: 'correct_reached_base' })];
     expect(outcomeBars(tallyEvents(sparse)).map(bar => bar.label)).toEqual(['Gesammelt', 'Verpasst']);

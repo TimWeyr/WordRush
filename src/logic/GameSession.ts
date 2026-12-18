@@ -1,3 +1,4 @@
+import { AnswerHistory } from '@/infra/providers/AnswerHistory';
 import { GameLoop } from '@/core/GameLoop';
 import { Renderer } from '@/core/Renderer';
 import { ShooterEngine } from '@/logic/ShooterEngine';
@@ -105,6 +106,7 @@ function emptyHud(itemCount: number, index: number): HudSnapshot {
  */
 export class GameSession {
   private readonly options: GameSessionOptions;
+  private readonly history: AnswerHistory;
   private hud: HudSnapshot;
   private listener?: (snapshot: HudSnapshot) => void;
   private engine: ShooterEngine | null = null;
@@ -131,6 +133,7 @@ export class GameSession {
 
   constructor(options: GameSessionOptions) {
     this.options = options;
+    this.history = new AnswerHistory(options.userId);
     const index = startIndex(options.items, options.startItemId);
     this.hud = emptyHud(options.items.length, index);
   }
@@ -151,7 +154,9 @@ export class GameSession {
 
   stop(): void {
     this.stopped = true;
+    this.history.stop();
     this.loop?.stop();
+    void this.engine?.flushEventsPublic();
     this.clearTimers();
   }
 
@@ -245,6 +250,10 @@ export class GameSession {
     const settings = await localProgressProvider.getUISettings();
     if (this.stopped || this.loop) return;
     const gameplay = settings.gameplaySettings ?? DEFAULT_SETTINGS;
+    await this.history.prepare(
+      this.options.items.slice(this.hud.currentItemIndex), gameplay.maxCorrect, gameplay.maxDistractors,
+    );
+    if (this.stopped) return;
     const objectSpeedMultiplier = mapObjectSpeed(gameplay.objectSpeed);
     const objectsPerSecond = mapSpawnRate(gameplay.spawnRate);
     this.animationSpeed = mapAnimationIntensity(gameplay.animationIntensity);
@@ -281,6 +290,7 @@ export class GameSession {
       maxDistractors: gameplay.maxDistractors,
       isZenMode: gameplay.preset === 'zen',
       userId: this.options.userId,
+      history: this.history,
       chapterId: this.options.chapterId,
       themeId: theme.id,
       universeId: universe.id,

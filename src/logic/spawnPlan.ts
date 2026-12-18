@@ -1,3 +1,4 @@
+import { chooseAnswers, hasSequence, type AnswerEvent } from '@/logic/answerSelection';
 import type { CorrectEntry, DistractorEntry } from '@/types/content.types';
 
 export interface SpawnPlanInput {
@@ -8,6 +9,7 @@ export interface SpawnPlanInput {
   objectsPerSecond: number;
   isZenMode: boolean;
   random?: () => number;
+  history?: readonly AnswerEvent[];
   universeId?: string;
   mode?: 'lernmodus' | 'shooter';
   roundIndex?: number;
@@ -41,9 +43,17 @@ type PlannedItem =
 /** Order and spawn times for one round. Does not modify the input arrays or entries. */
 export function planSpawns(input: SpawnPlanInput): PlannedSpawn[] {
   const random = input.random ?? Math.random;
-  const correct = input.correct.slice(0, input.maxCorrect).map(copyCorrect);
-  const distractors = input.distractors.slice(0, input.maxDistractors).map(copyDistractor);
-  const ordered = correct.some(entry => entry.collectionOrder !== undefined);
+  const history = input.history ?? [];
+  const ordered = hasSequence(input.correct);
+  // Preserve authored sequences and their 1..n scoring rule. Distractors are independent.
+  const correct = (ordered || input.correct.length <= input.maxCorrect
+    ? input.correct.slice(0, input.maxCorrect)
+    : chooseAnswers(fisherYates(input.correct, random), 'correct', input.maxCorrect, history)
+  ).map(copyCorrect);
+  const distractors = (input.distractors.length <= input.maxDistractors
+    ? input.distractors
+    : chooseAnswers(fisherYates(input.distractors, random), 'distractor', input.maxDistractors, history)
+  ).map(copyDistractor);
   const mixed: PlannedItem[] = [
     ...correct.map((entry): PlannedItem => ({ type: 'correct', entry })),
     ...distractors.map((entry): PlannedItem => ({ type: 'distractor', entry })),
@@ -77,7 +87,7 @@ function doubleWaveActive(input: SpawnPlanInput, sequence: readonly PlannedItem[
   const solutions = sequence.filter((item): item is Extract<PlannedItem, { type: 'correct' }> => item.type === 'correct');
   // The editor assigns 1 even to a lone answer. There is no sequence to protect.
   if (solutions.length === 1 && solutions[0].entry.collectionOrder === 1) return true;
-  return !solutions.some(item => item.entry.collectionOrder !== undefined);
+  return !hasSequence(solutions.map(item => item.entry));
 }
 
 /** Gaps alternate 0.7d and 1.3d. An even count keeps the final gap at d, so the wave ends with the even stream. */

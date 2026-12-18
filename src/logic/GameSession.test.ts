@@ -5,6 +5,16 @@ import type { ItemLearningState } from '@/types/progress.types';
 import { LearningStateManager } from '@/logic/LearningStateManager';
 import type { ProgressProvider } from '@/infra/providers/ProgressProvider.interface';
 
+const query = vi.hoisted(() => ({
+  select: vi.fn().mockReturnThis(),
+  eq: vi.fn().mockReturnThis(),
+  in: vi.fn().mockReturnThis(),
+  order: vi.fn().mockReturnThis(),
+  limit: vi.fn().mockReturnThis(),
+  abortSignal: vi.fn().mockResolvedValue({ data: [], error: null }),
+  insert: vi.fn().mockResolvedValue({ error: null }),
+}));
+
 const loops = vi.hoisted(() => ({ count: 0 }));
 
 vi.mock('@/core/GameLoop', () => ({
@@ -19,7 +29,7 @@ vi.mock('@/core/GameLoop', () => ({
 
 vi.mock('@/infra/supabase/client', () => ({
   supabase: {
-    from: () => ({ insert: async () => ({ error: null }) }),
+    from: () => query,
     auth: { getSession: async () => ({ data: { session: null } }) },
   },
 }));
@@ -75,6 +85,7 @@ const item: Item = {
 
 describe('GameSession', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     loops.count = 0;
     vi.stubGlobal('Image', class {
       onload: (() => void) | null = null;
@@ -110,6 +121,89 @@ describe('GameSession', () => {
     expect(loops.count).toBe(1);
     expect(scores[0]).toBe(0);
     session.stop();
+  });
+
+  it('uses the account’s game events for the first capped round before the loop starts', async () => {
+    const { ShooterEngine } = await import('@/logic/ShooterEngine');
+    const round = playedItem('adaptive');
+    round.roundUuid = 'adaptive';
+    round.correct = Array.from({ length: 10 }, (_, index) => ({
+      ...round.correct[0], uuid: 'item-' + index, entry: { type: 'text', word: 'C' + index },
+    }));
+    query.abortSignal.mockResolvedValueOnce({
+      data: round.correct.slice(0, 5).map(answer => ({
+        round_uuid: round.roundUuid, item_uuid: answer.uuid, word: answer.entry.word,
+        event_type: 'correct_collected', object_type: 'correct', game_mode: 'shooter',
+        timestamp: new Date().toISOString(),
+      })),
+      error: null,
+    });
+    const spy = vi.spyOn(ShooterEngine.prototype, 'loadRound');
+    const session = new GameSession({
+      universe: { id: 'uni' } as Universe, theme: { id: 'theme' } as Theme,
+      chapterId: 'chapter', mode: 'shooter', userId: 'p1', items: [round, playedItem('small')],
+      learningManager: new LearningStateManager(provider), currentChapterIndex: 0, totalChapters: 1,
+    });
+    try {
+      await session.start(canvas());
+      expect(query.eq).toHaveBeenCalledWith('user_id', 'p1');
+      expect(query.in).toHaveBeenCalledWith('round_uuid', ['adaptive']);
+      expect(query.select).toHaveBeenCalledTimes(1);
+      const played = (spy.mock.contexts[0] as InstanceType<typeof ShooterEngine>).getSpawnSchedule().map(obj => obj.word);
+      expect(played.filter(word => word.startsWith('C')).sort()).toEqual(['C5', 'C6', 'C7', 'C8', 'C9']);
+    } finally {
+      session.stop();
+      spy.mockRestore();
+    }
+  });
+
+  it('keeps guest and account replays separate without querying anonymous rows', async () => {
+    const { AnswerHistory } = await import('@/infra/providers/AnswerHistory');
+    const guest = new AnswerHistory();
+    const round = { ...playedItem('source'), roundUuid: 'source' };
+    const seen = {
+      round_uuid: 'source', item_uuid: 'abc', object_type: 'correct', word: 'antwort',
+      event_type: 'correct_shot', game_mode: 'shooter', timestamp: new Date().toISOString(),
+    };
+    guest.record(seen);
+    await guest.prepare([round], 1, 1);
+    expect(new AnswerHistory().forRound('source')).toEqual([seen]);
+    expect(guest.forRound('other')).toEqual([]);
+    const loggedIn = new AnswerHistory('p2');
+    expect(loggedIn.forRound('source')).toEqual([]);
+    loggedIn.record(seen);
+    expect(new AnswerHistory('p3').forRound('source')).toEqual([]);
+    await loggedIn.prepare([round], 5, 5);
+    expect(query.select).not.toHaveBeenCalled();
+  });
+
+  it('starts on time with a stalled read and ignores responses after stop', async () => {
+    const { AnswerHistory } = await import('@/infra/providers/AnswerHistory');
+    const history = new AnswerHistory('stalled');
+    const round = { ...playedItem('slow'), roundUuid: 'slow' };
+    vi.useFakeTimers();
+    try {
+      let finish: (value: unknown) => void = () => undefined;
+      query.abortSignal.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      const ready = history.prepare([round], 1, 1);
+      await vi.advanceTimersByTimeAsync(700);
+      await ready;
+      history.stop();
+      expect(query.abortSignal.mock.calls[0][0].aborted).toBe(true);
+      finish({ data: [{ round_uuid: 'slow' }], error: null });
+      await Promise.resolve();
+      expect(history.forRound('slow')).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the game playable after a failed history request', async () => {
+    const { AnswerHistory } = await import('@/infra/providers/AnswerHistory');
+    const history = new AnswerHistory('offline');
+    query.abortSignal.mockRejectedValueOnce(new Error('offline'));
+    await history.prepare([{ ...playedItem('offline'), roundUuid: 'offline' }], 1, 1);
+    expect(history.forRound('offline')).toEqual([]);
   });
 
   it('plays an even psychiatrie wave first and a double wave on the next round', async () => {

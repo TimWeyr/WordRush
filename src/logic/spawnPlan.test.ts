@@ -265,3 +265,106 @@ describe('psychiatrie double wave', () => {
     }))).toEqual([1, 1.3, 1.6, 1.9]);
   });
 });
+
+describe('adaptive selection before the per-role limits', () => {
+  const pool = {
+    correct: Array.from({ length: 12 }, (_, i) => solution('C' + i, { uuid: 'C' + i, collectionOrder: 0 })),
+    distractors: Array.from({ length: 8 }, (_, i) => noise('D' + i, { uuid: 'D' + i })),
+    maxCorrect: 5, maxDistractors: 3, objectsPerSecond: 2, isZenMode: false,
+    random: always(0.999),
+  };
+  function event(word: string, type = 'correct_collected', minute = 1, mode = 'shooter') {
+    return {
+      round_uuid: 'test', item_uuid: word, word, timestamp: new Date(minute * 60000).toISOString(),
+      event_type: type, object_type: word.startsWith('C') ? 'correct' : 'distractor', game_mode: mode,
+    };
+  }
+
+  it('includes the tail of both lists without history and preserves the source data', () => {
+    const before = JSON.stringify(pool);
+    const plan = planSpawns({ ...pool, random: always(0) });
+    expect(words(plan)).toContain('C5');
+    expect(words(plan)).toContain('D3');
+    expect(new Set(words(plan)).size).toBe(8);
+    expect(JSON.stringify(pool)).toBe(before);
+  });
+
+  it('covers all twelve and all eight in three clean plays, never repeating inside a play', () => {
+    const history: ReturnType<typeof event>[] = [];
+    const seen = new Set<string>();
+    for (let play = 1; play <= 3; play++) {
+      const plan = planSpawns({ ...pool, history });
+      expect(new Set(words(plan)).size).toBe(8);
+      for (const word of words(plan)) {
+        seen.add(word);
+        history.push(event(word, word.startsWith('C') ? 'correct_collected' : 'distractor_shot', play));
+      }
+      expect(seen.size).toBe([8, 16, 20][play - 1]);
+    }
+  });
+
+  it('mixes one active mistake per pool with fresh words, leaving passive misses for later', () => {
+    const history = [
+      event('C0', 'correct_shot'), event('C1', 'correct_reached_base'), event('C2'),
+      event('D0', 'distractor_shot'), event('D1', 'distractor_hit_ship'), event('D2', 'distractor_hit_base'),
+    ];
+    expect(words(planSpawns({ ...pool, history }))).toEqual(['C3', 'C4', 'C5', 'C6', 'C0', 'D3', 'D4', 'D1']);
+    expect(words(planSpawns({ ...pool, history, maxCorrect: 1, maxDistractors: 1 }))).toEqual(['C3', 'D3']);
+  });
+
+  it('lets a newer success clear a retry, independent of fetch order and local duplicates', () => {
+    const history = [event('C0', 'correct_shot'), event('C0', 'correct_collected', 2)];
+    for (const events of [history, [...history].reverse(), history.concat(history)]) {
+      expect(words(planSpawns({ ...pool, history: events }))).not.toContain('C0');
+    }
+  });
+
+  it('preserves ordered solutions while rotating their distractors', () => {
+    const correct = pool.correct.map((c, i) => ({ ...c, collectionOrder: i + 1 }));
+    const history = [event('C0'), event('D0', 'distractor_shot')];
+    const plan = planSpawns({ ...pool, correct, history, random: always(0) });
+    expect(words(plan.filter(s => s.type === 'correct'))).toEqual(['C0', 'C1', 'C2', 'C3', 'C4']);
+    expect(words(plan)).not.toContain('D0');
+  });
+
+  it('allows a recreated UUID only for a unique matching word in the same role', () => {
+    const history = [{ ...event('C0'), item_uuid: 'deleted', word: ' c0 ' }];
+    expect(words(planSpawns({ ...pool, history }))).not.toContain('C0');
+    const correct = [...pool.correct, solution('C0', { uuid: 'other' })];
+    expect(words(planSpawns({ ...pool, correct, history }))).toContain('C0');
+    const changed = [{ ...event('C0'), word: 'replaced' }];
+    expect(words(planSpawns({ ...pool, history: changed }))).toContain('C0');
+    const wrongRole = [{ ...event('C0'), object_type: 'distractor', event_type: 'distractor_shot' }];
+    expect(words(planSpawns({ ...pool, history: wrongRole }))).toContain('C0');
+  });
+
+  it('rotates the oldest answer and prioritizes mistakes, misses, aided and unaided recall', () => {
+    const history = [
+      event('C0'), event('C1', 'correct_collected', 2), event('C1', 'correct_collected', 3),
+      event('C2', 'correct_collected', 4), event('C3', 'correct_collected', 5, 'lernmodus'),
+      event('C4', 'correct_reached_base', 6), event('C5', 'correct_shot', 7),
+    ];
+    const plan = planSpawns({ ...pool, correct: pool.correct.slice(0, 6), maxDistractors: 0, history });
+    expect(words(plan)).toEqual(['C0', 'C5', 'C4', 'C3', 'C2']);
+  });
+
+  it('still reaches the whole pool when every answer is wrong, even at a limit of one', () => {
+    for (const limit of [1, 3, 5, 8, 10]) {
+      const history: ReturnType<typeof event>[] = [];
+      for (let play = 1; play <= pool.correct.length; play++) {
+        const plan = planSpawns({ ...pool, history, maxCorrect: limit, maxDistractors: 0 });
+        expect(new Set(words(plan)).size).toBe(limit);
+        for (const word of words(plan)) history.push(event(word, 'correct_shot', play));
+      }
+      expect(new Set(history.map(e => e.item_uuid)).size).toBe(pool.correct.length);
+    }
+  });
+
+  it('ignores malformed and unrelated events and respects disabled pools', () => {
+    const history = [
+      event('C0', 'unknown'), { ...event('C1'), timestamp: 'invalid' }, event('C2', 'distractor_shot'),
+    ];
+    expect(words(planSpawns({ ...pool, history, maxDistractors: 0 }))).toEqual(['C0', 'C1', 'C2', 'C3', 'C4']);
+    expect(planSpawns({ ...pool, history, maxCorrect: 0, maxDistractors: 0 })).toEqual([]);
+  });
+});

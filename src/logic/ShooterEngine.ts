@@ -1,5 +1,7 @@
 // Shooter Engine - orchestrates gameplay
 
+import type { AnswerHistory } from '@/infra/providers/AnswerHistory';
+import type { AnswerEventType } from '@/logic/answerSelection';
 import { Capture } from '@/effects/Capture';
 import { Ship } from '@/entities/Ship';
 import { BaseEntity } from '@/entities/BaseEntity';
@@ -43,9 +45,7 @@ interface GameEvent {
   timeSinceSpawn: number;
   
   // Event Info
-  eventType: 'correct_collected' | 'correct_shot' | 'distractor_shot' | 
-             'distractor_hit_ship' | 'distractor_hit_base' | 
-             'correct_reached_base' | 'distractor_reached_base';
+  eventType: AnswerEventType;
   gameMode: GameMode;
   
   // Item Info
@@ -107,6 +107,7 @@ export interface ShooterConfig {
   maxDistractors?: number;          // Max distractor objects (1-10)
   isZenMode?: boolean;              // Zen mode: static objects
   userId?: string;                 // User UUID from Supabase (optional)
+  history?: Pick<AnswerHistory, 'forRound' | 'record'>;
   // Content info for logging
   chapterId?: string;              // Current chapter ID
   themeId?: string;                 // Current theme ID
@@ -298,6 +299,7 @@ export class ShooterEngine {
     const zenMovement = isZenMode || objectsPerSecond === 0;
     const planned = planSpawns({
       correct: item.correct,
+      history: this.config.history?.forRound(item.roundUuid),
       distractors: item.distractors,
       maxCorrect,
       maxDistractors,
@@ -786,6 +788,7 @@ export class ShooterEngine {
     // Shield Logic - shield absorbs hit but distractor still explodes
     if (this.ship.isShielded) {
         if (!this.settle(distractor, 'distractor_hit_shield')) return;
+        this.logGameEvent('distractor_hit_shield', distractor, 0);
         this.ship.setShield(false);
         this.particles.push(createFloatingText(this.ship.position, "Schild verbraucht", "#ffffff", 28));
         
@@ -959,9 +962,7 @@ export class ShooterEngine {
 
   // Rudimentäre Logging-Funktion für Statistiken
   private logGameEvent(
-    eventType: 'correct_collected' | 'correct_shot' | 'distractor_shot' | 
-              'distractor_hit_ship' | 'distractor_hit_base' | 
-              'correct_reached_base' | 'distractor_reached_base',
+    eventType: AnswerEventType,
     obj: CorrectObject | DistractorObject,
     scoreChange: number
   ): void {
@@ -990,12 +991,8 @@ export class ShooterEngine {
     // Get item ID and UUIDs
     const itemId = this.currentItem?.id || 'unknown';
     const roundUuid = this.currentItem?.roundUuid || undefined;
-    const itemUuid = obj instanceof CorrectObject 
-      ? obj.entry.uuid || undefined
-      : obj.entry.uuid || undefined;
-    
-    // Get item level
-    const itemLevel = this.currentItem?.level || undefined;
+    const itemUuid = obj.entry.uuid;
+    const itemLevel = obj.entry.level ?? this.currentItem?.level;
     
     const logData = {
       // Session & User Info
@@ -1015,7 +1012,7 @@ export class ShooterEngine {
       itemId,                        // Round ID (z.B. "BC_001")
       roundUuid,                     // Round UUID from database (if available)
       itemUuid,                      // Item UUID from database (if available)
-      itemLevel,                     // Item level (1-6)
+      itemLevel,                     // Difficulty of this answer
       word: obj.word,
       objectType: (obj instanceof CorrectObject ? 'correct' : 'distractor') as 'correct' | 'distractor',
       
@@ -1058,6 +1055,17 @@ export class ShooterEngine {
     
     // Push to event buffer instead of console.log
     this.eventBuffer.push(logData);
+    if (roundUuid) {
+      this.config.history?.record({
+        round_uuid: roundUuid,
+        item_uuid: itemUuid ?? null,
+        object_type: logData.objectType,
+        word: logData.word,
+        event_type: eventType,
+        game_mode: this.gameMode,
+        timestamp,
+      });
+    }
     
     // Debug: Still log to console in development
     if (import.meta.env.DEV) {
@@ -1144,9 +1152,10 @@ export class ShooterEngine {
         return;
       }
       
-      // Success: Clear buffer
-      this.eventBuffer = [];
+      // New decisions may have arrived while this batch was in flight.
+      this.eventBuffer.splice(0, eventCount);
       this.flushInProgress = false;
+      if (this.eventBuffer.length) void this.flushEvents();
       console.log(`✅ [ShooterEngine] Successfully flushed ${eventCount} events to database`);
       
     } catch (error) {

@@ -78,12 +78,11 @@ export const Game: React.FC<GameProps> = ({
   const sessionRef = useRef<GameSession | null>(null);
   const universeRef = useRef(universe);
   const themeRef = useRef(theme);
-  const userIdRef = useRef(user?.id);
+  const userId = user?.id;
   useEffect(() => {
     universeRef.current = universe;
     themeRef.current = theme;
-    userIdRef.current = user?.id;
-  }, [universe, theme, user?.id]);
+  }, [universe, theme]);
 
   const [learningManager] = useState(() => new LearningStateManager(localProgressProvider));
   const [items, setItems] = useState<Item[]>([]);
@@ -168,7 +167,7 @@ export const Game: React.FC<GameProps> = ({
       mode,
       items,
       startItemId,
-      userId: userIdRef.current,
+      userId,
       learningManager,
       currentChapterIndex,
       totalChapters,
@@ -181,7 +180,7 @@ export const Game: React.FC<GameProps> = ({
       session.stop();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [loading, items, chapterId, mode, startItemId, learningManager, currentChapterIndex, totalChapters]);
+  }, [loading, items, chapterId, mode, startItemId, learningManager, currentChapterIndex, totalChapters, userId]);
 
   useEffect(() => {
     const setVH = () => {

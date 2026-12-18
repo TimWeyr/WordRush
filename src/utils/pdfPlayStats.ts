@@ -78,6 +78,7 @@ function addEvent(tally: PlayTally, event: PlayEventRow): void {
       tally.distractorsStopped += 1;
       break;
     case 'distractor_hit_ship':
+    case 'distractor_hit_shield':
     case 'distractor_hit_base':
     case 'distractor_reached_base':
       tally.distractorsThrough += 1;

@@ -6,10 +6,11 @@ import type { ShooterConfig } from '@/logic/ShooterEngine';
 import { CorrectObject } from '@/entities/CorrectObject';
 import { DistractorObject } from '@/entities/DistractorObject';
 
+const insert = vi.hoisted(() => vi.fn().mockResolvedValue({ error: null }));
 vi.mock('@/infra/supabase/client', () => ({
   supabase: {
     from: () => ({
-      insert: async () => ({ error: null }),
+      insert,
     }),
     auth: {
       getSession: async () => ({ data: { session: null } }),
@@ -136,6 +137,35 @@ describe('ShooterEngine rules', () => {
         this.onerror?.();
       }
     });
+  });
+
+  it('logs the answer level and keeps new decisions during a pending event upload', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://test.invalid');
+    insert.mockClear();
+    let finish: (value: unknown) => void = () => undefined;
+    insert.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const history = { record: vi.fn(), forRound: vi.fn(() => []) };
+    const game = new ShooterEngine({ ...config(), history }, 'shooter');
+    const round = {
+      ...roundItem('test', [{ ...correct('test'), uuid: 'first', level: 5 }]),
+      roundUuid: 'one',
+    };
+    try {
+      game.loadRound(round, learning());
+      collectAll(game, 'none');
+      expect(history.record).toHaveBeenCalledWith(expect.objectContaining({
+        item_uuid: 'first', round_uuid: 'one', event_type: 'correct_collected',
+      }));
+      expect(insert.mock.calls[0][0][0]).toMatchObject({ item_uuid: 'first', item_level: 5 });
+      game.loadRound({ ...round, roundUuid: 'two' }, learning());
+      collectAll(game, 'none');
+      expect(insert).toHaveBeenCalledTimes(1);
+      finish({ error: null });
+      await vi.waitFor(() => expect(insert).toHaveBeenCalledTimes(2));
+      expect(insert.mock.calls[1][0]).toEqual([expect.objectContaining({ round_uuid: 'two' })]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('pays ten percent in lernmodus and no reaction bonus', () => {

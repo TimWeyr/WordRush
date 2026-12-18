@@ -229,50 +229,46 @@ export class PDFExporter {
     }
   }
 
-  private paintKicker(label: string): void {
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setFontSize(7.5);
-    this.doc.setCharSpace(0);
-    this.setInk(MUTED);
-    this.doc.text(label, this.marginLeft, this.currentY);
-    this.currentY += 3.6;
-  }
-
   private paintPlanetHeading(name: string): void {
-    this.ensureSpace(16);
-    this.paintKicker('Planet');
-    const shown = toPdfText(name);
-    this.paintWrapped(shown, 14, INK, 6, true);
+    const edge = 10;
+    const bandHeight = 8.4;
+    this.ensureSpace(bandHeight + 4);
+    const top = this.currentY;
+    this.doc.setFillColor(244, 246, 249);
+    this.doc.roundedRect(edge, top, this.pageWidth - edge * 2, bandHeight, 1.4, 1.4, 'F');
     this.doc.setFont('helvetica', 'bold');
-    this.doc.setFontSize(14);
-    const rule = Math.min(this.contentWidth, Math.max(18, this.doc.getTextWidth(shown)));
-    this.doc.setDrawColor(INK[0], INK[1], INK[2]);
-    this.doc.setLineWidth(0.45);
-    this.doc.line(this.marginLeft, this.currentY - 1.4, this.marginLeft + rule, this.currentY - 1.4);
-    this.currentY += 1.6;
+    this.doc.setFontSize(13.5);
+    const shown = this.fitText(toPdfText(name), this.pageWidth - edge * 2 - 8);
+    this.setInk(INK);
+    this.doc.text(shown, edge + 3.2, top + 5.7);
+    this.currentY = top + bandHeight + 4.2;
   }
 
   private paintMoonHeading(title: string, tally: PlayTally): void {
-    this.ensureSpace(12);
-    this.currentY += 1.4;
-    this.paintKicker('Mond');
+    const x = this.marginLeft + 4.6;
+    this.ensureSpace(11);
+    this.currentY += 2.2;
     const stat = formatPlayLine(tally) ?? '';
-    this.doc.setFontSize(8);
     this.doc.setFont('helvetica', 'normal');
+    this.doc.setFontSize(8);
     const statWidth = stat ? this.doc.getTextWidth(stat) : 0;
-    const nameMax = Math.max(28, this.contentWidth - (stat ? statWidth + 6 : 0));
+    const nameMax = Math.max(28, this.pageWidth - this.marginRight - x - (stat ? statWidth + 6 : 0));
     this.doc.setFont('helvetica', 'bold');
     this.doc.setFontSize(11);
     const shown = this.fitText(toPdfText(title), nameMax);
     this.setInk(INK);
-    this.doc.text(shown, this.marginLeft, this.currentY);
+    this.doc.text(shown, x, this.currentY);
+    const nameWidth = this.doc.getTextWidth(shown);
+    this.doc.setDrawColor(188, 194, 202);
+    this.doc.setLineWidth(0.3);
+    this.doc.line(x, this.currentY + 1.2, x + nameWidth, this.currentY + 1.2);
     if (stat) {
       this.doc.setFont('helvetica', 'normal');
       this.doc.setFontSize(8);
       this.setInk(MUTED);
       this.doc.text(stat, this.pageWidth - this.marginRight - statWidth, this.currentY);
     }
-    this.currentY += 5.2;
+    this.currentY += 5.4;
   }
 
   private paintOverview(events: readonly PlayEventRow[]): void {

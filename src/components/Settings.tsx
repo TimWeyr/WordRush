@@ -489,7 +489,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose: closeSettin
                   <strong>{exportScope}</strong>
                 </p>
                 <p className="export-description">
-                  Das PDF enthält die Runden, Lösungen und Ablenker mit deinem aktuellen Punktestand.
+                  Das PDF enthält die Runden, Lösungen und Ablenker mit deinem aktuellen Punktestand. Angemeldet steht davor eine kurze Übersicht aus deinen Spielzügen.
                 </p>
               </div>
             </div>

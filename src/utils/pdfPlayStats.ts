@@ -1,6 +1,7 @@
 export interface PlayEventRow {
   itemId: string;
   chapterId: string;
+  themeId: string;
   word: string;
   eventType: string;
   reactionTime: number | null;
@@ -108,22 +109,19 @@ export function formatOverview(tally: PlayTally, rounds: number): string | null 
 }
 
 export function outcomeBars(tally: PlayTally): OutcomeBar[] {
-  if (tally.events < 8) return [];
-  const bars = [
+  if (tally.events === 0) return [];
+  return [
     { label: 'Gesammelt', count: tally.collected },
     { label: 'Verpasst', count: tally.missed },
     { label: 'Daneben', count: tally.wrongShots },
     { label: 'Ablenker gestoppt', count: tally.distractorsStopped },
     { label: 'Ablenker durch', count: tally.distractorsThrough },
   ].filter(bar => bar.count > 0);
-  return bars.length >= 2 ? bars : [];
 }
 
 export function timeBuckets(events: readonly PlayEventRow[]): TimeBucket[] {
   const dated = events.filter(event => !Number.isNaN(Date.parse(event.timestamp)));
-  if (dated.length < 12) return [];
-  const days = new Set(dated.map(event => dayKey(event.timestamp)));
-  if (days.size < 2) return [];
+  if (dated.length === 0) return [];
   const stamps = dated.map(event => Date.parse(event.timestamp));
   const spanDays = (Math.max(...stamps) - Math.min(...stamps)) / 86_400_000;
   const grouped = new Map<string, TimeBucket>();
@@ -137,7 +135,7 @@ export function timeBuckets(events: readonly PlayEventRow[]): TimeBucket[] {
   const buckets = [...grouped.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([, bucket]) => bucket);
-  return buckets.length >= 2 ? buckets.slice(-8) : [];
+  return buckets.slice(-8);
 }
 
 function formatSeconds(value: number): string {

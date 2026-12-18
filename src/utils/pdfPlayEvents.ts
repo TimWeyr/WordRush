@@ -4,6 +4,7 @@ import type { PlayEventRow } from './pdfPlayStats';
 interface GameEventRecord {
   item_id: string | null;
   chapter_id: string | null;
+  theme_id: string | null;
   word: string | null;
   event_type: string | null;
   reaction_time: number | null;
@@ -26,7 +27,7 @@ export async function loadPlayEvents(scope: {
   for (let from = 0; from < ROW_CAP; from += PAGE_SIZE) {
     let query = supabase
       .from('game_events')
-      .select('item_id, chapter_id, word, event_type, reaction_time, timestamp')
+      .select('item_id, chapter_id, theme_id, word, event_type, reaction_time, timestamp')
       .eq('user_id', userId)
       .eq('universe_id', scope.universeId);
     if (scope.themeId) query = query.eq('theme_id', scope.themeId);
@@ -43,6 +44,7 @@ export async function loadPlayEvents(scope: {
       rows.push({
         itemId: row.item_id ?? '',
         chapterId: row.chapter_id ?? '',
+        themeId: row.theme_id ?? '',
         word: row.word ?? '',
         eventType: row.event_type ?? '',
         reactionTime: typeof row.reaction_time === 'number' ? row.reaction_time : null,

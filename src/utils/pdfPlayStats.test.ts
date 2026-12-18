@@ -13,6 +13,7 @@ function event(partial: Partial<PlayEventRow>): PlayEventRow {
   return {
     itemId: 'F10_1',
     chapterId: 'f10',
+    themeId: 'diag',
     word: 'Tremor',
     eventType: 'correct_collected',
     reactionTime: 0.84,
@@ -33,10 +34,10 @@ describe('pdf play stats', () => {
     expect(playedRounds([event({ itemId: 'a' }), event({ itemId: 'a' }), event({ itemId: 'b' })])).toBe(2);
   });
 
-  it('keeps charts for a collection with enough spread, and hides a thin log', () => {
+  it('keeps charts for a full log and for a thin one', () => {
     const sparse = [event({}), event({ eventType: 'correct_reached_base' })];
-    expect(outcomeBars(tallyEvents(sparse))).toEqual([]);
-    expect(timeBuckets(sparse)).toEqual([]);
+    expect(outcomeBars(tallyEvents(sparse)).map(bar => bar.label)).toEqual(['Gesammelt', 'Verpasst']);
+    expect(timeBuckets(sparse)).toHaveLength(1);
 
     const played: PlayEventRow[] = [];
     for (let day = 1; day <= 4; day += 1) {

@@ -9,6 +9,7 @@ import { useLocalToast } from './Toast/useLocalToast';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import type { UISettings, GameplaySettings, GameplayPreset } from '@/types/progress.types';
 import { getCurrentPdfSelection } from '@/utils/pdfSelection';
+import { FeedbackOptions } from './FeedbackOptions';
 import { GAMEPLAY_PRESETS, DEFAULT_GAMEPLAY_SETTINGS } from '@/config/gameplayPresets';
 import './Settings.css';
 
@@ -121,17 +122,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose:
 
   // Handle preset button click
   const handlePresetClick = (preset: GameplayPreset) => {
-    const presetConfig = GAMEPLAY_PRESETS[preset];
-    setGameplaySettings({
-      ...presetConfig,
-      showFeedback: gameplaySettings.showFeedback ?? true,
-      showCorrectShot: gameplaySettings.showCorrectShot ?? true,
-      showDistractorCollision: gameplaySettings.showDistractorCollision ?? true,
-      showCorrectCollect: gameplaySettings.showCorrectCollect ?? false,
-      showDistractorShot: gameplaySettings.showDistractorShot ?? false,
-      pauseOnContextMessages: gameplaySettings.pauseOnContextMessages ?? false
-    });
-    
+    setGameplaySettings(previous => ({ ...previous, ...GAMEPLAY_PRESETS[preset] }));
   };
 
   // Handle slider change - sets preset to 'custom'
@@ -142,14 +133,6 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose:
       [key]: value
     }));
   };
-
-  // Handle checkbox change (currently unused - feedback settings in ContextPauseOverlay)
-  // const handleCheckboxChange = (key: 'showFeedback' | 'showCorrectShot' | 'showDistractorCollision' | 'showCorrectCollect' | 'showDistractorShot' | 'pauseOnContextMessages', value: boolean) => {
-  //   setGameplaySettings(prev => ({
-  //     ...prev,
-  //     [key]: value
-  //   }));
-  // };
 
   const handleLogout = async () => {
     try {
@@ -480,10 +463,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose:
               <small className="slider-hint">Bestimmt, wie stark sich der Hintergrund bewegt.</small>
             </div>
 
-            {/* Context Messages - See ContextPauseOverlay for feedback settings */}
-            <div className="settings-group">
-              <small>Die Rückmeldungen kannst du während des Spiels anpassen.</small>
-            </div>
+            <FeedbackOptions settings={gameplaySettings} onChange={setGameplaySettings} />
           </div>
         )}
 

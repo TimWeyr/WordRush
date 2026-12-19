@@ -259,3 +259,5 @@ canvas.game-canvas {
   .fr-action small {grid-row:2;text-align:left}
   .fr-action b {grid-row:1/3;grid-column:2}
 }
+.pause-overlay .feedback-options {margin:0 0 16px}
+.fr-action p {grid-column:1/-1;margin:0 0 4px;overflow-wrap:anywhere}

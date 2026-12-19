@@ -358,6 +358,20 @@ describe('ShooterEngine rules', () => {
     expect(game.getShip().isShielded).toBe(true);
   });
 
+  it.each([-10, 10])('uses distractor point magnitude for credit and penalty (%i)', points => {
+    const game = engine();
+    const wrong = { ...distractor('Betreuung'), points };
+    game.loadRound(roundItem('drop', [], [wrong]), learning());
+    spawn(game);
+    dropWord(game, 'Betreuung');
+    expect(game.getRoundScore()).toBe(-10);
+    game.loadRound(roundItem('shoot', [], [wrong]), learning());
+    spawn(game);
+    shootWord(game, 'Betreuung');
+    expect(game.getRoundScore()).toBe(10);
+    expect(game.getSessionScore()).toBe(0);
+  });
+
   it('counts a redirect as a shot while the correction is still visible', () => {
     const game = engine();
     const wrong = distractor('falsch');
@@ -372,15 +386,22 @@ describe('ShooterEngine rules', () => {
     expect(flying).toBeInstanceOf(DistractorObject);
     expect((flying as DistractorObject).isRedirected).toBe(true);
     expect(flying.active).toBe(true);
-    expect(perfect).toBeNull();
+    expect(perfect).toBe(true);
     expect(game.getRoundScore()).toBe(50);
     expect(game.getRoundDecisions()[0]).toMatchObject({
       result: 'distractor_shot',
       kind: 'success',
     });
 
+    game.loadRound(roundItem('next', [correct('B')]), learning(), false, 1);
+    expect(game.getObjects()).toHaveLength(0);
+    expect(game.getRedirectTrails()).toEqual([flying]);
+    game.update(0.016, null);
+    expect(byWord(game, 'B')).toBeDefined();
+    expect(game.getRoundScore()).toBe(0);
     game.update(1.3, null);
-    expect(perfect).toBe(true);
+    expect(game.getRedirectTrails()).toHaveLength(0);
+    expect(game.getSessionScore()).toBe(50);
   });
 
   it('scores only the concluding hit when two lasers meet a two-hit distractor in one frame', () => {

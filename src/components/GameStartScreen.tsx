@@ -1,13 +1,13 @@
 /**
  * Game Start Screen Component
- * 
+ *
  * Universal launch screen shown before starting any game session:
  * - Universe selection (all themes/chapters/items)
  * - Theme selection (all chapters/items)
  * - Chapter selection (all items)
  * - Level selection (filtered items)
  * - Single item selection
- * 
+ *
  * Features:
  * - Dynamic statistics display (items count only for simplicity)
  * - Colored border based on Universe/Theme/Chapter colors
@@ -21,9 +21,10 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/infra/auth/AuthContext';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
-import { GAMEPLAY_PRESETS } from '@/config/gameplayPresets';
+import { FeedbackOptions } from './FeedbackOptions';
+import { GAMEPLAY_PRESETS, DEFAULT_GAMEPLAY_SETTINGS } from '@/config/gameplayPresets';
 import { useLocalToast } from './Toast/useLocalToast';
-import type { GameplayPreset } from '@/types/progress.types';
+import type { GameplayPreset, GameplaySettings } from '@/types/progress.types';
 import './GameStartScreen.css';
 
 // ============================================================================
@@ -34,37 +35,37 @@ export interface GameStartScreenProps {
   details?: React.ReactNode;
   /** Display name of the selection (e.g., "Psychiatrie", "ICD-10", "F32 Depression") */
   name: string;
-  
+
   /** Total number of items that will be played */
   itemCount: number;
-  
+
   /** Primary color for border and accents (from Universe/Theme/Chapter) */
   colorPrimary: string;
-  
+
   /** Accent color for glow effects (optional, defaults to colorPrimary) */
   colorAccent?: string;
-  
+
   /** Callback when user confirms start (receives current game mode and settings) */
   onConfirm: (gameMode: 'lernmodus' | 'shooter', itemOrder: 'default' | 'random' | 'worst-first-unplayed' | 'newest-first', preset: GameplayPreset) => void;
-  
+
   /** Callback when user cancels */
   onCancel: () => void;
-  
+
   /** Optional emoji/icon to display (defaults to 🚀) */
   icon?: string;
-  
+
   /** Optional additional statistics to display */
   additionalStats?: Array<{
     value: number | string;
     label: string;
   }>;
-  
+
   /** Optional: Number of FreeTier items (for auth hint) */
   freeTierItemCount?: number;
-  
+
   /** Optional: Callback to open settings (if not provided, navigates to /settings) */
   onOpenSettings?: () => void;
-  
+
   /** Optional: Callback when settings are closed (to reload settings) */
   onSettingsClosed?: () => void;
 }
@@ -83,70 +84,63 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   details,
   additionalStats = [],
   freeTierItemCount,
-  onOpenSettings,
-  onSettingsClosed
+  onOpenSettings
 }) => {
   const accentColor = colorAccent || colorPrimary;
   const navigate = useNavigate();
   const { user } = useAuth();
   const { show: showToast, toast } = useLocalToast();
-  
+
   // ============================================================================
   // QUICK SETTINGS STATE
   // ============================================================================
-  
+
   const [gameMode, setGameMode] = useState<'lernmodus' | 'shooter'>('shooter');
-  const [preset, setPreset] = useState<GameplayPreset>('easy');
+  const [gameplay, setGameplay] = useState(DEFAULT_GAMEPLAY_SETTINGS);
+  const preset = gameplay.preset;
   const [itemOrder, setItemOrder] = useState<'default' | 'random' | 'worst-first-unplayed' | 'newest-first'>('default');
-  
+
   // Load current settings on mount and when settings might have changed
   const loadSettings = useCallback(async () => {
     try {
       const settings = await localProgressProvider.getUISettings();
       setGameMode(settings.gameMode || 'shooter');
-      setPreset(settings.gameplaySettings.preset);
+      setGameplay(settings.gameplaySettings);
       setItemOrder(settings.itemOrder || 'default');
     } catch (error) {
       console.error('Failed to load settings:', error);
     }
   }, []);
-  
+
   useEffect(() => {
     loadSettings();
   }, [loadSettings]);
-  
-  // Reload settings when onSettingsClosed is called
-  useEffect(() => {
-    if (onSettingsClosed) {
-      // This will be called by the parent when settings close
-      // We expose loadSettings via this callback
-    }
-  }, [onSettingsClosed]);
-  
+
   // Save settings when changed
   const handleSettingsChange = async (
     newGameMode?: 'lernmodus' | 'shooter',
     newPreset?: GameplayPreset,
-    newItemOrder?: 'default' | 'random' | 'worst-first-unplayed' | 'newest-first'
+    newItemOrder?: 'default' | 'random' | 'worst-first-unplayed' | 'newest-first',
+    feedback?: GameplaySettings
   ) => {
     try {
       const currentSettings = await localProgressProvider.getUISettings();
-      
+
       const updatedSettings = {
         ...currentSettings,
         gameMode: newGameMode || gameMode,
         itemOrder: newItemOrder || itemOrder,
         gameplaySettings: newPreset
           ? { ...currentSettings.gameplaySettings, ...GAMEPLAY_PRESETS[newPreset] }
-          : currentSettings.gameplaySettings,
+          : feedback ?? currentSettings.gameplaySettings,
       };
       await localProgressProvider.saveUISettings(updatedSettings);
-      console.log('✅ Settings saved:', updatedSettings);
-      
+      setGameplay(updatedSettings.gameplaySettings);
+
       // Update local state immediately so UI reflects the change
       if (newGameMode) {
         setGameMode(newGameMode);
-        
+
         // Show toast notification for game mode change
         if (newGameMode === 'lernmodus') {
           showToast('Lösungen sind grün markiert.', 'success');
@@ -155,8 +149,8 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
         }
       }
       if (newPreset) {
-        setPreset(newPreset);
-        
+
+
         // Show toast notification for preset change
         const presetMessages: Record<GameplayPreset, string> = {
           zen: 'Zen · Die Wörter stehen still.',
@@ -165,7 +159,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
           hard: 'Hard · Schnell · Max. 16 Wörter',
           custom: 'Benutzerdefinierte Einstellungen'
         };
-        
+
         showToast(presetMessages[newPreset], 'info');
       }
       if (newItemOrder) {
@@ -175,26 +169,27 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
       console.error('Failed to save settings:', error);
     }
   };
-  
+
   // ============================================================================
   // AUTH HINT LOGIC
   // ============================================================================
-  
+
   const showAuthHint = !user && freeTierItemCount !== undefined && freeTierItemCount < itemCount;
   const lockedItemCount = showAuthHint ? itemCount - (freeTierItemCount || 0) : 0;
-  
+
   // ============================================================================
   // RENDER
   // ============================================================================
-  
+
   const contentStyle = { '--launch-hue': accentColor } as React.CSSProperties;
 
   return (
     <>
     <div className="launch-overlay">
-      <div className="launch-content mobile-optimized" style={contentStyle}>
+      <div className="launch-content mobile-optimized" style={contentStyle} role="dialog" aria-label="Flug vorbereiten">
+        <div className="launch-scroll">
         <h1 className="launch-title">{name}</h1>
-        
+
         <div className="launch-stats">
           <div className="stats-grid">
             {/* Always show item count */}
@@ -204,7 +199,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
               </span>
               <span className="stat-label">{showAuthHint ? (freeTierItemCount === 1 ? 'freie Runde' : 'freie Runden') : (itemCount === 1 ? 'Runde' : 'Runden')}</span>
             </div>
-            
+
             {/* Show additional stats if provided */}
             {additionalStats.map((stat, index) => (
               <div key={index} className="stat-item">
@@ -215,24 +210,24 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
               </div>
             ))}
           </div>
-          
+
           {details}
           {/* Auth Hint: Show locked content */}
           {showAuthHint && (
             <div className="auth-hint">
-              
+
               <div className="auth-hint-text">
                 <strong>{lockedItemCount} weitere Runden</strong> verfügbar
               </div>
-              <button 
-                className="auth-hint-button" 
+              <button
+                className="auth-hint-button"
                 onClick={() => navigate('/login?redirect=' + encodeURIComponent(window.location.pathname))}
               >
                 Jetzt anmelden
               </button>
             </div>
           )}
-          
+
           {/* Warning for large item counts */}
           {itemCount > 200 && (
             <div className="warning-message">
@@ -240,106 +235,42 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
             </div>
           )}
         </div>
-        
-        {/* Quick Settings */}
+
         <div className="launch-quick-settings">
-          <h3>Flugoptionen</h3>
-          
           <div className="quick-settings-grid">
-            {/* Game Mode Toggle */}
-            <div className="quick-setting-item">
-              <label>Spielmodus</label>
-              <div className="mode-toggle">
-                <button
-                  className={`mode-toggle-btn ${gameMode === 'lernmodus' ? 'active' : ''}`}
-                  onClick={() => {
-                    setGameMode('lernmodus');
-                    handleSettingsChange('lernmodus', undefined, undefined);
-                  }}
-                >
-                  Lernmodus
-                </button>
-                <button
-                  className={`mode-toggle-btn ${gameMode === 'shooter' ? 'active' : ''}`}
-                  onClick={() => {
-                    setGameMode('shooter');
-                    handleSettingsChange('shooter', undefined, undefined);
-                  }}
-                >
-                  Shooter
-                </button>
+            <div className="mode-toggle" role="group" aria-label="Spielmodus">
+              {(['lernmodus', 'shooter'] as const).map(mode =>
+                <button key={mode} className={'mode-toggle-btn ' + (gameMode === mode ? 'active' : '')}
+                  aria-pressed={gameMode === mode} onClick={() => handleSettingsChange(mode)}>
+                  {mode === 'lernmodus' ? 'Lernmodus' : 'Shooter'}
+                </button>)}
+            </div>
+            <div>
+              <div className="launch-field">Schwierigkeit
+                {preset === 'custom' && <span>Individuell</span>}
+              </div>
+              <div className="preset-buttons" role="group" aria-label="Schwierigkeit">
+                {(['zen', 'easy', 'medium', 'hard'] as const).map(key =>
+                  <button key={key} className={'preset-button ' + key + (key === preset ? ' active' : '')}
+                    aria-pressed={key === preset} onClick={() => handleSettingsChange(undefined, key)}>
+                    {{zen: 'Zen', easy: 'Leicht', medium: 'Mittel', hard: 'Schwer'}[key]}
+                  </button>)}
               </div>
             </div>
-            
-            {/* Preset Buttons */}
-            <div className="quick-setting-item full-width">
-              <label>Schwierigkeit</label>
-              <div className="preset-buttons">
-                <button
-                  className={`preset-button zen ${preset === 'zen' ? 'active' : ''}`}
-                  onClick={() => {
-                    setPreset('zen');
-                    handleSettingsChange(undefined, 'zen', undefined);
-                  }}
-                  title="Keine Bewegung, alle Objekte sofort sichtbar"
-                >
-                  <span className="preset-name">Zen</span>
-                </button>
-                <button
-                  className={`preset-button easy ${preset === 'easy' ? 'active' : ''}`}
-                  onClick={() => {
-                    setPreset('easy');
-                    handleSettingsChange(undefined, 'easy', undefined);
-                  }}
-                  title="Langsam, wenige Objekte, einfach"
-                >
-                  <span className="preset-name">Easy</span>
-                </button>
-                <button
-                  className={`preset-button medium ${preset === 'medium' ? 'active' : ''}`}
-                  onClick={() => {
-                    setPreset('medium');
-                    handleSettingsChange(undefined, 'medium', undefined);
-                  }}
-                  title="Normale Geschwindigkeit"
-                >
-                  <span className="preset-name">Medium</span>
-                </button>
-                <button
-                  className={`preset-button hard ${preset === 'hard' ? 'active' : ''}`}
-                  onClick={() => {
-                    setPreset('hard');
-                    handleSettingsChange(undefined, 'hard', undefined);
-                  }}
-                  title="Schnell, viele Objekte, herausfordernd"
-                >
-                  <span className="preset-name">Hard</span>
-                </button>
-              </div>
-            </div>
-            
-            {/* Item Order Dropdown */}
-            <div className="quick-setting-item">
-              <label htmlFor="order-select">Reihenfolge</label>
-              <select
-                id="order-select"
-                value={itemOrder}
-                onChange={(e) => {
-                  const newOrder = e.target.value as 'default' | 'random' | 'worst-first-unplayed' | 'newest-first';
-                  setItemOrder(newOrder);
-                  handleSettingsChange(undefined, undefined, newOrder);
-                }}
-              >
+            <label className="launch-order">Reihenfolge
+              <select id="order-select" value={itemOrder}
+                onChange={e => handleSettingsChange(undefined, undefined, e.target.value as typeof itemOrder)}>
                 <option value="default">Standard</option>
                 <option value="random">Zufällig</option>
                 <option value="worst-first-unplayed">Schwächste zuerst</option>
                 <option value="newest-first">Neueste zuerst</option>
                 <option value="easiest-first">Leichteste zuerst</option>
               </select>
-            </div>
+            </label>
+            <FeedbackOptions settings={gameplay} onChange={next =>
+              handleSettingsChange(undefined, undefined, undefined, next)} />
           </div>
-          
-          <button 
+          <button
             className="settings-link-button"
             onClick={() => {
               if (onOpenSettings) {
@@ -353,13 +284,14 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
             Weitere Einstellungen
           </button>
         </div>
-        
+
+        </div>
         <div className="launch-buttons">
           <button className="launch-button cancel" aria-label="Abbrechen" onClick={onCancel}>
             ✕
           </button>
           <button className="launch-button primary" onClick={() => onConfirm(gameMode, itemOrder, preset)}>
-            Starten →
+            Flug starten →
           </button>
         </div>
       </div>

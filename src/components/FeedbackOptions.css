@@ -1,0 +1,29 @@
+details.feedback-options {
+  background:#0b1830; color:#e7f2ff; border:1px solid #3b506c; border-radius:14px;
+  font:500 14px/1.35 system-ui,sans-serif; text-align:left; min-width:0;
+}
+.feedback-options summary,.feedback-options .feedback-config label {
+  display:flex; align-items:center; gap:8px; cursor:pointer; color:inherit; font:inherit;
+  text-transform:none; letter-spacing:normal; margin:0; min-height:40px;
+}
+.feedback-options summary {list-style:none;padding:10px 12px;min-height:48px}
+.feedback-options summary::-webkit-details-marker {display:none}
+.feedback-options summary span {margin-left:auto;text-align:right;font-size:13px;color:#a8e7fe}
+.feedback-options summary::after {content:"";width:7px;height:7px;border:solid #a8e7fe;border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 3px 4px;flex-shrink:0}
+.feedback-options[open] summary::after {transform:rotate(225deg);margin-block:4px 0}
+.feedback-config {padding:10px 12px 12px;border-top:1px solid #334661}
+.feedback-options .feedback-config select {min-width:0;border:1px solid #496987;border-radius:9px;padding:7px 4px;color:#e5f7ff;background:#172b46;font:inherit;width:auto;margin-left:auto;max-width:70%;min-height:40px}
+.feedback-options .feedback-config input[type=checkbox] {width:19px;height:19px;flex:none;margin:0;accent-color:#74e9d8}
+.feedback-modes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:12px}
+.feedback-options .feedback-modes button {
+  margin:0;min-height:42px;padding:6px 0;border-radius:9px;background:#1a2c46;color:#d4e4ff;
+  font:600 13px system-ui;letter-spacing:normal;text-transform:none;transform:none;
+  box-shadow:none;transition:none;border:1px solid transparent;cursor:pointer;width:100%;
+}
+.feedback-options .feedback-modes button[aria-pressed=true] {background:#153b48;border-color:#76dfd4;color:#91fff0}
+.feedback-options .feedback-config p {font:400 13px/1.45 system-ui;color:#b9c9e2;margin:10px 0 0}
+.feedback-options :focus-visible {outline:2px solid #aff6ff;outline-offset:2px}
+@media (max-width:355px) {
+  .feedback-options .feedback-modes button,.feedback-options summary span {font-size:12px}
+  .feedback-config {padding-inline:7px}
+}

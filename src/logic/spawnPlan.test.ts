@@ -256,13 +256,13 @@ describe('psychiatrie double wave', () => {
       ...shared,
       roundIndex: 1,
       isZenMode: true,
-    }))).toEqual([1, 1.3, 1.6, 1.9]);
+    }))).toEqual([0, 0.3, 0.6, 0.9]);
     expect(cents(planSpawns({
       ...shared,
       roundIndex: 1,
       objectsPerSecond: 0,
       isZenMode: false,
-    }))).toEqual([1, 1.3, 1.6, 1.9]);
+    }))).toEqual([0, 0.3, 0.6, 0.9]);
   });
 });
 

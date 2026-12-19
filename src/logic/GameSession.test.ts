@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HudSnapshot } from './GameSession';
 import type { Item, Theme, Universe } from '@/types/content.types';
 import type { ItemLearningState } from '@/types/progress.types';
 import { LearningStateManager } from '@/logic/LearningStateManager';
@@ -15,11 +16,12 @@ const query = vi.hoisted(() => ({
   insert: vi.fn().mockResolvedValue({ error: null }),
 }));
 
-const loops = vi.hoisted(() => ({ count: 0 }));
+const loops = vi.hoisted(() => ({ count: 0, tick: (_dt: number): void => {} }));
 
 vi.mock('@/core/GameLoop', () => ({
   GameLoop: class {
-    constructor() {
+    constructor(tick: (dt: number) => void) {
+      loops.tick = tick;
       loops.count += 1;
     }
     start(): void {}
@@ -121,6 +123,61 @@ describe('GameSession', () => {
     expect(loops.count).toBe(1);
     expect(scores[0]).toBe(0);
     session.stop();
+  });
+
+  it.each(['flow', 'slow', 'pause', 'off'])('handles feedback in %s without shooting through the reader', async mode => {
+    const { ShooterEngine } = await import('@/logic/ShooterEngine');
+    const load = vi.spyOn(ShooterEngine.prototype, 'loadRound');
+    const update = vi.spyOn(ShooterEngine.prototype, 'update');
+    localStorage.setItem('wf_ui_settings', JSON.stringify({gameplaySettings:{
+      feedbackMode: mode, showFeedback: mode !== 'off',
+    }}));
+    const first = playedItem('first');
+    first.correct = [];
+    first.distractors = first.distractors.slice(0, 1);
+    const session = new GameSession({
+      universe: { id: 'uni' } as Universe, theme: { id: 'theme' } as Theme,
+      chapterId: 'chapter', mode: 'shooter', items: [first, playedItem('next')],
+      learningManager: new LearningStateManager(provider), currentChapterIndex: 0, totalChapters: 1,
+    });
+    let hud!: HudSnapshot;
+    session.subscribe(value => { hud = value; });
+    try {
+      await session.start(canvas());
+      const engine = load.mock.contexts[0] as InstanceType<typeof ShooterEngine>;
+      loops.tick(0.016);
+      engine.getObjects()[0].position.y = 900;
+      loops.tick(0.016);
+      expect(hud.pausedByContext).toBe(mode === 'pause');
+      expect(Boolean(hud.contextEvent)).toBe(mode !== 'off');
+      expect(engine.flightActions[0].feedbackDurationMs).toBe(0);
+      await new Promise(resolve => setTimeout(resolve, 35));
+      if (mode === 'pause') {
+        expect(hud.currentItemIndex).toBe(0);
+        const fire = vi.spyOn(engine, 'shoot');
+        session.shoot();
+        expect(fire).not.toHaveBeenCalled();
+        session.dismissContext();
+      }
+      loops.tick(0.1);
+      expect(hud.currentItemIndex).toBe(1);
+      const calls = update.mock.calls;
+      const speed = calls[calls.length - 1][2];
+      if (mode === 'slow') {
+        expect(speed).toBeLessThan(0.5);
+        expect(hud.contextEvent?.action?.word).toBe('first-falsch');
+        session.expandContext();
+        expect(hud.pausedByContext).toBe(true);
+        session.dismissContext();
+      } else expect(speed).toBe(1);
+      for (let i = 0; i < 25; i++) loops.tick(0.1);
+      expect(hud.contextEvent).toBeNull();
+    } finally {
+      session.stop();
+      load.mockRestore();
+      update.mockRestore();
+      localStorage.removeItem('wf_ui_settings');
+    }
   });
 
   it('survives the first frame when only the pause-card switches were saved', async () => {

@@ -61,7 +61,7 @@ export function planSpawns(input: SpawnPlanInput): PlannedSpawn[] {
   const sequence = ordered ? interleave(correct, distractors, random) : fisherYates(mixed, random);
 
   const zenClock = input.isZenMode || input.objectsPerSecond === 0;
-  const start = zenClock ? ZEN_START : 0;
+  const start = zenClock && !input.roundIndex ? ZEN_START : 0;
   const spacing = zenClock ? ZEN_SPACING : 1 / input.objectsPerSecond;
   const wave = !zenClock && doubleWaveActive(input, sequence);
   const waveTimes = wave ? doubleWaveTimes(sequence.length, spacing) : [];

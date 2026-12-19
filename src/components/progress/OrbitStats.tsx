@@ -7,6 +7,7 @@ import { empty, progressAt, progressText, type Counts, type Status, type Summary
 import type { Theme, Universe } from '@/types/content.types';
 import type { GameMode } from '@/types/game.types';
 import { GameStartScreen } from '../GameStartScreen';
+import { SwipeBack } from './SwipeBack';
 import { ViewSwitch } from './ViewSwitch';
 import css from './OrbitStats.module.css';
 
@@ -308,5 +309,6 @@ export function OrbitStats({world, initial, origins, onClose, onStart, settings,
       onCancel={() => setLaunch(undefined)} onOpenSettings={settings}
       onConfirm={mode => onStart(world,launch.planet,launch.chapter,mode,launch.round?.[8], launch.round ? undefined : launch.level)}
       details={launch.round && today ? <AnswerList universe={world.id} start={launch} answers={today.answers}/> : undefined}/>}
+    {!leaving && <SwipeBack key={launch ? 'launch' : listKey} dialog={ref} onBack={back}/>}
   </dialog>;
 }

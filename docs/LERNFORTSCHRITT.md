@@ -4,6 +4,10 @@
 Aus den Einstellungen öffnet sich die Übersicht des aktuellen Universums.
 Ein Balken öffnet die nächste Ebene. Ein Klick auf eine Runde, „Level spielen“ oder
 „Mond spielen“ öffnet den gewohnten Startdialog. „Abbrechen“ erhält die Auswahl.
+Auf dem Touchscreen geht es mit einem Wisch vom linken Rand nach rechts eine Ebene
+zurück. Loslassen, sobald der Pfeil mintgrün ist, oder zum Abbrechen zurückziehen.
+Im Startdialog schließt die Geste nur die Vorschau. Auf der obersten Ebene führt
+sie zur Karte.
 Neue Einzelstarts verwenden zusätzlich zu `item` den Parameter `single=1`.
 Bei alten Links bleibt das Item der Einstiegspunkt ins Kapitel.
 

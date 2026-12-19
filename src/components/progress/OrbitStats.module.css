@@ -51,6 +51,16 @@
   overflow:hidden;
 }
 .panel::backdrop { background:transparent }
+:global(html):has(.panel[open]) { overscroll-behavior-x:none }
+.swipeBack {
+  --pull:0;
+  position:absolute;left:14px;z-index:101;pointer-events:none;
+  display:grid;place-items:center;width:42px;height:42px;padding-bottom:5px;border-radius:50%;
+  font-size:34px;line-height:1;background:#101e3c;color:#c3d6f2;
+  box-shadow:inset 0 0 0 1px #abc5ff66,0 4px 16px #02061b80;
+  opacity:var(--pull);transform:translate(calc((var(--pull) - 1) * 56px), -50%);
+}
+.swipeBack[data-ready=true] {background:#9dfae1;color:#0a1a34;box-shadow:0 0 18px #8df6eb66}
 .sky { position:absolute; inset:0; width:100%; height:100%; border:none;box-shadow:none }
 .panel::after {
   content:""; position:absolute; inset:0; pointer-events:none;
@@ -167,5 +177,6 @@
   @keyframes openSky { from {opacity:0} to {opacity:1} }
 }
 @media (prefers-reduced-motion:reduce) {
+  .swipeBack {transform:translateY(-50%)}
   .rail > span,.rail .review {transition:none}
 }

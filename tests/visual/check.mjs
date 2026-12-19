@@ -191,6 +191,7 @@ try {
     }
     if (view === 'galaxy') {
       const advance = () => evaluate("window.dispatchEvent(new Event('advance-orbit'))");
+      const touch = (type,points) => send('Input.dispatchTouchEvent',{type,touchPoints:points});
       const choose = () => evaluate("document.querySelector('.orbit-select').click(); document.body.dataset.selected");
       const initial = await choose();
       await evaluate("delete document.body.dataset.selected");
@@ -212,7 +213,6 @@ try {
       if (initial !== 'topic0' || accidental || dragged === initial || dragged === wheel || back !== dragged) failures++;
       if (width === 390) {
         await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
-        const touch = (type,points) => send('Input.dispatchTouchEvent',{type,touchPoints:points});
         await evaluate("delete document.body.dataset.selected");
         await touch('touchStart',[{x,y:y+100}]);
         await touch('touchMove',[{x,y}]);
@@ -261,6 +261,40 @@ try {
       console.log('VISUAL progress',width,single,level);
       if (startedEarly || single !== '["topic0","c0","c0-0",null]' ||
           level !== '["topic0","c0",null,1]' || exceptions.length) failures++;
+      if (width === 390) {
+        await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+        await evaluate("delete document.body.dataset.launch");
+        const swipe = async (x, dx, dy=0, finish='touchEnd') => {
+          await touch('touchStart',[{x,y:520}]);
+          await touch('touchMove',[{x:x+dx,y:520+dy}]);
+          await touch(finish,[]);
+          await sleep(80);
+        };
+        const expectView = async selector => {
+          const ok = await evaluate(`!!document.querySelector('${selector}') &&
+            !document.querySelector('.launch-overlay') && !document.body.dataset.launch`);
+          if (!ok) throw new Error('Unexpected statistics navigation, expected '+selector);
+        };
+        const rounds = 'dialog button[aria-label="Level spielen"]';
+        await swipe(6,110); // Dismiss only the start dialog.
+        await expectView(rounds);
+        await swipe(115,130);
+        await swipe(20,35);
+        await swipe(8,115,0,'touchCancel');
+        await swipe(23,75,-160);
+        await expectView(rounds);
+        await swipe(22,120,8);
+        await expectView('dialog button[aria-label="Mond spielen"]');
+        await swipe(5,100);
+        await expectView('dialog button[aria-label^="Wahrnehmung ·"]');
+        await swipe(18,115);
+        await expectView('dialog button[aria-label^="Psychopathologischer Befund ·"]');
+        await swipe(8,100);
+        await sleep(460);
+        if (await evaluate("!!document.querySelector('dialog[open]')") || exceptions.length) failures++;
+        await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+        console.log('VISUAL statistics edge swipe',width);
+      }
     }
   }
   console.log('VISUAL screenshots',dir);

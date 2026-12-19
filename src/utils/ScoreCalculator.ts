@@ -11,7 +11,7 @@ export function calculateMaxPossibleScore(
   mode: PlayMode = 'shooter',
 ): number {
   const correct = item.correct.reduce((sum, entry) => sum + baseCredit(entry.points, mode), 0);
-  const distractors = item.distractors.reduce((sum, entry) => sum + baseCredit(entry.points, mode), 0);
+  const distractors = item.distractors.reduce((sum, entry) => sum + baseCredit(Math.abs(entry.points), mode), 0);
   return correct + distractors + orderBonusPoints(item.correct, mode);
 }
 

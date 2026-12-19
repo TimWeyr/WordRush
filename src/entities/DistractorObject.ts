@@ -47,7 +47,7 @@ export class DistractorObject extends GameObject {
     
     this.entry = entry;
     this.word = entry.entry.word || '';
-    this.points = entry.points;
+    this.points = Math.abs(entry.points);
     this.damage = entry.damage;
     this.hp = entry.hp || 1;
     this.currentHp = this.hp;

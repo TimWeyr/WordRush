@@ -44,6 +44,9 @@ export interface FlightAction {
   event: AnswerEventType | 'order';
   points: number;
   speedBonus?: number;
+  level?: number;
+  /** Visible time in this flight only. Never inferred as reading or sent to game_events. */
+  feedbackDurationMs?: number;
 }
 
 // Game Event Type for batch logging
@@ -167,6 +170,11 @@ export class ShooterEngine {
   private currentItem: Item | null = null;
   private spawnQueue: SpawnEntry[] = [];
   private elapsedTime: number = 0;
+  private trails: DistractorObject[] = [];
+
+  getRedirectTrails(): readonly DistractorObject[] {
+    return this.trails;
+  }
   private roundScore: number = 0;
   readonly flightActions: FlightAction[] = [];
   private sessionScore: number = 0;
@@ -257,6 +265,9 @@ export class ShooterEngine {
     this.roundScore = 0;
     this.collectionOrderTracker = [];
     this.roundDecisions = [];
+    // Previous corrections can finish fading, outside the new collision set.
+    this.trails = this.objects.filter((obj): obj is DistractorObject =>
+      obj instanceof DistractorObject && obj.isRedirected && obj.active);
     this.objects = [];
     this.lasers = [];
     this.roundCompleted = false; // Reset flag for new round
@@ -344,11 +355,14 @@ export class ShooterEngine {
     }
   }
 
-  update(deltaTime: number, mousePos: Vector2 | null): void {
+  update(deltaTime: number, mousePos: Vector2 | null, wordSpeed = 1): void {
     if (!this.currentItem) return;
     
     // Update elapsed time
-    this.elapsedTime += deltaTime;
+    const wordDelta = deltaTime * wordSpeed;
+    this.elapsedTime += wordDelta;
+    for (const trail of this.trails) trail.update(deltaTime);
+    if (this.trails.length) this.trails = this.trails.filter(trail => trail.active);
     
     // Level End Animation (Fly out)
     if (this.levelEndFlying) {
@@ -392,7 +406,7 @@ export class ShooterEngine {
     
     // Update objects
     for (const obj of this.objects) {
-      obj.update(deltaTime);
+      obj.update(obj instanceof DistractorObject && obj.isRedirected ? deltaTime : wordDelta);
       
       // Remove if off-screen (below base)
       if (obj.position.y > this.config.screenHeight + obj.radius) {
@@ -543,7 +557,7 @@ export class ShooterEngine {
       // NORMAL MODE: Top of screen, random X within spread
       spawnX = this.config.screenWidth * data.spawnPosition +
         (Math.random() - 0.5) * this.config.screenWidth * data.spawnSpread;
-      spawnY = -50; // Above screen
+      spawnY = this.roundIndex > 0 ? 54 : -50; // Enter from behind the HUD on subsequent rounds.
     }
     
     const position: Vector2 = { x: spawnX, y: spawnY };
@@ -706,7 +720,7 @@ export class ShooterEngine {
     // Show feedback for correct collection if enabled
     if (this.showFeedback && this.showCorrectCollect) {
       this.onContextShow?.({
-        type: 'correct_collected' as any,
+        type: 'correct_collected',
         word: correct.word,
         context: correct.context,
         pointsChange: finalPoints,
@@ -787,7 +801,7 @@ export class ShooterEngine {
       // Show feedback for distractor shot (success) if enabled
       if (this.showFeedback && this.showDistractorShot) {
         this.onContextShow?.({
-          type: 'distractor_shot' as any,
+          type: 'distractor_shot',
           word: distractor.word,
           context: distractor.context,
           pointsChange: finalPoints,
@@ -839,7 +853,7 @@ export class ShooterEngine {
     const broken = streakAfterMistake(this.streak);
     this.streak = broken.streak;
     
-    // Penalty (distractor.points is negative in DB, so negate to get penalty)
+    // DistractorObject normalizes signed legacy values to a magnitude.
     const penalty = -distractor.points;
     this.addScore(penalty);
     
@@ -995,6 +1009,7 @@ export class ShooterEngine {
     this.flightActions.push({
       round: this.roundIndex, base: this.currentItem?.base.word ?? '',
       word: obj.word, context: obj.context, event: eventType, points: scoreChange,
+      level: obj.entry.level ?? this.currentItem?.level, feedbackDurationMs: 0,
       redirect: obj instanceof DistractorObject ? obj.redirect : undefined,
       speedBonus: eventType === 'correct_collected' ? Math.max(0, scoreChange - obj.points) : 0,
     });
@@ -1228,14 +1243,8 @@ export class ShooterEngine {
   private isRoundComplete(): boolean {
     const allSpawned = this.spawnQueue.every(entry => entry.spawned);
     
-    // ZEN MODE: Round is complete when all objects are collected/destroyed
-    // (they won't go off-screen because they're static)
-    if (this.config.isZenMode) {
-      return allSpawned && this.objects.length === 0;
-    }
-    
-    // NORMAL MODE: Round is complete when all spawned and all off-screen/destroyed
-    return allSpawned && this.objects.length === 0;
+    return allSpawned && (this.objects.length === 0 || (!this.isLastRoundOfChapter &&
+      this.objects.every(obj => obj instanceof DistractorObject && obj.isRedirected)));
   }
 
 

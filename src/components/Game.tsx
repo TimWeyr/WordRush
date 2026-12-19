@@ -8,6 +8,7 @@ import { GameSession, type HudSnapshot, type TouchPoint } from '@/logic/GameSess
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { sortItems } from '@/utils/ItemSorter';
+import { FeedbackOptions } from './FeedbackOptions';
 import { ContextPauseOverlay } from './ContextPauseOverlay';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { GameMode } from '@/types/game.types';
@@ -221,21 +222,21 @@ export const Game: React.FC<GameProps> = ({
     event.preventDefault();
     const canvas = canvasRef.current;
     if (!canvas) return;
-    sessionRef.current?.touchStart(touchPoints(event.touches, canvas));
+    sessionRef.current?.touchStart(touchPoints(event.targetTouches, canvas));
   };
 
   const handleTouchMove = (event: React.TouchEvent<HTMLCanvasElement>) => {
     event.preventDefault();
     const canvas = canvasRef.current;
     if (!canvas) return;
-    sessionRef.current?.touchMove(touchPoints(event.touches, canvas));
+    sessionRef.current?.touchMove(touchPoints(event.targetTouches, canvas));
   };
 
   const handleTouchEnd = (event: React.TouchEvent<HTMLCanvasElement>) => {
     event.preventDefault();
     const canvas = canvasRef.current;
     if (!canvas) return;
-    sessionRef.current?.touchEnd(touchPoints(event.touches, canvas));
+    sessionRef.current?.touchEnd(touchPoints(event.targetTouches, canvas));
   };
 
   const rememberSelection = () => {
@@ -268,7 +269,8 @@ export const Game: React.FC<GameProps> = ({
     : [theme.name, theme.chapters[chapter]?.title || chapter].join(' · ');
 
   return (
-    <div className="game-container">
+    <div className={hud.contextEvent && !hud.paused && !hud.pausedByContext && !hud.chapterComplete && !hud.gameOver
+      ? 'game-container has-notice' : 'game-container'}>
       <FlightHud hud={hud} location={location} mode={mode} />
 
       <canvas
@@ -279,10 +281,11 @@ export const Game: React.FC<GameProps> = ({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
         style={{ touchAction: 'none' }}
       />
 
-      {hud.contextVisible && !hud.pausedByContext && (
+      {hud.contextVisible && !hud.contextEvent && !hud.paused && (
         <div className="context-display" role="status">{hud.contextText}</div>
       )}
 
@@ -331,9 +334,12 @@ export const Game: React.FC<GameProps> = ({
         </div>
       )}
 
-      {hud.pausedByContext && !hud.gameOver && !hud.chapterComplete && hud.contextEvent && (
+      {!hud.paused && !hud.gameOver && !hud.chapterComplete && hud.contextEvent && (
         <ContextPauseOverlay
           data={hud.contextEvent}
+          settings={hud.gameplay}
+          onChange={next => sessionRef.current?.setFeedback(next)}
+          onExpand={hud.pausedByContext ? undefined : () => sessionRef.current?.expandContext()}
           onDismiss={() => sessionRef.current?.dismissContext()}
         />
       )}
@@ -356,6 +362,8 @@ export const Game: React.FC<GameProps> = ({
                 <span className="pause-value">{hud.health}/{hud.maxHealth}</span>
               </div>
             </div>
+            {hud.gameplay && <FeedbackOptions settings={hud.gameplay}
+              onChange={next => sessionRef.current?.setFeedback(next)} />}
             <div className="pause-buttons">
               <button className="restart-button" onClick={() => sessionRef.current?.setPaused(false)}>
                 Weiterspielen

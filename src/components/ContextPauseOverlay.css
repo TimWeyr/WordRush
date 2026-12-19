@@ -1,281 +1,52 @@
-/**
- * Context Pause Overlay Styles
- * 
- * Styled overlay for context messages with detailed information
- */
-
-/* ============================================================================
-   OVERLAY
-   ============================================================================ */
-
-.context-pause-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: transparent;
-  z-index: 600;
-  animation: overlayFadeIn 0.2s ease-in-out;
-  cursor: pointer;
+.flight-notice,.context-pause-content {
+  --signal:#75f0d7;
+  background:linear-gradient(112deg,#112942fa,#0c1831fa 70%);
+  color:#f1f8ff; border:1px solid #547395; border-radius:15px;
+  font:500 14px/1.35 system-ui,sans-serif; text-align:left; text-transform:none;
+  letter-spacing:normal; box-shadow:0 6px 25px #040b1e6b;
 }
-
-@keyframes overlayFadeIn {
-  from { 
-    background: transparent;
+.flight-notice[data-error=true],.context-pause-content[data-error=true] {--signal:#ffaf8a}
+button.flight-notice,button.flight-notice:hover,button.flight-notice:active {
+  position:absolute; z-index:12; left:50%; transform:translateX(-50%);
+  top:calc(var(--safe,0px) + clamp(82px,18vh,210px)); width:min(386px,94%);
+  display:flex; gap:10px; align-items:center; justify-content:space-between;
+  padding:8px 13px;border-left:3px solid var(--signal);transition:none;
+  box-shadow:0 6px 25px #040b1e6b;
+}
+button.flight-notice:hover {border-color:var(--signal)}
+.notice-copy {display:grid;min-width:0;gap:2px}
+.notice-copy>* {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notice-copy>span {font-size:13px;color:#c3d9f3}
+.notice-more {display:grid;text-align:right;font-size:12px;gap:1px;color:#b1e8ff}
+.notice-points {color:var(--signal);font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+dialog.context-pause-content[open] {
+  margin:auto; padding:16px; max-width:calc(100vw - 24px);width:412px;
+  max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px);
+  display:flex;flex-direction:column;gap:14px;overflow:hidden;overflow-wrap:anywhere;
+}
+.context-pause-content::backdrop {background:#0409198a}
+.notice-body {overflow:auto;overscroll-behavior:contain;padding:4px}
+.notice-body h2 {font:700 20px/1.24 system-ui;margin:9px 0}
+.notice-label {display:flex;justify-content:space-between;align-items:center;color:#abdbef;gap:15px}
+.notice-body>strong {color:var(--signal);font-weight:600}
+.notice-body>p {font:400 15px/1.5 system-ui;color:#d4e4f7;margin-top:8px}
+.notice-body .feedback-options {margin-top:16px}
+.context-pause-content .notice-resume {
+  border:none;box-shadow:none;padding:12px;border-radius:12px;background:#95eaf2;color:#0c1d32;
+  font:700 15px system-ui;letter-spacing:normal;text-transform:none;min-height:44px;
+}
+@media (max-width:760px),(max-height:480px) {
+  /* Use the route and score area. Keep health, shield, progress and pause available. */
+  .game-container.has-notice :is(.flight-route,.flight-score) {visibility:hidden}
+  .game-container.has-notice .flight-meter .meter-cells {display:none}
+  .game-container button.flight-notice,.game-container button.flight-notice:is(:hover,:active) {
+    top:calc(var(--safe,0px) + 4px);left:50%;width:min(440px,calc(100% - 2 * var(--gutter) - 102px));
+    padding:5px 9px;gap:6px;font-size:13px;height:50px;background:#10213c;
   }
-  to { 
-    background: transparent;
-  }
+  .notice-more .notice-points {font-size:13px}
 }
-
-/* ============================================================================
-   CONTENT BOX
-   ============================================================================ */
-
-.context-pause-content {
-  position: absolute;
-  background: rgba(20, 20, 40, 0.5); /* Fixed final color */
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 193, 7, 0.15);
-  border-radius: 12px;
-  padding: 20px;
-  width: 280px; /* Wider to prevent horizontal scroll */
-  max-height: 85vh;
-  overflow-y: auto;
-  overflow-x: hidden; /* No horizontal scroll */
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
-  animation: popIn 0.2s ease-out;
-  cursor: default;
+@media (min-width:761px) and (min-height:481px) {
+  .game-container button.flight-notice {width:min(386px,42%);left:calc(50% + min(228px,25%))}
+  .game-container button.flight-notice[data-side=left] {left:calc(50% - min(228px,25%))}
 }
-
-@keyframes popIn {
-  from {
-    transform: scale(0.95);
-    opacity: 0;
-    background: rgba(20, 20, 40, 0.5); /* Same as final - no color shift */
-  }
-  to {
-    transform: scale(1);
-    opacity: 1;
-    background: rgba(20, 20, 40, 0.5); /* Same as final - no color shift */
-  }
-}
-
-
-/* ============================================================================
-   EVENT SUMMARY (Compact)
-   ============================================================================ */
-
-.context-event-summary {
-  font-size: 15px;
-  font-weight: 600;
-  color: #ffffff;
-  margin-bottom: 12px;
-  line-height: 1.4;
-  text-align: center;
-  word-wrap: break-word; /* Break long words */
-  overflow-wrap: break-word; /* Modern alternative */
-}
-
-.event-icon {
-  width: 20px;
-  height: 20px;
-  vertical-align: middle;
-  display: inline-block;
-  margin-right: 6px;
-}
-
-.points-positive {
-  color: #4caf50;
-}
-
-.points-negative {
-  color: #ff4444;
-}
-
-/* ============================================================================
-   STREAK INFO
-   ============================================================================ */
-
-.streak-broken-info {
-  padding: 8px;
-  background: rgba(255, 51, 51, 0.15);
-  border-radius: 6px;
-  color: #FF666650;
-  text-align: center;
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 10px;
-}
-
-/* ============================================================================
-   CONTEXT MESSAGE
-   ============================================================================ */
-
-.context-text {
-  font-size: 13px;
-  line-height: 1.5;
-  color: rgba(255, 255, 255, 0.9);
-  margin-bottom: 12px;
-  padding: 10px 0;
-  word-wrap: break-word; /* Break long words */
-  overflow-wrap: break-word; /* Modern alternative */
-}
-
-.highlighted-word {
-  color: #ffc107;
-  background: rgba(255, 193, 7, 0.15);
-  padding: 2px 4px;
-  border-radius: 3px;
-  font-weight: 600;
-}
-
-/* ============================================================================
-   QUICK SETTINGS
-   ============================================================================ */
-
-.context-settings-toggle {
-  display: block;
-  width: 100%;
-  margin: 4px 0 0;
-  padding: 8px 0 0;
-  background: transparent;
-  border: none;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 0;
-  box-shadow: none;
-  color: rgba(255, 255, 255, 0.55);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-  text-align: left;
-  cursor: pointer;
-}
-
-.context-settings-toggle:hover,
-.context-settings-toggle:active {
-  background: transparent;
-  border-color: rgba(255, 255, 255, 0.08);
-  box-shadow: none;
-  transform: none;
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.context-quick-settings {
-  padding: 10px 0 0;
-}
-
-.setting-toggle {
-  margin-bottom: 8px;
-}
-
-.setting-toggle:last-child {
-  margin-bottom: 0;
-}
-
-/* Master toggle */
-.master-toggle {
-  font-weight: 600;
-  margin-bottom: 12px;
-}
-
-/* Sub-toggles container */
-.sub-toggles {
-  margin-left: 20px;
-  padding-left: 10px;
-  border-left: 2px solid rgba(255, 255, 255, 0.1);
-  margin-bottom: 12px;
-}
-
-.sub-toggle {
-  margin-bottom: 6px;
-}
-
-.sub-toggle:last-child {
-  margin-bottom: 0;
-}
-
-.setting-toggle label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.5);
-  transition: color 0.2s ease;
-}
-
-.setting-toggle label span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.setting-toggle label:hover {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.setting-toggle input[type="checkbox"] {
-  width: 12px;
-  height: 12px;
-  cursor: pointer;
-  accent-color: #00ff88;
-}
-
-.feedback-icon {
-  width: 16px;
-  height: 16px;
-  vertical-align: middle;
-  margin-right: 6px;
-  display: inline-block;
-  flex-shrink: 0;
-}
-
-
-/* ============================================================================
-   MOBILE OPTIMIZATIONS
-   ============================================================================ */
-
-@media (max-width: 768px) {
-  .context-pause-content {
-    width: 85%;
-    max-width: 320px;
-    padding: 15px;
-  }
-  
-  .context-event-summary {
-    font-size: 14px;
-  }
-  
-  .context-text {
-    font-size: 12px;
-  }
-  
-  .setting-toggle label {
-    font-size: 11px;
-  }
-  
-  .setting-toggle input[type="checkbox"] {
-    width: 12px;
-    height: 12px;
-  }
-}
-
-/* ============================================================================
-   ACCESSIBILITY
-   ============================================================================ */
-
-@media (prefers-reduced-motion: reduce) {
-  .context-pause-overlay,
-  .context-pause-content,
-  .event-points {
-    animation: none;
-  }
-  
-  .context-dismiss-button {
-    transition: none;
-  }
-}
-
+.notice-body mark {background:#ffc95925;color:#ffda8b;font-weight:650;border-radius:4px}

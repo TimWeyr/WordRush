@@ -1,3 +1,4 @@
+import { plainContext } from '@/logic/flightFeedback';
 import { useState } from 'react';
 import type { FlightAction } from '@/logic/ShooterEngine';
 
@@ -75,11 +76,11 @@ export function FlightReview({ actions, score }: { actions: readonly FlightActio
             <b>{signed.format(sum(list))}</b>
           </summary>
           {list.map((a, i) => <div className="fr-action" key={i}>
-            <span>{a.word}{a.redirect && <em> → {a.redirect}</em>}</span>
+            <span>{a.word}{a.redirect && <em> → {plainContext(a.redirect)}</em>}</span>
             <small className={status(a.event)}>{labels[a.event]}</small>
             <b>{signed.format(a.points)}</b>
+            {a.context && <p>{plainContext(a.context)}</p>}
           </div>)}
-          {solutions.map((a, i) => a.context && <p key={i}>{a.context}</p>)}
         </details>;
       })}
     </div>

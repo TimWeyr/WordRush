@@ -78,6 +78,7 @@ export interface GameplaySettings {
   animationIntensity: number; // 0-10
   
   // Context message settings (Master + Sub-toggles)
+  feedbackMode?: 'flow' | 'slow' | 'pause';
   showFeedback: boolean;                     // Master toggle
   showCorrectShot: boolean;                  // ❌ Richtige Wörter abgeschossen (Fehler)
   showDistractorCollision: boolean;          // 💥 Falsche Wörter eingesammelt (Fehler)

@@ -1,3 +1,5 @@
+import { makeNotice, wordSpeed, type FlightNotice } from './flightFeedback';
+import type { GameplaySettings } from '@/types/progress.types';
 import { rememberRound } from './orbitProgress';
 import { AnswerHistory } from '@/infra/providers/AnswerHistory';
 import { GameLoop } from '@/core/GameLoop';
@@ -33,7 +35,8 @@ export interface HudSnapshot {
   roundTransition: boolean;
   contextText: string;
   contextVisible: boolean;
-  contextEvent: ContextEventData | null;
+  contextEvent: FlightNotice | null;
+  gameplay?: GameplaySettings;
   gameOver: boolean;
   chapterComplete: boolean;
   finalScore: number;
@@ -103,6 +106,9 @@ export class GameSession {
   private gameOver = false;
   private starfield: Starfield | null = null;
 
+  private noticeMs = 0;
+  private sinceSlowMs = Infinity;
+  private pendingRound?: number;
   private parallax = 0;
   private sweep = 0;
   private perfectSweep = false;
@@ -160,15 +166,18 @@ export class GameSession {
   }
 
   shoot(): void {
-    this.engine?.shoot();
+    if (!this.hud.paused && !this.hud.pausedByContext) this.engine?.shoot();
   }
 
   setFireHeld(held: boolean): void {
-    this.fireHeld = held;
+    const wasHeld = this.fireHeld;
+    this.fireHeld = held && !this.hud.paused && !this.hud.pausedByContext;
+    // A quick tap can begin and end between two animation frames.
+    if (!wasHeld && this.fireHeld) this.shoot();
   }
 
   touchStart(points: TouchPoint[]): void {
-    if (!this.engine || points.length === 0) return;
+    if (this.hud.paused || this.hud.pausedByContext || !this.engine || points.length === 0) return;
     const first = points[0];
     const isNew = this.primaryTouchId === null || this.primaryTouchId !== first.id;
     if (isNew) {
@@ -181,7 +190,7 @@ export class GameSession {
   }
 
   touchMove(points: TouchPoint[]): void {
-    if (!this.engine || points.length === 0) return;
+    if (this.hud.paused || this.hud.pausedByContext || !this.engine || points.length === 0) return;
     const point = points.find(entry => entry.id === this.primaryTouchId) ?? points[0];
     if (!this.touchOffset || this.primaryTouchId !== point.id) {
       const ship = this.engine.getShip().position;
@@ -208,6 +217,7 @@ export class GameSession {
     if (this.hud.pausedByContext || this.hud.gameOver || this.hud.chapterComplete) return;
     if (this.hud.paused === paused) return;
     this.hud.paused = paused;
+    if (paused) this.releaseControls();
     this.emit();
     if (paused) {
       this.engine?.flushEventsPublic().catch(error => {
@@ -216,13 +226,40 @@ export class GameSession {
     }
   }
 
-  dismissContext(): void {
-    this.clearIntroTimer();
-    this.hud.pausedByContext = false;
-    this.hud.paused = false;
-    this.hud.contextVisible = false;
-    this.hud.contextEvent = null;
+  private releaseControls(): void {
+    this.fireHeld = false;
+    this.touchEnd([]);
+  }
+
+  expandContext(): void {
+    if (!this.hud.contextEvent || this.hud.paused) return;
+    this.hud.pausedByContext = true;
+    this.releaseControls();
     this.emit();
+  }
+
+  dismissContext(): void {
+    this.hud.pausedByContext = false;
+    this.hud.contextEvent = null;
+    this.sinceSlowMs = Infinity;
+    this.emit();
+  }
+
+  setFeedback(gameplay: GameplaySettings): void {
+    this.configureFeedback(gameplay);
+    if (!this.hud.pausedByContext) this.dismissContext();
+    else this.emit();
+    void localProgressProvider.getUISettings().then(settings =>
+      localProgressProvider.saveUISettings({ ...settings, gameplaySettings: gameplay })
+    ).catch(error => console.warn('Hinweise konnten nicht gespeichert werden.', error));
+  }
+
+  private configureFeedback(gameplay: GameplaySettings): void {
+    this.hud.gameplay = gameplay;
+    this.engine?.setContextMessageSettings(
+      gameplay.showFeedback, gameplay.showCorrectShot, gameplay.showDistractorCollision,
+      gameplay.showCorrectCollect, gameplay.showDistractorShot, false,
+    );
   }
 
   prepareNextChapter(): void {
@@ -282,14 +319,6 @@ export class GameSession {
       universeId: universe.id,
     }, this.options.mode);
 
-    engine.setContextMessageSettings(
-      gameplay.showFeedback,
-      gameplay.showCorrectShot,
-      gameplay.showDistractorCollision,
-      gameplay.showCorrectCollect,
-      gameplay.showDistractorShot,
-      gameplay.pauseOnContextMessages,
-    );
     engine.setOnScoreChange(score => this.onScore(score));
     engine.setOnHealthChange(next => this.onHealth(next));
     engine.setOnContextShow(data => this.showContext(data));
@@ -297,6 +326,7 @@ export class GameSession {
     engine.setOnGameOver(() => this.onGameOver());
     engine.setOnPauseRequest(() => undefined);
     this.engine = engine;
+    this.configureFeedback(gameplay);
     this.hud.maxHealth = health;
     this.onHealth(health);
     if (this.stopped) return;
@@ -312,8 +342,23 @@ export class GameSession {
   private update(deltaTime: number): void {
     const engine = this.engine;
     if (!engine || this.hud.paused || this.hud.pausedByContext) return;
+    if (this.pendingRound !== undefined) {
+      const index = this.pendingRound;
+      this.pendingRound = undefined;
+      this.hud.roundTransition = false;
+      this.loadRound(index);
+      if (this.hud.chapterComplete) return;
+    }
+    this.sinceSlowMs += deltaTime * 1000;
+    if (this.hud.contextEvent) {
+      this.noticeMs -= deltaTime * 1000;
+      if (this.noticeMs <= 0) {
+        this.hud.contextEvent = null;
+        this.emit();
+      }
+    }
     if (!this.hud.roundTransition) {
-      engine.update(deltaTime, this.touch || this.mouse);
+      engine.update(deltaTime, this.touch || this.mouse, wordSpeed(this.sinceSlowMs));
       if (this.fireHeld) engine.shoot();
       const shielded = engine.getShip().isShielded;
       const streak = engine.getStreak();
@@ -373,6 +418,7 @@ export class GameSession {
       ctx.restore();
     }
     const words = new WordLayer();
+    for (const trail of engine.getRedirectTrails()) trail.render(renderer, words);
     for (const obj of engine.getObjects()) obj.render(renderer, words);
     for (const laser of engine.getLasers()) laser.render(renderer);
     for (const particle of engine.getParticles()) {
@@ -400,9 +446,6 @@ export class GameSession {
   private loadRound(index: number): void {
     const engine = this.engine;
     if (!engine) return;
-    this.touch = null;
-    this.touchOffset = null;
-    this.primaryTouchId = null;
     const { items } = this.options;
     if (index >= items.length) {
       this.hud.finalScore = engine.getSessionScore();
@@ -455,6 +498,10 @@ export class GameSession {
     this.emit();
     if (this.roundTimer) clearTimeout(this.roundTimer);
     this.roundTimer = setTimeout(() => {
+      if (this.hud.paused || this.hud.pausedByContext) {
+        this.pendingRound = nextIndex;
+        return;
+      }
       this.hud.roundTransition = false;
       if (this.gameOver || this.stopped) {
         this.emit();
@@ -502,8 +549,8 @@ export class GameSession {
   }
 
   private showContext(data: ContextEventData | string): void {
-    this.clearIntroTimer();
     if (typeof data === 'string') {
+      this.clearIntroTimer();
       this.hud.contextText = data;
       this.hud.contextVisible = true;
       this.emit();
@@ -514,8 +561,18 @@ export class GameSession {
       }, 3000);
       return;
     }
-    this.hud.contextEvent = data;
-    this.hud.pausedByContext = true;
+    const actions = this.engine?.flightActions;
+    const notice = makeNotice(data, actions?.[actions.length - 1]);
+    // Never let success notifications overwrite a correction or replace an open reader.
+    if (this.hud.pausedByContext || (this.hud.contextEvent?.error && !notice.error)) return;
+    this.hud.contextEvent = notice;
+    this.noticeMs = notice.durationMs;
+    const mode = this.hud.gameplay?.feedbackMode;
+    if (mode === 'pause') {
+      this.expandContext();
+      return;
+    }
+    if (mode === 'slow' && notice.error && this.sinceSlowMs >= 2500) this.sinceSlowMs = 0;
     this.emit();
   }
 

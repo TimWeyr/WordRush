@@ -123,6 +123,33 @@ describe('GameSession', () => {
     session.stop();
   });
 
+  it('survives the first frame when only the pause-card switches were saved', async () => {
+    const { ShooterEngine } = await import('@/logic/ShooterEngine');
+    const spy = vi.spyOn(ShooterEngine.prototype, 'loadRound');
+    localStorage.setItem('wf_ui_settings', JSON.stringify({gameplaySettings:{showFeedback:false}}));
+    const session = new GameSession({
+      universe: { id: 'psychiatrie' } as Universe, theme: { id: 'suizid' } as Theme,
+      chapterId: 'psy_suizidallg', mode: 'shooter', items: [playedItem('first')],
+      learningManager: new LearningStateManager(provider), currentChapterIndex: 0, totalChapters: 1,
+    });
+    const ended: boolean[] = [];
+    session.subscribe(hud => ended.push(hud.gameOver));
+    try {
+      await session.start(canvas());
+      const engine = spy.mock.contexts[0] as InstanceType<typeof ShooterEngine>;
+      engine.update(0.016, null);
+      expect(ended).not.toContain(true);
+      expect(engine.getShip().health).toBe(10);
+      expect(cents(engine.getSpawnSchedule())).toEqual([0, 0.4, 0.8, 1.2]);
+      expect(engine.getObjects()).toHaveLength(1);
+      expect(Number.isFinite(engine.getObjects()[0].position.y)).toBe(true);
+    } finally {
+      session.stop();
+      spy.mockRestore();
+      localStorage.removeItem('wf_ui_settings');
+    }
+  });
+
   it('uses the account’s game events for the first capped round before the loop starts', async () => {
     const { ShooterEngine } = await import('@/logic/ShooterEngine');
     const round = playedItem('adaptive');

@@ -58,6 +58,35 @@ export const DEFAULT_GAMEPLAY_SETTINGS: GameplaySettings = {
   pauseOnContextMessages: false  // Default: Nur per Klick schließen, nicht auto-dismiss
 };
 
+// Older clients sometimes saved just the feedback switches from the pause card.
+// Fill each missing field from its preset, keeping valid slider values (including zero).
+export function resolveGameplaySettings(saved?: Partial<GameplaySettings> | null): GameplaySettings {
+  const preset = saved?.preset;
+  const defaults = typeof preset === 'string' && Object.prototype.hasOwnProperty.call(GAMEPLAY_PRESETS, preset)
+    ? GAMEPLAY_PRESETS[preset] : GAMEPLAY_PRESETS.medium;
+  const slider = (key: Exclude<keyof typeof defaults, 'preset'>, min: number, max: number) => {
+    const value = saved?.[key];
+    return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+      ? value : defaults[key];
+  };
+  const toggle = (key: Exclude<keyof GameplaySettings, keyof typeof defaults>) =>
+    typeof saved?.[key] === 'boolean' ? saved[key] : DEFAULT_GAMEPLAY_SETTINGS[key];
+  return {
+    preset: defaults.preset,
+    objectSpeed: slider('objectSpeed', 0, 100),
+    spawnRate: slider('spawnRate', 0, 100),
+    maxCorrect: slider('maxCorrect', 1, 10),
+    maxDistractors: slider('maxDistractors', 1, 10),
+    animationIntensity: slider('animationIntensity', 0, 10),
+    showFeedback: toggle('showFeedback'),
+    showCorrectShot: toggle('showCorrectShot'),
+    showDistractorCollision: toggle('showDistractorCollision'),
+    showCorrectCollect: toggle('showCorrectCollect'),
+    showDistractorShot: toggle('showDistractorShot'),
+    pauseOnContextMessages: toggle('pauseOnContextMessages'),
+  };
+}
+
 // Mapper functions: UI values (0-100) → Game values
 
 /**

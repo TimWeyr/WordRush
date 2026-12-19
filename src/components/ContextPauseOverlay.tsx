@@ -142,7 +142,7 @@ export const ContextPauseOverlay: React.FC<ContextPauseOverlayProps> = ({
       const updatedSettings = {
         ...settings,
         gameplaySettings: {
-          ...settings.gameplaySettings!,
+          ...settings.gameplaySettings,
           showFeedback: updates.showFeedback ?? showFeedback,
           showCorrectShot: updates.showCorrectShot ?? showCorrectShot,
           showDistractorCollision: updates.showDistractorCollision ?? showDistractorCollision,

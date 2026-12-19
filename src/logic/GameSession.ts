@@ -15,7 +15,6 @@ import { CorrectObject } from '@/entities/CorrectObject';
 import { DistractorObject } from '@/entities/DistractorObject';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { ContextEventData, GameMode, Vector2 } from '@/types/game.types';
-import type { GameplaySettings } from '@/types/progress.types';
 import { syncCanvasCssSize } from '@/core/canvasSurface';
 import config from '@/config/config.json';
 
@@ -60,21 +59,6 @@ export interface GameSessionOptions {
   currentChapterIndex: number;
   totalChapters: number;
 }
-
-const DEFAULT_SETTINGS: GameplaySettings = {
-  preset: 'medium',
-  objectSpeed: 50,
-  spawnRate: 50,
-  maxCorrect: 5,
-  maxDistractors: 5,
-  animationIntensity: 7,
-  showFeedback: true,
-  showCorrectShot: true,
-  showDistractorCollision: true,
-  showCorrectCollect: false,
-  showDistractorShot: false,
-  pauseOnContextMessages: false,
-};
 
 function emptyHud(itemCount: number, index: number): HudSnapshot {
   return {
@@ -250,7 +234,7 @@ export class GameSession {
     if (this.stopped || this.options.items.length === 0) return;
     const settings = await localProgressProvider.getUISettings();
     if (this.stopped || this.loop) return;
-    const gameplay = settings.gameplaySettings ?? DEFAULT_SETTINGS;
+    const gameplay = settings.gameplaySettings;
     await this.history.prepare(
       this.options.items.slice(this.hud.currentItemIndex), gameplay.maxCorrect, gameplay.maxDistractors,
     );
@@ -298,12 +282,12 @@ export class GameSession {
     }, this.options.mode);
 
     engine.setContextMessageSettings(
-      gameplay.showFeedback ?? true,
-      gameplay.showCorrectShot ?? true,
-      gameplay.showDistractorCollision ?? true,
-      gameplay.showCorrectCollect ?? false,
-      gameplay.showDistractorShot ?? false,
-      gameplay.pauseOnContextMessages ?? false,
+      gameplay.showFeedback,
+      gameplay.showCorrectShot,
+      gameplay.showDistractorCollision,
+      gameplay.showCorrectCollect,
+      gameplay.showDistractorShot,
+      gameplay.pauseOnContextMessages,
     );
     engine.setOnScoreChange(score => this.onScore(score));
     engine.setOnHealthChange(next => this.onHealth(next));

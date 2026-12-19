@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useState, useMemo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import type { Item, CorrectEntry, DistractorEntry, Theme } from '@/types/content.types';
 import { VisualConfig } from './VisualConfig';
@@ -841,14 +841,14 @@ export function DetailView({
     setMetaSectionOpen(expanded);
   }, [isMobileDetail]);
 
-  const autoResizeTextarea = (textarea: HTMLTextAreaElement) => {
+  const autoResizeTextarea = useCallback((textarea: HTMLTextAreaElement) => {
     if (!contextsExpanded) {
       textarea.style.height = '38px';
       return;
     }
     textarea.style.height = 'auto';
     textarea.style.height = `${textarea.scrollHeight}px`;
-  };
+  }, [contextsExpanded]);
   const [moveTargetTheme, setMoveTargetTheme] = useState<string>(theme?.id || '');
   const [moveTargetChapter, setMoveTargetChapter] = useState<string>(chapterId || '');
   const [moveTargetThemeObj, setMoveTargetThemeObj] = useState<Theme | null>(theme || null);
@@ -1488,34 +1488,35 @@ export function DetailView({
     }));
   }, [universeThemeIds, theme]);
 
-  const allItemsRef = useRef(allItems);
-  allItemsRef.current = allItems;
-  const itemPropRef = useRef(item);
-  itemPropRef.current = item;
-
-  useEffect(() => {
-    const next = itemPropRef.current;
-    if (!next) return;
-    setLocalItem(next);
+  // A reload replaces the draft. Ordinary edits also update item and must stay dirty.
+  const reloadDraft = useEffectEvent(() => {
+    if (!item) return;
+    setLocalItem(item);
     setDirty(false);
+  });
+  useEffect(() => {
+    reloadDraft();
   }, [loadRevision]);
+
+  const currentChapterItems = useEffectEvent(() => allItems);
+
+  const onPaint = useEffectEvent((event: Event) => {
+    const detail = (event as CustomEvent<{ word?: string; kind?: string; color?: string }>).detail;
+    if (!detail?.word || !detail.color || !localItem) return;
+    if (detail.kind === 'correct') {
+      const index = localItem.correct.findIndex(entry => entry.entry.word === detail.word);
+      if (index >= 0) commitItem(setByPath(localItem, `correct[${index}].visual.color`, detail.color));
+    } else if (detail.kind === 'distractor') {
+      const index = localItem.distractors.findIndex(entry => entry.entry.word === detail.word);
+      if (index >= 0) commitItem(setByPath(localItem, `distractors[${index}].visual.color`, detail.color));
+    } else if (detail.kind === 'base' && localItem.base.word === detail.word) {
+      commitItem(setByPath(localItem, 'base.visual.color', detail.color));
+    }
+  });
 
   useEffect(() => {
     const openParser = () => setShowTextParserModal(true);
     const openVisual = () => setVisualSectionOpen(true);
-    const onPaint = (event: Event) => {
-      const detail = (event as CustomEvent<{ word?: string; kind?: string; color?: string }>).detail;
-      if (!detail?.word || !detail.color || !localItem) return;
-      if (detail.kind === 'correct') {
-        const index = localItem.correct.findIndex(entry => entry.entry.word === detail.word);
-        if (index >= 0) commitItem(setByPath(localItem, `correct[${index}].visual.color`, detail.color));
-      } else if (detail.kind === 'distractor') {
-        const index = localItem.distractors.findIndex(entry => entry.entry.word === detail.word);
-        if (index >= 0) commitItem(setByPath(localItem, `distractors[${index}].visual.color`, detail.color));
-      } else if (detail.kind === 'base' && localItem.base.word === detail.word) {
-        commitItem(setByPath(localItem, 'base.visual.color', detail.color));
-      }
-    };
     const onPick = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
       const data = event.data as { source?: string; type?: string; kind?: string; word?: string } | null;
@@ -1533,7 +1534,7 @@ export function DetailView({
       window.removeEventListener('editor-paint-entry', onPaint);
       window.removeEventListener('message', onPick);
     };
-  }, [localItem]);
+  }, []);
 
   useEffect(() => {
     if (moveTargetThemeObj) {
@@ -1578,7 +1579,7 @@ export function DetailView({
       if (query.length < 2 && sameChapter) {
         const currentId = localItem?.id;
         setRelatedHits(
-          allItemsRef.current
+          currentChapterItems()
             .filter(entry => entry.id !== currentId)
             .slice(0, 20)
             .map(entry => ({ id: entry.id, word: entry.base.word || '', level: entry.level })),
@@ -1719,7 +1720,7 @@ export function DetailView({
     Object.values(contextTextareaRefs.current).forEach((textarea) => {
       if (textarea) autoResizeTextarea(textarea);
     });
-  }, [contextsExpanded]);
+  }, [autoResizeTextarea]);
 
   // Check if there are unsaved changes
   const hasUnsavedChanges = dirty;

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 interface SpawnStageProps {
   spawnPosition: number;
@@ -27,15 +27,15 @@ export function SpawnStage({ spawnPosition, spawnSpread, speed, behavior, live }
   const configRef = useRef({ spawnPosition, spawnSpread, speed, behavior });
   const dotsRef = useRef<Dot[]>([0, 1, 2].map(seed => ({ x: 0, y: 10, seed })));
   const frameRef = useRef(0);
-  liveRef.current = live;
-  configRef.current = { spawnPosition, spawnSpread, speed, behavior };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    liveRef.current = live;
+    configRef.current = { spawnPosition, spawnSpread, speed, behavior };
     if (live) return;
     dotsRef.current.forEach((dot, index) => {
       dot.x = spawnPosition * WIDTH + (index - 1) * spawnSpread * WIDTH;
     });
-  }, [spawnPosition, spawnSpread, live]);
+  }, [spawnPosition, spawnSpread, speed, behavior, live]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

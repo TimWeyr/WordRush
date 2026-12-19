@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useMemo } from 'react';
+import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useMemo } from 'react';
 import type { Item, Theme } from '@/types/content.types';
 import { jsonWriter } from '@/infra/utils/JSONWriter';
 import { useToast } from '../Toast/ToastContainer';
@@ -30,6 +30,20 @@ function streetSmartsItemUrl(itemId: string): string {
   return `${STREETSMARTS_APP_ORIGIN}/?entry=${encodeURIComponent(itemId)}`;
 }
 
+// Shared by the new-item action and the text parser. Existing entries keep their visuals.
+function newVisual() {
+  const variants = ['hexagon', 'star', 'bubble', 'spike', 'square', 'diamond'] as const;
+  return {
+    color: '#' + Math.floor(Math.random() * 16777215).toString(16).padStart(6, '0'),
+    variant: variants[Math.floor(Math.random() * variants.length)],
+    fontSize: 0.9 + Math.random() * 0.3,
+  };
+}
+
+function newSpeed(kind: 'correct' | 'distractor'): number {
+  return kind === 'correct' ? 0.9 + Math.random() * 0.2 : 1.1 + Math.random() * 0.3;
+}
+
 export function TableView({
   items: loadedItems,
   onItemsChange,
@@ -52,7 +66,6 @@ export function TableView({
   const [laserId, setLaserId] = useState<string | null>(null);
   const [undoEntry, setUndoEntry] = useState<{ items: Item[]; label: string } | null>(null);
   const seenRevision = useRef(loadRevision);
-  if (draftSink) draftSink.current = itemsRef.current;
 
   const commitNow = (next: Item[]) => {
     itemsRef.current = next;
@@ -67,16 +80,16 @@ export function TableView({
     onEditing?.();
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const incoming = loadedItems.map(item => item.id).join('\n');
     const local = itemsRef.current.map(item => item.id).join('\n');
     const reloaded = seenRevision.current !== loadRevision;
     seenRevision.current = loadRevision;
     if (reloaded || incoming !== local) {
       itemsRef.current = loadedItems;
-      if (draftSink) draftSink.current = loadedItems;
       setItems(loadedItems);
     }
+    if (draftSink) draftSink.current = itemsRef.current;
   }, [loadedItems, loadRevision, draftSink]);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -417,13 +430,6 @@ export function TableView({
     // SOLUTION 2 Option A: Use full chapter ID (e.g., "F40.00_001" instead of "F40_001")
     const newId = `${chapterId}_${String(maxId + 1).padStart(3, '0')}`;
 
-    // Helper: Generate random color
-    const randomColor = () => '#' + Math.floor(Math.random() * 16777215).toString(16).padStart(6, '0');
-    
-    // Helper: Random variant
-    const variants = ['hexagon', 'star', 'bubble', 'spike', 'square', 'diamond'] as const;
-    const randomVariant = () => variants[Math.floor(Math.random() * variants.length)];
-
     const newItem: Item = {
       id: newId,
       theme: themeId,
@@ -433,11 +439,7 @@ export function TableView({
       base: {
         word: '',
         type: 'word',
-        visual: {
-          color: randomColor(),
-          variant: randomVariant(),
-          fontSize: 0.9 + Math.random() * 0.3, // 0.9 to 1.2
-        },
+        visual: newVisual(),
       },
       correct: [{
         entry: {
@@ -446,15 +448,11 @@ export function TableView({
         },
         spawnPosition: 0.35, // Left of center for single correct
         spawnSpread: 0.08,
-        speed: 0.9 + Math.random() * 0.2, // 0.9 to 1.1
+        speed: newSpeed('correct'), // 0.9 to 1.1
         points: 10,
         pattern: 'single',
         context: '',
-        visual: {
-          color: randomColor(),
-          variant: randomVariant(),
-          fontSize: 0.9 + Math.random() * 0.3,
-        },
+        visual: newVisual(),
       }],
       distractors: [{
         entry: {
@@ -463,16 +461,12 @@ export function TableView({
         },
         spawnPosition: 0.65, // Right of center for single distractor
         spawnSpread: 0.08,
-        speed: 1.1 + Math.random() * 0.3, // 1.1 to 1.4
+        speed: newSpeed('distractor'), // 1.1 to 1.4
         points: 10,
         damage: 1,
         redirect: '',
         context: '',
-        visual: {
-          color: randomColor(),
-          variant: randomVariant(),
-          fontSize: 0.9 + Math.random() * 0.3,
-        },
+        visual: newVisual(),
       }],
       meta: {
         source: '',
@@ -508,10 +502,6 @@ export function TableView({
     const itemsToProcess: Item[] = [];
     const idsToProcess: string[] = [];
     
-    // Helper functions for randomization (same as handleAddNewItem)
-    const randomColor = () => '#' + Math.floor(Math.random() * 16777215).toString(16).padStart(6, '0');
-    const variants = ['hexagon', 'star', 'bubble', 'spike', 'square', 'diamond'] as const;
-    const randomVariant = () => variants[Math.floor(Math.random() * variants.length)];
     const randomSpawn = () => 0.1 + Math.random() * 0.8;
 
     // Extract max ID from items (for new items)
@@ -569,17 +559,13 @@ export function TableView({
               entry: { word: c.word, type: 'word' as const },
               spawnPosition: randomSpawn(),
               spawnSpread: 0.05 + Math.random() * 0.05,
-              speed: 0.9 + Math.random() * 0.2,
+              speed: newSpeed('correct'),
               points: 10,
               pattern: 'single' as const,
               context: c.context,
               collectionOrder: c.order,
               level: c.level,
-              visual: {
-                color: randomColor(),
-                variant: randomVariant(),
-                fontSize: 0.9 + Math.random() * 0.3,
-              },
+              visual: newVisual(),
             });
           }
         });
@@ -607,17 +593,13 @@ export function TableView({
               entry: { word: d.word, type: 'word' as const },
               spawnPosition: randomSpawn(),
               spawnSpread: 0.05 + Math.random() * 0.05,
-              speed: 1.1 + Math.random() * 0.3,
+              speed: newSpeed('distractor'),
               points: 10,
               damage: 1,
               redirect: d.redirect,
               context: d.context,
               level: d.level,
-              visual: {
-                color: randomColor(),
-                variant: randomVariant(),
-                fontSize: 0.9 + Math.random() * 0.3,
-              },
+              visual: newVisual(),
             });
           }
         });
@@ -658,34 +640,26 @@ export function TableView({
           entry: { word: c.word, type: 'word' as const },
           spawnPosition: correctDist[idx]?.position ?? randomSpawn(),
           spawnSpread: correctDist[idx]?.spread ?? 0.05,
-          speed: 0.9 + Math.random() * 0.2,
+          speed: newSpeed('correct'),
           points: 10,
           pattern: 'single' as const,
           context: c.context,
           collectionOrder: c.order,
           level: c.level,
-          visual: {
-            color: randomColor(),
-            variant: randomVariant(),
-            fontSize: 0.9 + Math.random() * 0.3,
-          },
+          visual: newVisual(),
         }));
 
         const distractors = parsedData.distractors.map((d, idx) => ({
           entry: { word: d.word, type: 'word' as const },
           spawnPosition: distractorDist[idx]?.position ?? randomSpawn(),
           spawnSpread: distractorDist[idx]?.spread ?? 0.05,
-          speed: 1.1 + Math.random() * 0.3,
+          speed: newSpeed('distractor'),
           points: 10,
           damage: 1,
           redirect: d.redirect,
           context: d.context,
           level: d.level,
-          visual: {
-            color: randomColor(),
-            variant: randomVariant(),
-            fontSize: 0.9 + Math.random() * 0.3,
-          },
+          visual: newVisual(),
         }));
 
         const newItem: Item = {
@@ -699,11 +673,7 @@ export function TableView({
             word: parsedData.base,
             type: 'word',
             context: parsedData.baseContext,
-            visual: {
-              color: randomColor(),
-              variant: randomVariant(),
-              fontSize: 0.9 + Math.random() * 0.3,
-            },
+            visual: newVisual(),
           },
           correct: correctEntries,
           distractors: distractors,
@@ -917,37 +887,7 @@ export function TableView({
   const metrics = useMemo(() => prefixHeights(heights), [heights]);
   const windowed = visibleRange(metrics.starts, metrics.total, scrollTop, viewport, 360);
   const visibleItems = filteredItems.slice(windowed.start, windowed.end);
-  const filteredRef = useRef(filteredItems);
-  const laserRef = useRef(laserId);
-  filteredRef.current = filteredItems;
-  laserRef.current = laserId;
-  const laserActions = useRef({
-    open: (_id: string) => {},
-    toggle: (_id: string) => {},
-    publish: (_id: string) => {},
-    level: (_id: string, _level: number) => {},
-    scrollTo: (_index: number) => {},
-  });
-  laserActions.current = {
-    open: onItemSelect,
-    toggle: handleToggleSelect,
-    publish: (id: string) => {
-      commitNow(itemsRef.current.map(item => (
-        item.id === id ? { ...item, published: item.published === false } : item
-      )));
-    },
-    level: (id: string, level: number) => {
-      commitNow(itemsRef.current.map(item => (item.id === id ? { ...item, level } : item)));
-    },
-    scrollTo: (index: number) => {
-      const top = metrics.starts[index] ?? 0;
-      const el = scrollRef.current;
-      if (!el) return;
-      if (top < el.scrollTop || top > el.scrollTop + el.clientHeight - 80) {
-        el.scrollTop = Math.max(0, top - 48);
-      }
-    },
-  };
+  const laserRef = useRef<string | null>(null);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -965,36 +905,49 @@ export function TableView({
     return () => window.removeEventListener('editor-open-parser', openParser);
   }, []);
 
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    // Enter may have closed the command palette before the event reaches window.
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (document.querySelector('[data-editor-palette]')) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) {
+      if (active.closest('input, textarea, select, button, a, [contenteditable="true"]')) return;
+      if (active !== document.body && scrollRef.current && !scrollRef.current.contains(active)) return;
+    }
+    const list = filteredItems;
+    if (list.length === 0) return;
+    const key = event.key.toLowerCase();
+    const navigates = key === 'j' || key === 'k' || key === 'arrowdown' || key === 'arrowup';
+    const acts = key === 'enter' || key === ' ' || key === 'p' || (key >= '1' && key <= '9');
+    if (!navigates && !acts) return;
+    event.preventDefault();
+    let index = list.findIndex(item => item.id === laserRef.current);
+    if (index < 0) index = 0;
+    if (key === 'j' || key === 'arrowdown') index = Math.min(list.length - 1, index + 1);
+    if (key === 'k' || key === 'arrowup') index = Math.max(0, index - 1);
+    const item = list[index];
+    if (!item) return;
+    laserRef.current = item.id;
+    setLaserId(item.id);
+
+    const top = metrics.starts[index] ?? 0;
+    const el = scrollRef.current;
+    if (el && (top < el.scrollTop || top > el.scrollTop + el.clientHeight - 80)) {
+      el.scrollTop = Math.max(0, top - 48);
+    }
+    if (key === 'enter') onItemSelect(item.id);
+    if (key === ' ') handleToggleSelect(item.id);
+    if (key === 'p' || (key >= '1' && key <= '9')) {
+      commitNow(itemsRef.current.map(entry => {
+        if (entry.id !== item.id) return entry;
+        return key === 'p'
+          ? { ...entry, published: entry.published === false }
+          : { ...entry, level: Number(key) };
+      }));
+    }
+  });
+
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (document.querySelector('[data-editor-palette]')) return;
-      const active = document.activeElement;
-      if (active instanceof HTMLElement) {
-        if (active.closest('input, textarea, select, button, a, [contenteditable="true"]')) return;
-        if (active !== document.body && scrollRef.current && !scrollRef.current.contains(active)) return;
-      }
-      const list = filteredRef.current;
-      if (list.length === 0) return;
-      const key = event.key.toLowerCase();
-      const navigates = key === 'j' || key === 'k' || key === 'arrowdown' || key === 'arrowup';
-      const acts = key === 'enter' || key === ' ' || key === 'p' || (key >= '1' && key <= '9');
-      if (!navigates && !acts) return;
-      event.preventDefault();
-      let index = list.findIndex(item => item.id === laserRef.current);
-      if (index < 0) index = 0;
-      if (key === 'j' || key === 'arrowdown') index = Math.min(list.length - 1, index + 1);
-      if (key === 'k' || key === 'arrowup') index = Math.max(0, index - 1);
-      const item = list[index];
-      if (!item) return;
-      laserRef.current = item.id;
-      setLaserId(item.id);
-      laserActions.current.scrollTo(index);
-      if (key === 'enter') laserActions.current.open(item.id);
-      if (key === ' ') laserActions.current.toggle(item.id);
-      if (key === 'p') laserActions.current.publish(item.id);
-      if (key >= '1' && key <= '9') laserActions.current.level(item.id, Number(key));
-    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
@@ -1447,7 +1400,7 @@ export function TableView({
                         {(item.base.visual.fontSize || 1.0).toFixed(1)}
                       </td>
                       <td style={{ background: 'rgba(100, 100, 255, 0.08)', textAlign: 'center', padding: '0.3rem' }}>
-                        {(item.base.visual as any).glow ? '✨' : ''}
+                        {item.base.visual.glow ? '✨' : ''}
                       </td>
                       <td style={{ background: 'rgba(100, 100, 255, 0.08)', textAlign: 'center', padding: '0.3rem' }}>
                         {item.base.visual.pulsate ? '💓' : ''}

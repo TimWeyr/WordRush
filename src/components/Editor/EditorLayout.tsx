@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, type CSSProperties } from 'react';
+import { useState, useEffect, useEffectEvent, useRef, useCallback, type CSSProperties } from 'react';
 import { useEditorMobile, useEditorMobileSectionInitiallyOpen } from '@/hooks/useEditorMobile';
 import { useNavigate, useParams } from 'react-router-dom';
 import { EditorHeader } from './EditorHeader';
@@ -13,7 +13,7 @@ import { PlayDock } from './PlayDock';
 import { useToast } from '../Toast/ToastContainer';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { jsonWriter } from '@/infra/utils/JSONWriter';
-import type { Universe, Theme, Item } from '@/types/content.types';
+import type { Universe, Theme, Item, ChapterConfig } from '@/types/content.types';
 import { setByPath } from './setByPath';
 import { roleColors } from './colorStudio';
 import './Editor.css';
@@ -128,6 +128,56 @@ function EditorLayoutContent() {
     loadUniverses();
   }, []);
 
+  // Set selected item when itemId param changes
+  useEffect(() => {
+    if (itemId) {
+      setSelectedItemId(itemId);
+      setViewMode('detail');
+    }
+  }, [itemId]);
+
+  // AutoSave removed - all changes are saved explicitly to Supabase via jsonWriter
+  // No LocalStorage drafts needed anymore
+
+  const loadUniverses = async () => {
+    setLoading(true);
+    try {
+      const loadedUniverses = await jsonLoader.loadUniverses();
+      setUniverses(loadedUniverses);
+    } catch (error) {
+      console.error('Failed to load universes:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadChapterData = useCallback(async (universeId: string, themeId: string, chapterId: string) => {
+    setLoading(true);
+    setLoadingProgress({ current: 0, total: 0, message: 'Loading chapter data...' });
+    try {
+      const universe = await jsonLoader.loadUniverse(universeId);
+      if (!universe) throw new Error(`Universe ${universeId} not found`);
+      setSelectedUniverse(universe);
+
+      const theme = await jsonLoader.loadTheme(universeId, themeId);
+      if (!theme) throw new Error(`Theme ${themeId} not found`);
+      setSelectedTheme(theme);
+      setSelectedChapter(chapterId);
+
+      const loadedItems = await jsonLoader.loadChapter(universeId, themeId, chapterId, false);
+      baselineRef.current = new Map(loadedItems.map(item => [item.id, item]));
+      draftSink.current = loadedItems;
+      setItems(loadedItems);
+      setHasUnsavedChanges(false);
+      setLoadRevision(revision => revision + 1);
+    } catch (error) {
+      console.error('Failed to load chapter data:', error);
+      showToast(`Failed to load chapter: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
   // Load data when params change
   useEffect(() => {
     if (universeParam && themeParam && chapterParam) {
@@ -155,57 +205,7 @@ function EditorLayoutContent() {
     return () => {
       cancelled = true;
     };
-  }, [universeParam, themeParam, chapterParam]);
-
-  // Set selected item when itemId param changes
-  useEffect(() => {
-    if (itemId) {
-      setSelectedItemId(itemId);
-      setViewMode('detail');
-    }
-  }, [itemId]);
-
-  // AutoSave removed - all changes are saved explicitly to Supabase via jsonWriter
-  // No LocalStorage drafts needed anymore
-
-  const loadUniverses = async () => {
-    setLoading(true);
-    try {
-      const loadedUniverses = await jsonLoader.loadUniverses();
-      setUniverses(loadedUniverses);
-    } catch (error) {
-      console.error('Failed to load universes:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadChapterData = async (universeId: string, themeId: string, chapterId: string) => {
-    setLoading(true);
-    setLoadingProgress({ current: 0, total: 0, message: 'Loading chapter data...' });
-    try {
-      const universe = await jsonLoader.loadUniverse(universeId);
-      if (!universe) throw new Error(`Universe ${universeId} not found`);
-      setSelectedUniverse(universe);
-
-      const theme = await jsonLoader.loadTheme(universeId, themeId);
-      if (!theme) throw new Error(`Theme ${themeId} not found`);
-      setSelectedTheme(theme);
-      setSelectedChapter(chapterId);
-
-      const loadedItems = await jsonLoader.loadChapter(universeId, themeId, chapterId, false);
-      baselineRef.current = new Map(loadedItems.map(item => [item.id, item]));
-      draftSink.current = loadedItems;
-      setItems(loadedItems);
-      setHasUnsavedChanges(false);
-      setLoadRevision(revision => revision + 1);
-    } catch (error) {
-      console.error('Failed to load chapter data:', error);
-      showToast(`Failed to load chapter: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [universeParam, themeParam, chapterParam, loadChapterData]);
 
   const handleUniverseChange = async (universeId: string) => {
     const universe = universes.find(u => u.id === universeId);
@@ -281,7 +281,7 @@ function EditorLayoutContent() {
     navigate(`/editor/${selectedUniverse?.id}/${selectedTheme?.id}/${selectedChapter}`);
   };
 
-  const handleCreateUniverse = async (universeData: any) => {
+  const handleCreateUniverse = async (universeData: Universe) => {
     try {
       console.log('🌌 Creating new universe:', universeData);
       const result = await jsonWriter.createUniverse(universeData);
@@ -309,7 +309,7 @@ function EditorLayoutContent() {
     }
   };
 
-  const handleCreateTheme = async (themeData: any) => {
+  const handleCreateTheme = async (themeData: Theme) => {
     if (!selectedUniverse) {
       showToast('Please select a universe first!', 'error');
       return;
@@ -367,7 +367,7 @@ function EditorLayoutContent() {
     }
   };
 
-  const handleCreateChapter = async (chapterData: any) => {
+  const handleCreateChapter = async (chapterData: ChapterConfig & { id: string }) => {
     if (!selectedUniverse || !selectedTheme) {
       showToast('Please select a universe and theme first!', 'error');
       return;
@@ -483,8 +483,7 @@ function EditorLayoutContent() {
     }
   };
 
-  const saveRef = useRef(handleSave);
-  saveRef.current = handleSave;
+  const saveFromKeyboard = useEffectEvent(handleSave);
 
   const handleDiscard = () => {
     if (!selectedUniverse || !selectedTheme || !selectedChapter) return;
@@ -531,7 +530,7 @@ function EditorLayoutContent() {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        void saveRef.current();
+        void saveFromKeyboard();
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -560,8 +559,8 @@ function EditorLayoutContent() {
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  const paletteCommands: PaletteCommand[] = [
-    { id: 'save', label: 'Speichern', hint: 'Strg+S', run: () => { void saveRef.current(); } },
+  const paletteCommands: PaletteCommand[] = !paletteOpen ? [] : [
+    { id: 'save', label: 'Speichern', hint: 'Strg+S', run: handleSave },
     { id: 'discard', label: 'Änderungen verwerfen', run: handleDiscard },
     { id: 'play-chapter', label: 'Kapitel spielen', run: handlePlayChapter },
     {
@@ -578,50 +577,37 @@ function EditorLayoutContent() {
         })));
       },
     },
-  ];
-  if (selectedItemId) {
-    paletteCommands.push({ id: 'play-item', label: `Runde spielen · ${selectedItemId}`, run: handlePlayItem });
-  }
-  paletteCommands.push({
-    id: 'parser',
-    label: 'Text-Parser öffnen',
-    run: () => window.dispatchEvent(new CustomEvent('editor-open-parser')),
-  });
-  for (const universe of universes) {
-    paletteCommands.push({
+    ...(selectedItemId ? [{ id: 'play-item', label: `Runde spielen · ${selectedItemId}`, run: handlePlayItem }] : []),
+    {
+      id: 'parser',
+      label: 'Text-Parser öffnen',
+      run: () => window.dispatchEvent(new CustomEvent('editor-open-parser')),
+    },
+    ...universes.map(universe => ({
       id: `universe:${universe.id}`,
       label: universe.name || universe.id,
       hint: 'Universum',
       run: () => { void handleUniverseChange(universe.id); },
-    });
-  }
-  for (const themeId of selectedUniverse?.themes ?? []) {
-    paletteCommands.push({
+    })),
+    ...(selectedUniverse?.themes ?? []).map(themeId => ({
       id: `theme:${themeId}`,
       label: themeId === selectedTheme?.id ? (selectedTheme.name || themeId) : themeId,
       hint: 'Thema',
       run: () => { void handleThemeChange(themeId); },
-    });
-  }
-  if (selectedTheme) {
-    for (const chapterId of Object.keys(selectedTheme.chapters)) {
-      const title = selectedTheme.chapters[chapterId]?.title || chapterId;
-      paletteCommands.push({
-        id: `chapter:${chapterId}`,
-        label: title,
-        hint: 'Kapitel',
-        run: () => { void handleChapterChange(chapterId); },
-      });
-    }
-  }
-  for (const item of items) {
-    paletteCommands.push({
+    })),
+    ...Object.entries(selectedTheme?.chapters ?? {}).map(([chapterId, chapter]) => ({
+      id: `chapter:${chapterId}`,
+      label: chapter.title || chapterId,
+      hint: 'Kapitel',
+      run: () => { void handleChapterChange(chapterId); },
+    })),
+    ...items.map(item => ({
       id: `item:${item.id}`,
       label: `${item.id} · ${item.base.word || 'ohne Wort'}`,
       hint: 'Runde',
       run: () => handleItemSelect(item.id),
-    });
-  }
+    })),
+  ];
 
   if (loading) {
     return (

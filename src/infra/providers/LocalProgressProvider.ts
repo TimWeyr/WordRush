@@ -2,7 +2,10 @@
 // Stores all data in browser LocalStorage
 
 import type { ProgressProvider } from './ProgressProvider.interface';
-import type { ProgressData, LearningState, ChapterProgress, UISettings } from '@/types/progress.types';
+import type { ProgressData, LearningState, ChapterProgress, UISettings, GameplaySettings } from '@/types/progress.types';
+import { resolveGameplaySettings } from '@/config/gameplayPresets';
+
+type ResolvedUISettings = UISettings & { gameplaySettings: GameplaySettings };
 
 const KEYS = {
   PROGRESS: 'wordrush_progress',
@@ -95,16 +98,20 @@ export class LocalProgressProvider implements ProgressProvider {
   }
 
   // UI Settings
-  async getUISettings(): Promise<UISettings> {
-    const stored = localStorage.getItem(KEYS.UI_SETTINGS);
-    if (!stored) {
-      return this.createDefaultSettings();
-    }
+  async getUISettings(): Promise<ResolvedUISettings> {
+    let saved: Partial<UISettings> = {};
     try {
-      return JSON.parse(stored);
+      const raw = localStorage.getItem(KEYS.UI_SETTINGS);
+      const parsed = raw && JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) saved = parsed;
     } catch {
-      return this.createDefaultSettings();
+      // Invalid or unavailable storage must not block a flight.
     }
+    return {
+      ...this.createDefaultSettings(),
+      ...saved,
+      gameplaySettings: resolveGameplaySettings(saved.gameplaySettings),
+    };
   }
 
   async saveUISettings(settings: UISettings): Promise<void> {

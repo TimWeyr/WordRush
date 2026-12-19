@@ -21,6 +21,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/infra/auth/AuthContext';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
+import { GAMEPLAY_PRESETS } from '@/config/gameplayPresets';
 import { useLocalToast } from './Toast/useLocalToast';
 import type { GameplayPreset } from '@/types/progress.types';
 import './GameStartScreen.css';
@@ -103,7 +104,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
     try {
       const settings = await localProgressProvider.getUISettings();
       setGameMode(settings.gameMode || 'shooter');
-      setPreset(settings.gameplaySettings?.preset || 'medium');
+      setPreset(settings.gameplaySettings.preset);
       setItemOrder(settings.itemOrder || 'default');
     } catch (error) {
       console.error('Failed to load settings:', error);
@@ -131,26 +132,13 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
     try {
       const currentSettings = await localProgressProvider.getUISettings();
       
-      // Import presets to get default values
-      const { GAMEPLAY_PRESETS } = await import('@/config/gameplayPresets');
-      const presetToUse = newPreset || preset;
-      const presetDefaults = GAMEPLAY_PRESETS[presetToUse];
-      
       const updatedSettings = {
         ...currentSettings,
         gameMode: newGameMode || gameMode,
         itemOrder: newItemOrder || itemOrder,
-        gameplaySettings: {
-          ...currentSettings.gameplaySettings, // Keep current settings
-          ...presetDefaults, // Apply preset defaults
-          preset: presetToUse, // Set preset
-          showFeedback: currentSettings.gameplaySettings?.showFeedback ?? true,
-          showCorrectShot: currentSettings.gameplaySettings?.showCorrectShot ?? true,
-          showDistractorCollision: currentSettings.gameplaySettings?.showDistractorCollision ?? true,
-          showCorrectCollect: currentSettings.gameplaySettings?.showCorrectCollect ?? false,
-          showDistractorShot: currentSettings.gameplaySettings?.showDistractorShot ?? false,
-          pauseOnContextMessages: currentSettings.gameplaySettings?.pauseOnContextMessages ?? false
-        }
+        gameplaySettings: newPreset
+          ? { ...currentSettings.gameplaySettings, ...GAMEPLAY_PRESETS[newPreset] }
+          : currentSettings.gameplaySettings,
       };
       await localProgressProvider.saveUISettings(updatedSettings);
       console.log('✅ Settings saved:', updatedSettings);

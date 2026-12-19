@@ -170,7 +170,10 @@ export class GameSession {
   }
 
   setFireHeld(held: boolean): void {
+    const wasHeld = this.fireHeld;
     this.fireHeld = held && !this.hud.paused && !this.hud.pausedByContext;
+    // A quick tap can begin and end between two animation frames.
+    if (!wasHeld && this.fireHeld) this.shoot();
   }
 
   touchStart(points: TouchPoint[]): void {

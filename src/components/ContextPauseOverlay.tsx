@@ -17,6 +17,13 @@ export interface ContextPauseOverlayProps {
 
 const points = new Intl.NumberFormat('de-DE', { signDisplay: 'exceptZero' });
 
+function highlightWord(context: string, word: string) {
+  if (!word) return context;
+  const escaped = word.replace(/[.*+?^$}{()|[\]\\]/g, '\\$&');
+  return context.split(new RegExp('(' + escaped + ')', 'gi')).map((part, index) =>
+    index % 2 ? <mark key={index}>{part}</mark> : part);
+}
+
 export function ContextPauseOverlay({ data, onDismiss, onExpand, settings, onChange }: ContextPauseOverlayProps) {
   const notice = 'headline' in data ? data : makeNotice(data);
   const { action, headline, hint, error, pointsChange } = notice;
@@ -62,7 +69,7 @@ export function ContextPauseOverlay({ data, onDismiss, onExpand, settings, onCha
       <div className="notice-label">{action?.base || 'Hinweis'} {score}</div>
       <h2>{headline}</h2>
       {hint !== context && <strong>{hint}</strong>}
-      {context && <p>{context}</p>}
+      {context && <p>{highlightWord(context, data.word)}</p>}
       {notice.streakBroken && !!notice.previousStreak && <p>Serie beendet · {notice.previousStreak} in Folge</p>}
       {settings && onChange && <FeedbackOptions settings={settings} onChange={onChange} />}
     </div>

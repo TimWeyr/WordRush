@@ -36,11 +36,17 @@ dialog.context-pause-content[open] {
   font:700 15px system-ui;letter-spacing:normal;text-transform:none;min-height:44px;
 }
 @media (max-width:760px),(max-height:480px) {
-  button.flight-notice,button.flight-notice:hover,button.flight-notice:active {
-    top:calc(var(--safe,0px) + 66px);padding:6px 11px;font-size:13px;
+  /* Use the route and score area. Keep health, shield, progress and pause available. */
+  .game-container.has-notice :is(.flight-route,.flight-score) {visibility:hidden}
+  .game-container.has-notice .flight-meter .meter-cells {display:none}
+  .game-container button.flight-notice,.game-container button.flight-notice:is(:hover,:active) {
+    top:calc(var(--safe,0px) + 4px);left:50%;width:min(440px,calc(100% - 2 * var(--gutter) - 102px));
+    padding:5px 9px;gap:6px;font-size:13px;height:50px;background:#10213c;
   }
+  .notice-more .notice-points {font-size:13px}
 }
-@media (min-width:960px) and (min-height:481px) {
-  .game-container button.flight-notice {left:calc(50% + 228px)}
-  .game-container button.flight-notice[data-side=left] {left:calc(50% - 228px)}
+@media (min-width:761px) and (min-height:481px) {
+  .game-container button.flight-notice {width:min(386px,42%);left:calc(50% + min(228px,25%))}
+  .game-container button.flight-notice[data-side=left] {left:calc(50% - min(228px,25%))}
 }
+.notice-body mark {background:#ffc95925;color:#ffda8b;font-weight:650;border-radius:4px}

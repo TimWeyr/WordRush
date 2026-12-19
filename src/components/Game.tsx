@@ -269,7 +269,8 @@ export const Game: React.FC<GameProps> = ({
     : [theme.name, theme.chapters[chapter]?.title || chapter].join(' · ');
 
   return (
-    <div className="game-container">
+    <div className={hud.contextEvent && !hud.paused && !hud.pausedByContext && !hud.chapterComplete && !hud.gameOver
+      ? 'game-container has-notice' : 'game-container'}>
       <FlightHud hud={hud} location={location} mode={mode} />
 
       <canvas

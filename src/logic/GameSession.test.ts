@@ -163,6 +163,12 @@ describe('GameSession', () => {
       expect(hud.currentItemIndex).toBe(1);
       const calls = update.mock.calls;
       const speed = calls[calls.length - 1][2];
+      if (mode === 'flow') {
+        const shoot = vi.spyOn(engine, 'shoot');
+        session.setFireHeld(true);
+        session.setFireHeld(false);
+        expect(shoot).toHaveBeenCalledTimes(1);
+      }
       if (mode === 'slow') {
         expect(speed).toBeLessThan(0.5);
         expect(hud.contextEvent?.action?.word).toBe('first-falsch');

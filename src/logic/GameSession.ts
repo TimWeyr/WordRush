@@ -383,7 +383,7 @@ export class GameSession {
     const ship = engine.getShip();
     const ctx = renderer.getContext();
     const x = ship.position.x;
-    const y = ship.position.y + ship.radius + 9;
+    const y = ship.position.y - ship.radius - 8;
     ctx.save();
     ctx.fillStyle = '#152c40';
     ctx.fillRect(x - 24, y, 48, 4);
@@ -392,7 +392,7 @@ export class GameSession {
     if (laser.active) {
       ctx.font = 'bold 9px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('LASER', x, y + 13);
+      ctx.fillText('LASER', x, y - 4);
     }
     ctx.restore();
   }

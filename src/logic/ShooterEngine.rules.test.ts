@@ -267,6 +267,8 @@ describe('ShooterEngine rules', () => {
     collectAll(fast, 'full');
     expect(fast.getRoundScore()).toBeGreaterThanOrEqual(299);
     expect(fast.getRoundScore()).toBeLessThanOrEqual(300);
+    expect(fast.flightActions[0].speedBonus).toBe(fast.getRoundScore() - 200);
+    expect(fast.flightActions.reduce((total, action) => total + action.points, 0)).toBe(fast.getSessionScore());
   });
 
   it('scores a correct word that falls through as zero and does not grow the streak', () => {
@@ -301,6 +303,7 @@ describe('ShooterEngine rules', () => {
 
     expect(game.getShip().health).toBe(game.getShip().maxHealth);
     expect(game.getRoundScore()).toBe(-100);
+    expect(game.flightActions).toMatchObject([{ event: 'correct_shot', points: -100 }]);
     expect(perfect).toBe(false);
     expect(game.getRoundDecisions()[0]).toMatchObject({
       result: 'correct_shot',

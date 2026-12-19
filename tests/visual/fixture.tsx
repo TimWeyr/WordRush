@@ -1,3 +1,4 @@
+import { FlightReview } from '@/components/FlightReview';
 // Standalone Vite fixture. No changes to the production entry or the content store.
 import '@/index.css';
 import { createRoot } from 'react-dom/client';
@@ -93,7 +94,21 @@ export function ToastExamples() {
   return null;
 }
 const noAction = () => {};
-const view = ['galaxy','settings','sliders','export','toasts'].includes(scene)
+if (scene === 'review') setTimeout(() => { document.body.dataset.ready = 'yes'; }, 400);
+const view = scene === 'review' ? <div className="game-container">
+  <div className="game-over-overlay chapter-complete"><div className="game-over-content flight-results">
+    <h1>Level abgeschlossen</h1>
+    <FlightReview score={1060} actions={[
+      { round:0, base:'burro', word:'Esel', event:'correct_shot', points:-200, context:'El burro no cabe en la nevera. – Der Esel passt nicht in den Kühlschrank.' },
+      { round:0, base:'burro', word:'Butter', redirect:'mantequilla', event:'distractor_shot', points:100 },
+      { round:0, base:'burro', word:'Pferd', redirect:'caballo', event:'distractor_hit_shield', points:0 },
+      ...['casa', 'viaje', 'mesa', 'ventana'].map((base, round) => ({
+        round:round+1, base, word:['Haus','Reise','Tisch','Fenster'][round],
+        event:'correct_collected' as const, points:290, speedBonus:90,
+      })),
+    ]} />
+    <button className="restart-button">Zur Übersicht</button>
+  </div></div></div> : ['galaxy','settings','sliders','export','toasts'].includes(scene)
   ? <GalaxyUniverseView initialFocusedPlanetId="topic0" onStart={(_,theme,chapter,_mode,round,level) => {
     document.body.dataset.launch = JSON.stringify([theme.id, chapter, round, level]);
   }} onPlanetSelect={(_, theme) => {

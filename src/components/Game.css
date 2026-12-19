@@ -218,3 +218,44 @@ canvas.game-canvas {
   @keyframes flightHUD { from {opacity:0; transform:translateY(-8px)} }
   @keyframes flightExit { from {opacity:0;transform:scale(.3)} 40% {opacity:1} to {opacity:0;transform:scale(1.7)} }
 }
+
+.game-container .flight-results {
+  width:min(580px,100%); padding:clamp(14px,3vw,26px);
+  box-sizing:border-box; position:relative;
+  background:radial-gradient(ellipse at 50% -20%,#26507b,transparent 58%),linear-gradient(145deg,#142443,#0b102c 72%,#201d43);
+}
+.flight-results .flight-review {font-size:14px; font-variant-numeric:tabular-nums; margin:8px 0 16px}
+.fr-score {font-size:clamp(30px,5vh,46px); font-weight:800; letter-spacing:-.03em; color:#aff4ff; text-shadow:0 0 26px #45c5ff50}
+.fr-score small {font-size:14px; letter-spacing:0}
+.fr-parts,.fr-stats,.fr-tools {display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 14px}
+.fr-parts {color:#bacde9; font-size:12px; margin:4px 0 12px}
+.fr-stats {font-size:13px;font-weight:650;padding:9px 0;border-block:1px solid #cfe7ff21}
+.flight-review .ok {color:#75edcd}
+.flight-review .error {color:#ff9eab}
+.flight-review .miss,.flight-review .bonus {color:#ffd58b}
+.fr-tools {justify-content:space-between;margin:9px 0; min-height:32px}
+.fr-tools button {border:1px solid #91dfff52;border-radius:20px;background:#1a355a;color:#c1efff;padding:7px 12px;font:inherit;font-size:12px;cursor:pointer}
+.fr-tools button[aria-pressed=true] {background:#a5eaff;color:#102144}
+.fr-scroll {max-height:clamp(140px,calc(100dvh - 445px),396px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-color:#586e97 transparent;scrollbar-width:thin;text-align:left;overflow-wrap:anywhere}
+.fr-scroll details {background:#ffffff09; border-radius:12px;margin-bottom:5px;border:1px solid transparent}
+.fr-scroll details[open] {background:#07162e91;border-color:#94dcff40}
+.fr-scroll summary,.fr-action {display:grid;align-items:center;gap:8px;padding:11px 12px}
+.fr-scroll summary {grid-template-columns:auto 1fr auto auto;cursor:pointer;list-style:none;min-height:22px}
+.fr-scroll summary::-webkit-details-marker {display:none}
+.fr-scroll summary strong span,.fr-action em {font-style:normal;font-weight:500;color:#acd8f5}
+.fr-scroll summary::after {content:'›';font-size:20px;line-height:1;color:#92c4df;width:20px;text-align:center}
+.fr-scroll details[open] summary::after {transform:rotate(90deg)}
+.fr-action {grid-template-columns:1fr minmax(0,39%) 4em;padding:7px 12px;border-top:1px solid #ffffff12;font-size:13px}
+.fr-action small,.fr-action b {text-align:right}
+.fr-action small {font-size:12px}
+.fr-scroll p {margin:3px 12px 11px;color:#c2d3eb;font-size:12px;line-height:1.5}
+.flight-results .chapter-complete-buttons {grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+@media(max-width:440px){
+  .fr-tools {font-size:12px;gap:4px}
+  .fr-tools button {font-size:11px;padding:7px 8px;letter-spacing:0;text-transform:none}
+  .fr-stats {font-size:12px;gap:5px 8px}
+  .fr-action,.fr-scroll summary {padding:8px;gap:5px}
+  .fr-action {grid-template-columns:1fr auto}
+  .fr-action small {grid-row:2;text-align:left}
+  .fr-action b {grid-row:1/3;grid-column:2}
+}

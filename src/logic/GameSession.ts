@@ -2,7 +2,7 @@ import { rememberRound } from './orbitProgress';
 import { AnswerHistory } from '@/infra/providers/AnswerHistory';
 import { GameLoop } from '@/core/GameLoop';
 import { Renderer } from '@/core/Renderer';
-import { ShooterEngine } from '@/logic/ShooterEngine';
+import { ShooterEngine, type FlightAction } from '@/logic/ShooterEngine';
 import { LearningStateManager } from '@/logic/LearningStateManager';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { Starfield } from '@/effects/Starfield';
@@ -37,6 +37,7 @@ export interface HudSnapshot {
   gameOver: boolean;
   chapterComplete: boolean;
   finalScore: number;
+  review?: readonly FlightAction[];
   paused: boolean;
   pausedByContext: boolean;
 }
@@ -389,6 +390,7 @@ export class GameSession {
     const { items } = this.options;
     if (index >= items.length) {
       this.hud.finalScore = engine.getSessionScore();
+      this.hud.review = engine.flightActions;
       this.hud.chapterComplete = true;
       this.emit();
       this.loop?.stop();
@@ -450,6 +452,7 @@ export class GameSession {
     if (this.gameOver) return;
     this.gameOver = true;
     this.hud.finalScore = this.hud.score;
+    this.hud.review = this.engine?.flightActions;
     this.hud.gameOver = true;
     this.emit();
     this.loop?.stop();

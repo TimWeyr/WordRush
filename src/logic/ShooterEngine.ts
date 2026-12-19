@@ -34,6 +34,17 @@ import {
 } from '@/logic/learningRules';
 import { planSpawns } from '@/logic/spawnPlan';
 
+export interface FlightAction {
+  round: number;
+  base: string;
+  word: string;
+  redirect?: string;
+  context?: string;
+  event: AnswerEventType | 'order';
+  points: number;
+  speedBonus?: number;
+}
+
 // Game Event Type for batch logging
 interface GameEvent {
   // Session & User Info
@@ -156,6 +167,7 @@ export class ShooterEngine {
   private spawnQueue: SpawnEntry[] = [];
   private elapsedTime: number = 0;
   private roundScore: number = 0;
+  readonly flightActions: FlightAction[] = [];
   private sessionScore: number = 0;
   private gameMode: GameMode;
   private collectionOrderTracker: number[] = [];
@@ -448,6 +460,10 @@ export class ShooterEngine {
       );
       if (bonus > 0) {
         this.addScore(bonus);
+        this.flightActions.push({
+          round: this.roundIndex, base: this.currentItem?.base.word ?? '',
+          word: 'Reihenfolge', event: 'order', points: bonus,
+        });
         const centerPos = { x: this.config.screenWidth / 2, y: this.config.screenHeight / 2 };
         this.particles.push(createFloatingText(centerPos, `Reihenfolge +${bonus}`, '#FFD700', 40));
       }
@@ -967,6 +983,12 @@ export class ShooterEngine {
     obj: CorrectObject | DistractorObject,
     scoreChange: number
   ): void {
+    this.flightActions.push({
+      round: this.roundIndex, base: this.currentItem?.base.word ?? '',
+      word: obj.word, context: obj.context, event: eventType, points: scoreChange,
+      redirect: obj instanceof DistractorObject ? obj.redirect : undefined,
+      speedBonus: eventType === 'correct_collected' ? Math.max(0, scoreChange - obj.points) : 0,
+    });
     if (typeof window !== 'undefined' && window.parent !== window) {
       const kind = eventType.startsWith('distractor') ? 'distractor' : 'correct';
       window.parent.postMessage(

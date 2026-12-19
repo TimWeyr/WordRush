@@ -12,6 +12,7 @@ import { ContextPauseOverlay } from './ContextPauseOverlay';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { GameMode } from '@/types/game.types';
 import { FlightHud } from './FlightHud';
+import { FlightReview } from './FlightReview';
 import './Game.css';
 
 interface GameProps {
@@ -287,9 +288,9 @@ export const Game: React.FC<GameProps> = ({
 
       {hud.gameOver && (
         <div className="game-over-overlay">
-          <div className="game-over-content">
+          <div className="game-over-content flight-results">
             <h1>Flug beendet</h1>
-            <div className="final-score">{hud.finalScore.toLocaleString('de-DE')} Punkte</div>
+            <FlightReview actions={hud.review ?? []} score={hud.finalScore} />
             <button className="restart-button" onClick={() => {
               rememberSelection();
               onExit();
@@ -302,14 +303,14 @@ export const Game: React.FC<GameProps> = ({
 
       {hud.chapterComplete && (
         <div className="game-over-overlay chapter-complete">
-          <div className="game-over-content mobile-optimized">
-            <h1>{loadAllItems ? 'Thema abgeschlossen' : 'Kapitel abgeschlossen'}</h1>
+          <div className="game-over-content flight-results">
+            <h1>{loadAllItems ? 'Thema abgeschlossen' : items.length === 1 ? 'Runde abgeschlossen' : levelFilter !== undefined ? 'Level abgeschlossen' : 'Kapitel abgeschlossen'}</h1>
             {!loadAllItems && totalChapters > 1 && (
               <div className="chapter-progress">
                 Kapitel {currentChapterIndex + 1} / {totalChapters}
               </div>
             )}
-            <div className="final-score">{hud.finalScore.toLocaleString('de-DE')} Punkte</div>
+            <FlightReview actions={hud.review ?? []} score={hud.finalScore} />
             <div className="chapter-complete-buttons">
               {onNextChapter && !loadAllItems && (
                 <button className="restart-button next-chapter-button" onClick={() => {

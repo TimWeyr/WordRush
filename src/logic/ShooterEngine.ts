@@ -1,3 +1,4 @@
+import { progressWrites } from './orbitProgress';
 // Shooter Engine - orchestrates gameplay
 
 import type { AnswerHistory } from '@/infra/providers/AnswerHistory';
@@ -1154,6 +1155,7 @@ export class ShooterEngine {
       
       // New decisions may have arrived while this batch was in flight.
       this.eventBuffer.splice(0, eventCount);
+      if (!this.eventBuffer.length) progressWrites.dispatchEvent(new Event('saved'));
       this.flushInProgress = false;
       if (this.eventBuffer.length) void this.flushEvents();
       console.log(`✅ [ShooterEngine] Successfully flushed ${eventCount} events to database`);

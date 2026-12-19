@@ -10,9 +10,14 @@
  */
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { ViewSwitch } from './progress/ViewSwitch';
+import { type Origins } from './progress/OrbitStats';
+import { useOrbitProgress } from '@/infra/providers/useOrbitProgress';
+import { progressText, takeRound, type Homecoming } from '@/logic/orbitProgress';
+import { paintReturn } from './progress/paintReturn';
 import { GameLoop } from '@/core/GameLoop';
 import { paintWorld } from '@/effects/Worlds';
-import { paintSpace } from '@/effects/DeepSpace';
+import { paintSpace, reducedMotion } from '@/effects/DeepSpace';
 import { Renderer } from '@/core/Renderer';
 import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
 import { GalaxyCamera } from '@/logic/GalaxyCamera';
@@ -21,14 +26,14 @@ import { renderMoon, renderMoonLabel, renderItemParticle, renderLevelRing, rende
 import { MoonParticleEffect } from '@/effects/MoonParticleEffect';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
-import { getChapterScore, calculateMaxPossibleScore, getItemScore, getLevelScore } from '@/utils/ScoreCalculator';
 import { Settings } from './Settings';
 import { GameStartScreen } from './GameStartScreen';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { GameMode } from '@/types/game.types';
-import type { LearningState } from '@/types/progress.types';
 import './GalaxyChrome.css';
 import './GalaxyPlanetView.css';
+
+const OrbitStats = React.lazy(() => import('./progress/OrbitStats').then(m => ({ default: m.OrbitStats })));
 
 // ============================================================================
 // CONSTANTS
@@ -40,7 +45,9 @@ const ITEM_HITBOX_RADIUS = 10;
 const LEVEL_RING_HITBOX_WIDTH = 5;
 // At overview scale shrink bodies with their orbits. Keep close-ups at the designed size.
 function bodyScale(zoom: number) { return Math.min(1, zoom / 0.65); }
-const PARTICLE_DELTA_TIME = 0.016;
+function moonSize(moon: MoonLayout, zoom: number) {
+  return Math.min(51, moon.radius * bodyScale(zoom) * Math.max(1, zoom * .87));
+}
 
 // ============================================================================
 // TYPES
@@ -81,10 +88,6 @@ interface HoverReadout {
   note?: string;
 }
 
-function formatScore(score: { totalScore: number; maxScore: number; percentage: number }): string {
-  return `${score.totalScore}/${score.maxScore} (${score.percentage.toFixed(1)}%)`;
-}
-
 function saveCameraStateHelper(
   universeId: string,
   camera: GalaxyCamera
@@ -118,7 +121,12 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   const [renderer, setRenderer] = useState<Renderer | null>(null);
   const [camera, setCamera] = useState<GalaxyCamera | null>(null);
   const [allItems, setAllItems] = useState<Item[]>([]);
-  const [learningState, setLearningState] = useState<LearningState>({});
+  const {progress,player} = useOrbitProgress(universe.id,theme.id,false,allItems);
+  const [origins,setOrigins] = useState<Origins>();
+  const [notice,setNotice] = useState<Homecoming>();
+  const arrival = useRef<{start:number; target:ItemLayout; moon:MoonLayout} | null>(null);
+  const [focusedMoon,setFocusedMoon] = useState<string>();
+  const lastFocus = useRef<string | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsClosedTrigger, setSettingsClosedTrigger] = useState(0);
   
@@ -157,6 +165,20 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   const [hoveredElement, setHoveredElement] = useState<HoveredElement | null>(null);
   const [hoverReadout, setHoverReadout] = useState<HoverReadout | null>(null);
   
+  function openStats(fromSettings: boolean) {
+    setShowLaunchScreen(false);
+    const points: Origins = new Map();
+    if (camera) {
+      for (const moon of moonLayoutsRef.current) {
+        points.set(moon.chapterId, {...camera.worldToScreen(moon),radius:moonSize(moon,camera.zoom)});
+      }
+      const planet = planetLayoutRef.current;
+      if (planet) points.set(planet.id,{...camera.worldToScreen(planet),radius:planet.radius*bodyScale(camera.zoom)});
+    }
+    setStatsRoot(fromSettings);
+    setOrigins(points);
+  }
+  const [statsRoot,setStatsRoot] = useState(false);
   const fitOverview = useRef<(() => void) | null>(null);
   const movedMouse = useRef(false);
   const mouseOrigin = useRef({ x: 0, y: 0 });
@@ -197,7 +219,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       
       if (itemId) {
         // Single item
-        const singleItem = allItems.find(i => i.id === itemId);
+        const singleItem = chapterItems.find(i => i.id === itemId);
         itemCount = 1;
         freeTierCount = singleItem?.freeTier ? 1 : 0;
       } else if (levelFilter !== undefined) {
@@ -268,10 +290,6 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     };
     localStorage.setItem('wordrush_lastSelection', JSON.stringify(selection));
     
-    // Load learning state
-    const loadedLearningState = await localProgressProvider.getLearningState();
-    setLearningState(loadedLearningState);
-    
     // Load items for all chapters (parallel, uses cache from background preload)
     console.time('⏱️ [PlanetView] Item loading');
     const chapterIds = Object.keys(theme.chapters);
@@ -284,7 +302,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     );
     
     const chapterResults = await Promise.all(chapterPromises);
-    const themeItems = chapterResults.flat();
+    const themeItems = chapterResults.flat().filter(item => item.published !== false && (item.correct.length || item.distractors.length));
     console.timeEnd('⏱️ [PlanetView] Item loading');
     
     console.log(`✅ [PlanetView] Loaded ${themeItems.length} items for ${chapterIds.length} chapters (cached: instant!)`);
@@ -328,6 +346,20 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   // LAYOUT CALCULATION
   // ============================================================================
   
+  const byChapter = React.useMemo(() => {
+    const groups = new Map<string,Item[]>();
+    for (const item of allItems) {
+      const group = groups.get(item.chapter) ?? [];
+      group.push(item);
+      groups.set(item.chapter,group);
+    }
+    return groups;
+  },[allItems]);
+  const lookup = React.useMemo(() => {
+    const result = new Map<string,Map<string,Item>>();
+    for (const [chapter, items] of byChapter) result.set(chapter,new Map(items.map(item => [item.id,item])));
+    return result;
+  },[byChapter]);
   const calculateLayouts = useCallback(() => {
     if (!renderer || !camera) return;
     
@@ -344,21 +376,12 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       theme
     };
     
-    // Group items by chapter
-    const itemsByChapter = new Map<string, Item[]>();
-    for (const item of allItems) {
-      if (!itemsByChapter.has(item.chapter)) {
-        itemsByChapter.set(item.chapter, []);
-      }
-      itemsByChapter.get(item.chapter)!.push(item);
-    }
-    
     // Calculate moon positions
     moonLayoutsRef.current = calculateMoonPositionsAdaptive(
       theme.chapters,
       centerX,
       centerY,
-      itemsByChapter
+      byChapter
     );
     
     // Calculate item positions and level rings for each moon
@@ -367,7 +390,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     moonParticleEffectsRef.current.clear();
     
     for (const moon of moonLayoutsRef.current) {
-      const chapterItems = allItems.filter(item => item.chapter === moon.chapterId);
+      const chapterItems = byChapter.get(moon.chapterId) ?? [];
       
       const items = calculateItemPositions(chapterItems, moon.x, moon.y);
       itemLayoutsRef.current.set(moon.id, items);
@@ -375,21 +398,8 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       const rings = calculateLevelRings(chapterItems, moon.id, moon.chapterId);
       levelRingsRef.current.set(moon.id, rings);
       
-      // Check if all items are 100% and create particle effect
-      const allItems100 = chapterItems.length > 0 && chapterItems.every(item => {
-        const itemState = learningState[item.id];
-        if (!itemState) return false;
-        const maxScore = calculateMaxPossibleScore(item);
-        return itemState.totalScore >= maxScore;
-      });
-      
-      if (allItems100 && chapterItems.length > 0) {
-        const effect = new MoonParticleEffect(moon.x, moon.y, [theme.colorPrimary, theme.colorAccent]);
-        effect.activate();
-        moonParticleEffectsRef.current.set(moon.id, effect);
-      }
     }
-    
+
     // Fit the real outer rings below the controls. Keep the same world positions on resize.
     let left = centerX - 140, right = centerX + 140, top = centerY - 140, bottom = centerY + 140;
     for (const moon of moonLayoutsRef.current) {
@@ -407,18 +417,55 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       camera.setPositionImmediate((left + right) / 2, (top + bottom) / 2 - 30 / zoom, zoom);
     };
     fitOverview.current();
-  }, [renderer, camera, theme, allItems, learningState]);
+  }, [renderer, camera, theme, byChapter]);
   
   useEffect(() => {
     if (allItems.length > 0) {
       calculateLayouts();
     }
   }, [calculateLayouts, allItems.length]);
+
+  // A refresh should update the glow without resetting the camera or zoom.
+  useEffect(() => {
+    const effects = moonParticleEffectsRef.current;
+    effects.clear();
+    if (!progress || reducedMotion()) return;
+    for (const moon of moonLayoutsRef.current) {
+      const counts = progress.moons.get(theme.id+'/'+moon.chapterId);
+      if (!counts || !counts.total || counts.secure !== counts.total) continue;
+      const effect = new MoonParticleEffect(moon.x, moon.y, [theme.colorPrimary, theme.colorAccent]);
+      effect.activate();
+      effects.set(moon.id, effect);
+    }
+  },[calculateLayouts, progress, theme]);
   
   // ============================================================================
   // RENDERING
   // ============================================================================
   
+  useEffect(() => {
+    if (!camera || !renderer || !allItems.length) return;
+    const event = takeRound(player,universe.id,theme.id);
+    if (!event) return;
+    const moon = moonLayoutsRef.current.find(m => m.chapterId === event.chapter);
+    const target = moon && itemLayoutsRef.current.get(moon.id)?.find(i => i.itemId === event.id);
+    if (!moon || !target) return;
+    setNotice(event);
+    const canvas = renderer.getContext().canvas;
+    const radius = Math.hypot(target.x-moon.x,target.y-moon.y);
+    const zoom = Math.min(3.2, Math.max(1.95, (Math.min(canvas.width,canvas.height)-58)/(2*radius)));
+    // Keep even the outermost target in view on a narrow phone.
+    const inset = Math.min(0.9, Math.max(0,1-(Math.min(canvas.width,canvas.height)*.34)/(zoom*radius)));
+    fitOverview.current = null;
+    camera.setPositionImmediate(moon.x+(target.x-moon.x)*inset,moon.y+(target.y-moon.y)*inset,zoom);
+    if (!reducedMotion()) arrival.current={start:performance.now(),moon,target};
+  },[camera,renderer,allItems,player,theme.id,universe.id]);
+  useEffect(() => {
+    if (!notice) return;
+    const timeout=setTimeout(() => setNotice(undefined),4800);
+    return () => clearTimeout(timeout);
+  },[notice]);
+
   const render = useCallback(() => {
     if (!renderer || !camera) return;
     
@@ -434,7 +481,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       renderer,
       camera,
       hoveredElement: hoveredElement ? {
-        type: hoveredElement.type as any,
+        type: hoveredElement.type,
         id: hoveredElement.id,
         level: hoveredElement.level,
         moonId: hoveredElement.moonId
@@ -442,7 +489,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       selectedElement: null,
       themeProgress: new Map(),
       allItems,
-      learningState,
+      learningState: {},
       universe,
       planetLayouts: [planet],
       moonLayouts: new Map([[planet.id, moonLayoutsRef.current]])
@@ -455,21 +502,19 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     for (const moon of moonLayoutsRef.current) {
       // Render level rings first (furthest back)
       const rings = levelRingsRef.current.get(moon.id) || [];
-      const chapterItems = allItems.filter(item => item.chapter === moon.chapterId);
       for (const ring of rings) {
-        renderLevelRing(ring, moon, chapterItems, renderContext);
+        renderLevelRing(ring, moon, renderContext, progress?.rings.get(theme.id+'/'+moon.chapterId+'/'+ring.level));
       }
       
       // Then render moon (on top of rings)
-      const chapterScore = getChapterScore(moon.chapterId, chapterItems, learningState);
-      renderMoon({ ...moon, radius: moon.radius * bodyScale(camera.zoom) }, renderContext, chapterScore.percentage / 100);
-      
+      renderMoon({ ...moon, radius: moonSize(moon,camera.zoom) }, renderContext,
+        progress?.moons.get(theme.id+'/'+moon.chapterId));
+
       // Update and render moon particle effect
       const effect = moonParticleEffectsRef.current.get(moon.id);
       if (effect) {
         const moonScreenPos = camera.worldToScreen({ x: moon.x, y: moon.y });
         effect.setPosition(moonScreenPos.x, moonScreenPos.y);
-        effect.update(PARTICLE_DELTA_TIME);
         effect.render(renderer);
       }
     }
@@ -480,15 +525,12 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     ctx.save();
     const planetRadius = planet.radius * bodyScale(camera.zoom);
     paintWorld(ctx, screenPos.x, screenPos.y, planetRadius, theme.id, theme.colorPrimary);
-    const themeShare = allItems.length > 0
-      ? getChapterScore(theme.id, allItems, learningState).percentage / 100
-      : 0;
-    renderProgressArc(ctx, screenPos.x, screenPos.y, planetRadius, themeShare);
+    renderProgressArc(ctx, screenPos.x, screenPos.y, planetRadius, progress?.planets.get(theme.id));
     ctx.restore();
     
     const labelBounds: DOMRect[] = [];
     for (const moon of moonLayoutsRef.current) {
-      renderMoonLabel({ ...moon, radius: moon.radius * bodyScale(camera.zoom) }, renderContext, labelBounds);
+      renderMoonLabel({ ...moon, radius: moonSize(moon,camera.zoom) }, renderContext, labelBounds);
     }
     
     // Layer 5: Items (only when deeply zoomed)
@@ -496,15 +538,17 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       for (const moon of moonLayoutsRef.current) {
         const items = itemLayoutsRef.current.get(moon.id) || [];
         for (const itemLayout of items) {
-          const item = allItems.find(i => i.id === itemLayout.itemId);
+          const item = lookup.get(moon.chapterId)?.get(itemLayout.itemId);
           if (item) {
-            renderItemParticle(itemLayout, item, renderContext);
+            renderItemParticle(itemLayout, renderContext,
+              progress?.rounds.get(item.roundUuid ?? [theme.id,item.chapter,item.id].join('/')));
           }
         }
       }
     }
     
-  }, [renderer, camera, theme, universe, allItems, learningState, hoveredElement]);
+    if (arrival.current && !paintReturn(ctx,camera,arrival.current)) arrival.current=null;
+  }, [renderer, camera, theme, universe, allItems, hoveredElement, progress, lookup]);
   
   // ============================================================================
   // UPDATE LOOP
@@ -514,6 +558,21 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     if (!camera) return;
     
     camera.update(deltaTime);
+    let focus: string | undefined;
+    if (camera.zoom > ITEM_VISIBILITY_ZOOM_THRESHOLD) {
+      let nearest = Infinity;
+      for (const moon of moonLayoutsRef.current) {
+        const distance = Math.hypot(moon.x-camera.x,moon.y-camera.y);
+        if (distance < nearest && distance < 180) {
+          nearest = distance;
+          focus = moon.chapterId;
+        }
+      }
+    }
+    if (lastFocus.current !== focus) {
+      lastFocus.current = focus;
+      setFocusedMoon(focus);
+    }
     
     // Update moon particle effects
     for (const effect of moonParticleEffectsRef.current.values()) {
@@ -526,7 +585,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   // ============================================================================
   
   useEffect(() => {
-    if (!renderer || !camera) return;
+    if (!renderer || !camera || origins) return;
     
     const loop = new GameLoop(update, render);
     gameLoopRef.current = loop;
@@ -538,7 +597,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         gameLoopRef.current = null;
       }
     };
-  }, [renderer, camera, update, render]);
+  }, [renderer, camera, update, render, origins]);
   
   // ============================================================================
   // HOVER DETECTION
@@ -584,14 +643,14 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
           const distance = Math.hypot(worldX - itemLayout.x, worldY - itemLayout.y);
           
           if (distance < ITEM_HITBOX_RADIUS) {
-            const item = allItems.find(i => i.id === itemLayout.itemId);
+            const item = lookup.get(moon.chapterId)?.get(itemLayout.itemId);
             if (item) {
-              const scoreData = getItemScore(item.id, item, learningState);
+              const counts = progress?.rounds.get(item.roundUuid ?? [theme.id,item.chapter,item.id].join('/'));
               publishHover(
                 { type: 'item', id: item.id, x: screenX, y: screenY },
                 {
                   title: item.base?.word || item.id,
-                  score: formatScore(scoreData),
+                  score: counts ? progressText(counts) : undefined,
                   note: moon.chapter?.title || moon.chapterId
                 }
               );
@@ -609,9 +668,8 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         const distance = Math.hypot(worldX - moon.x, worldY - moon.y);
         const distanceFromRing = Math.abs(distance - ring.radius);
         
-        if (distanceFromRing < LEVEL_RING_HITBOX_WIDTH && distance * camera.zoom > Math.max(20, moon.radius * bodyScale(camera.zoom))) {
-          const chapterItems = allItems.filter(item => item.chapter === moon.chapterId);
-          const levelScore = getLevelScore(moon.chapterId, ring.level, chapterItems, learningState);
+        if (distanceFromRing < LEVEL_RING_HITBOX_WIDTH && distance * camera.zoom > Math.max(20, moonSize(moon,camera.zoom))) {
+          const counts = progress?.rings.get(theme.id+'/'+moon.chapterId+'/'+ring.level);
           publishHover(
             {
               type: 'levelRing',
@@ -623,7 +681,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
             },
             {
               title: `Level ${ring.level}`,
-              score: formatScore(levelScore),
+              score: counts ? progressText(counts) : undefined,
               note: moon.chapter?.title || moon.chapterId
             }
           );
@@ -636,19 +694,18 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     for (const moon of moonLayoutsRef.current) {
       const distance = Math.hypot(worldX - moon.x, worldY - moon.y);
       
-      if (distance < Math.max(20, moon.radius * bodyScale(camera.zoom)) / camera.zoom) {
-        const chapterItems = allItems.filter(item => item.chapter === moon.chapterId);
-        const chapterScore = getChapterScore(moon.chapterId, chapterItems, learningState);
+      if (distance < Math.max(20, moonSize(moon,camera.zoom)) / camera.zoom) {
+        const counts = progress?.moons.get(theme.id+'/'+moon.chapterId);
         publishHover(
           { type: 'moon', id: moon.id, x: screenX, y: screenY },
-          { title: moon.chapter?.title || moon.chapterId, score: formatScore(chapterScore) }
+          { title: moon.chapter?.title || moon.chapterId, score: counts ? progressText(counts) : undefined }
         );
         return;
       }
     }
     
     clearHover();
-  }, [camera, allItems, learningState, theme, publishHover, clearHover]);
+  }, [camera, allItems, theme, publishHover, clearHover, progress, lookup]);
   
   // ============================================================================
   // CLICK HANDLING
@@ -686,7 +743,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
           const distance = Math.hypot(worldX - itemLayout.x, worldY - itemLayout.y);
           
           if (distance < ITEM_HITBOX_RADIUS) {
-            const item = allItems.find(i => i.id === itemLayout.itemId);
+            const item = lookup.get(moon.chapterId)?.get(itemLayout.itemId);
             if (item && item.chapter) {
               showLaunchScreenForSelection(
                 item.base.word || item.id,
@@ -710,7 +767,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         const distance = Math.hypot(worldX - moon.x, worldY - moon.y);
         const distanceFromRing = Math.abs(distance - ring.radius);
         
-        if (distanceFromRing < LEVEL_RING_HITBOX_WIDTH && distance * camera.zoom > Math.max(20, moon.radius * bodyScale(camera.zoom))) {
+        if (distanceFromRing < LEVEL_RING_HITBOX_WIDTH && distance * camera.zoom > Math.max(20, moonSize(moon,camera.zoom))) {
           const chapterTitle = moon.chapter?.title || moon.chapterId;
           showLaunchScreenForSelection(
             `${chapterTitle} - Level ${ring.level}`,
@@ -729,7 +786,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     for (const moon of moonLayoutsRef.current) {
       const distance = Math.hypot(worldX - moon.x, worldY - moon.y);
       
-      if (distance < Math.max(20, moon.radius * bodyScale(camera.zoom)) / camera.zoom) {
+      if (distance < Math.max(20, moonSize(moon,camera.zoom)) / camera.zoom) {
         if (camera.zoom >= MOON_DIRECT_START_ZOOM_THRESHOLD) {
           const chapterTitle = moon.chapter?.title || moon.chapterId;
           showLaunchScreenForSelection(
@@ -748,7 +805,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         return;
       }
     }
-  }, [camera, allItems, universe, theme, mode, onStart, onBack]);
+  }, [camera, allItems, lookup, universe, theme, mode, onStart, onBack]);
   
   // ============================================================================
   // MOUSE INPUT
@@ -946,6 +1003,15 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   // RENDER UI
   // ============================================================================
   
+  const recommendation = React.useMemo(() => {
+    if (!focusedMoon || !progress) return;
+    let best: {item: Item; count: number} | undefined;
+    for (const item of byChapter.get(focusedMoon) ?? []) {
+      const c = progress.rounds.get(item.roundUuid ?? [theme.id,item.chapter,item.id].join('/'));
+      if (c && c.practice > (best?.count ?? 0)) best = {item, count:c.practice};
+    }
+    return best;
+  },[focusedMoon,progress,byChapter,theme.id]);
   return (
     <div className="galaxy-planet-view">
       <button className="settings-icon-button" onClick={() => setSettingsOpen(true)} title="Einstellungen" aria-label="Einstellungen">
@@ -954,12 +1020,32 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
           <circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>
         </svg>
       </button>
-      <Settings isOpen={settingsOpen} onClose={() => {
+      <Settings onProgress={!origins ? () => openStats(true) : undefined} isOpen={settingsOpen} onClose={() => {
         setSettingsOpen(false);
         // Trigger reload in GameStartScreen
         setSettingsClosedTrigger(prev => prev + 1);
       }} />
       
+      <ViewSwitch toggle={() => openStats(false)}/>
+      {origins && <React.Suspense fallback={<div role="status" className="orbit-loading">Statistik öffnet …</div>}>
+        <OrbitStats key={universe.id + (player ?? '')} world={universe}
+        initial={statsRoot ? undefined : theme} origins={origins} onStart={onStart}
+        onClose={() => setOrigins(undefined)} settings={() => setSettingsOpen(true)} settingsVersion={settingsClosedTrigger}/>
+      </React.Suspense>}
+      {focusedMoon && progress && !hoverReadout && !showLaunchScreen && <div className="orbit-legend">
+        <span>○ Neu</span><span>◐ Gespielt</span><span>● Sicher</span><span>◇ Üben</span>
+      </div>}
+      {recommendation && !notice && !hoverReadout && !showLaunchScreen &&
+        <button className="orbit-arrival orbit-review" onClick={() => {
+          const {item} = recommendation;
+          void showLaunchScreenForSelection(item.base.word || item.id,item.chapter,item.id);
+        }}>
+          <strong>{recommendation.item.base.word || recommendation.item.id}</strong>
+          <span>{recommendation.count} {recommendation.count === 1 ? 'Begriff' : 'Begriffe'} üben</span>
+        </button>}
+      {notice && !hoverReadout && !showLaunchScreen && <div role="status" className="orbit-arrival">
+        <strong>{notice.title}</strong><span>{notice.correct} von {notice.played} richtig</span>
+      </div>}
       <div className="galaxy-planet-controls">
         <button onClick={onBack} className="back-button" title="Zurück zur Übersicht">
           ← Zurück

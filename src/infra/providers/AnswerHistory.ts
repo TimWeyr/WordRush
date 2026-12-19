@@ -1,3 +1,4 @@
+import { guestDecision } from '@/logic/orbitProgress';
 import { supabase } from '@/infra/supabase/client';
 import { hasSequence, type AnswerEvent } from '@/logic/answerSelection';
 import type { Item } from '@/types/content.types';
@@ -17,6 +18,7 @@ export class AnswerHistory {
   constructor(private readonly userId?: string) {}
 
   record(event: AnswerEvent): void {
+    if (!this.userId) guestDecision(event);
     recent.push({ player: this.userId, event });
     if (recent.length > 500) recent.shift();
   }

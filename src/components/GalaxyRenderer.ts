@@ -6,8 +6,8 @@ import type { GalaxyCamera } from '@/logic/GalaxyCamera';
 import type { PlanetLayout, MoonLayout, ItemLayout, LevelRingLayout } from '@/logic/GalaxyLayout';
 import type { Item, Universe } from '@/types/content.types';
 import type { LearningState } from '@/types/progress.types';
-import { getItemScore, getLevelScore } from '@/utils/ScoreCalculator';
-import { getItemColor, getItemSize, getItemEffects, getPlanetGlowIntensity, getRingColorWithSaturation } from '@/utils/ScoreVisualization';
+import type { Counts } from '@/logic/orbitProgress';
+import { getPlanetGlowIntensity } from '@/utils/ScoreVisualization';
 import { paintSpace, glow } from '@/effects/DeepSpace';
 import { paintWorld, paintSun } from '@/effects/Worlds';
 
@@ -129,7 +129,7 @@ export function renderPlanet(
 export function renderMoon(
   moon: MoonLayout,
   context: RenderContext,
-  progress = 0
+  progress?: Counts
 ): void {
   const { renderer, camera, hoveredElement, selectedElement } = context;
   const ctx = renderer.getContext();
@@ -224,156 +224,98 @@ export function renderMoonLabel(
   ctx.restore();
 }
 
-/**
- * Render an item particle with score-based visualization
- */
+const mint = '#99ffea';
+const amber = '#ffb84c';
+
 export function renderItemParticle(
-  itemLayout: ItemLayout,
-  item: Item,
-  context: RenderContext
+  layout: ItemLayout, context: RenderContext, counts?: Counts
 ): void {
-  const { renderer, camera, learningState } = context;
+  const { renderer, camera, hoveredElement } = context;
   const ctx = renderer.getContext();
-  
-  const screenPos = camera.worldToScreen({ x: itemLayout.x, y: itemLayout.y });
-  
-  // Get score data
-  const scoreData = getItemScore(item.id, item, learningState);
-  
-  // Validate item ID matches
-  if (item.id !== itemLayout.itemId) {
-    console.error(`❌ Item ID mismatch! item.id=${item.id}, itemLayout.itemId=${itemLayout.itemId}`);
-  }
-  
-  // Use bestScore for all visualizations (best single attempt), not totalScore (sum of all attempts)
-  // This ensures the visualization reflects the player's best performance, not cumulative score
-  // The percentage is already calculated based on bestScore in getItemScore()
-  const color = getItemColor(scoreData.bestScore, scoreData.maxScore);
-  const size = getItemSize(scoreData.bestScore, scoreData.maxScore);
-  const effects = getItemEffects(scoreData.bestScore, scoreData.maxScore);
-  
+  const {x,y} = camera.worldToScreen(layout);
+  if (x < -16 || y < -16 || x > ctx.canvas.width+16 || y > ctx.canvas.height+16) return;
+  const practice = !!counts?.practice;
+  const secure = counts && counts.total>0 && counts.secure===counts.total;
+  const hover = hoveredElement?.type === 'item' && hoveredElement.id === layout.itemId;
+  const r = hover ? 7 : practice ? 6 : 4.7;
   ctx.save();
-  
-  // Render glow effect
-  if (effects.glow) {
-    const glowRadius = size * 2;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = glowRadius;
-    ctx.globalAlpha = 0.6;
+  ctx.translate(x,y);
+  ctx.strokeStyle = practice ? '#fff0bd' : secure ? mint : '#b5ccef';
+  ctx.fillStyle = practice ? amber : secure ? mint : '#081432';
+  ctx.lineWidth = hover ? 2.4 : 1.5;
+  if (practice || secure || hover) {
+    ctx.shadowColor = practice ? amber : mint;
+    ctx.shadowBlur = 12;
   }
-  
-  // Pulse effect disabled to prevent any movement/oscillation
-  // if (effects.pulse) {
-  //   const pulseScale = 1 + Math.sin(Date.now() / 200) * 0.3;
-  //   ctx.scale(pulseScale, pulseScale);
-  // }
-  
-  // Render particle at fixed position (no animations)
-  ctx.fillStyle = color;
+  if (!counts) ctx.globalAlpha = .5;
   ctx.beginPath();
-  ctx.arc(screenPos.x, screenPos.y, size, 0, Math.PI * 2);
+  if (practice) {
+    ctx.rotate(Math.PI/4);
+    ctx.rect(-r,-r,r*2,r*2);
+  } else ctx.arc(0,0,r,0,2*Math.PI);
   ctx.fill();
-  
-  ctx.shadowBlur = 0;
-  ctx.globalAlpha = 1;
-  ctx.restore();
-}
-
-const PROGRESS_ARC_COLOR = '#ffe08a';
-
-/**
- * A dim track plus a gold arc. The arc length is the share already done, from the top.
- */
-export function renderProgressArc(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  radius: number,
-  progress: number
-): void {
-  const clamped = Math.max(0, Math.min(1, progress));
-  const ringRadius = radius + Math.max(6, radius * 0.14);
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineWidth = Math.min(4.5, Math.max(2.5, radius * 0.07));
-  ctx.strokeStyle = 'rgba(160, 203, 255, 0.24)';
-  ctx.beginPath();
-  ctx.arc(x, y, ringRadius, 0, Math.PI * 2);
   ctx.stroke();
-  if (clamped > 0.005) {
-    ctx.strokeStyle = PROGRESS_ARC_COLOR;
-    ctx.shadowColor = PROGRESS_ARC_COLOR;
-    ctx.shadowBlur = 8;
+  if (counts?.seen && !practice && !secure) {
+    ctx.shadowBlur=0;
+    ctx.fillStyle='#8dc1ff';
     ctx.beginPath();
-    ctx.arc(x, y, ringRadius, -Math.PI / 2, -Math.PI / 2 + clamped * Math.PI * 2);
-    ctx.stroke();
+    ctx.arc(0,0,r,-Math.PI/2,Math.PI/2);
+    ctx.fill();
+    if (counts.secure) {
+      ctx.strokeStyle=mint;
+      ctx.lineWidth=2.5;
+      ctx.beginPath();
+      ctx.arc(0,0,r+2,-Math.PI/2,Math.PI*2*counts.secure/counts.total-Math.PI/2);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
 
-/**
- * Render a level ring around a moon
- * Ring color saturation is based on score percentage
- */
-export function renderLevelRing(
-  ring: LevelRingLayout,
-  moon: MoonLayout,
-  chapterItems: Item[],
-  context: RenderContext
-): void {
-  const { renderer, camera, hoveredElement, learningState, universe } = context;
-  const ctx = renderer.getContext();
-  
-  const moonScreen = camera.worldToScreen({ x: moon.x, y: moon.y });
-  const ringRadius = ring.radius * camera.zoom;
-  
-  const isHovered = hoveredElement?.type === 'levelRing' && 
-                    hoveredElement.moonId === ring.moonId && 
-                    hoveredElement.level === ring.level;
-  
-  // Get level score
-  const levelScore = getLevelScore(ring.chapterId, ring.level, chapterItems, learningState);
-  
-  // Get ring color from universe (fallback to colorPrimary if ringColor not set)
-  const ringColorHex = universe?.ringColor || universe?.colorPrimary || '#4a90e2';
-  
-  // Calculate color with score-based saturation
-  const ringColor = getRingColorWithSaturation(ringColorHex, levelScore.percentage);
-  
-  ctx.save();
-  
-  // Ring opacity: base 0.4, hover 0.8
-  const opacity = isHovered ? 0.8 : 0.4;
-  
-  // Ring line width: very thin (1-2px)
-  const lineWidth = isHovered ? 2 : 1.5;
-  
-  // Render glow effect when hovered
-  if (isHovered) {
-    // Parse ring color to get RGB values for glow
-    const hex = ringColorHex.replace('#', '');
-    const r = parseInt(hex.substring(0, 2), 16);
-    const g = parseInt(hex.substring(2, 4), 16);
-    const b = parseInt(hex.substring(4, 6), 16);
-    
-    // Create glow effect with shadow blur
-    ctx.shadowColor = `rgba(${r}, ${g}, ${b}, 0.6)`;
-    ctx.shadowBlur = 8;
-  }
-  
-  // Render ring circle
-  ctx.strokeStyle = ringColor;
-  ctx.globalAlpha = opacity;
-  ctx.lineWidth = lineWidth;
+function arc(ctx: CanvasRenderingContext2D, x:number, y:number, radius:number,
+  from:number, amount:number, color:string, blur=0) {
+  if (amount<=0) return;
+  ctx.shadowBlur=blur;
+  ctx.shadowColor=color;
+  ctx.strokeStyle=color;
+  const a = from*Math.PI*2-Math.PI/2;
   ctx.beginPath();
-  ctx.arc(moonScreen.x, moonScreen.y, ringRadius, 0, Math.PI * 2);
+  ctx.arc(x,y,radius,a,a+amount*Math.PI*2);
   ctx.stroke();
-  
-  // Reset shadow after rendering
-  if (isHovered) {
-    ctx.shadowBlur = 0;
-  }
-  
+}
+
+function segments(ctx: CanvasRenderingContext2D,x:number,y:number,r:number,c?: Counts) {
+  if (!c?.total) return;
+  arc(ctx,x,y,r,0,c.seen/c.total,'#91bbf6ae');
+  arc(ctx,x,y,r,0,c.secure/c.total,mint,6);
+  arc(ctx,x,y,r,(c.seen-c.practice)/c.total,c.practice/c.total,amber,7);
+}
+
+export function renderProgressArc(ctx: CanvasRenderingContext2D,x:number,y:number,radius:number,progress?: Counts): void {
+  const r=radius+Math.max(6,radius*.14);
+  ctx.save();
+  ctx.lineCap='round';
+  ctx.lineWidth=Math.min(4,Math.max(2,radius*.065));
+  arc(ctx,x,y,r,0,1,'#a0cbff3d');
+  segments(ctx,x,y,r,progress);
+  ctx.restore();
+}
+
+export function renderLevelRing(
+  ring: LevelRingLayout, moon: MoonLayout, context: RenderContext, counts?: Counts
+): void {
+  const { renderer, camera, hoveredElement } = context;
+  const ctx = renderer.getContext();
+  const {x,y} = camera.worldToScreen(moon);
+  const r = ring.radius * camera.zoom;
+  if (x+r<0 || y+r<0 || x-r>ctx.canvas.width || y-r>ctx.canvas.height) return;
+  const hover = hoveredElement?.type === 'levelRing' && hoveredElement.moonId === ring.moonId
+    && hoveredElement.level === ring.level;
+  ctx.save();
+  ctx.lineWidth = hover ? 2 : camera.zoom>1.8 ? 1.35 : 1;
+  arc(ctx,x,y,r,0,1,hover ? '#dff7ff' : camera.zoom>1.8 ? '#aec9f690' : '#a9c5ff57', hover ? 8 : 0);
+  ctx.lineWidth += .55;
+  segments(ctx,x,y,r,counts);
   ctx.restore();
 }
 
@@ -481,7 +423,7 @@ export function renderUniversePlanet(
   planet: PlanetLayout,
   isFocused: boolean,
   context: RenderContext,
-  progress = 0
+  progress?: Counts
 ): void {
   const { renderer } = context;
   const ctx = renderer.getContext();

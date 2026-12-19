@@ -11,6 +11,9 @@
  */
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { ViewSwitch } from './progress/ViewSwitch';
+import { type Origins, type Launch } from './progress/OrbitStats';
+import { useOrbitProgress } from '@/infra/providers/useOrbitProgress';
 import { GameLoop } from '@/core/GameLoop';
 import { Renderer } from '@/core/Renderer';
 import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
@@ -19,13 +22,14 @@ import { OrbitMotion } from '@/logic/OrbitMotion';
 import { reducedMotion } from '@/effects/DeepSpace';
 import { renderUniverseBackground, renderSun, renderPlanetOrbit, renderUniversePlanet, renderPlanetNameLabel, type RenderContext } from './GalaxyRenderer';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
-import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { Settings } from './Settings';
 import { GameStartScreen } from './GameStartScreen';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { GameMode } from '@/types/game.types';
 import './GalaxyChrome.css';
 import './GalaxyUniverseView.css';
+
+const OrbitStats = React.lazy(() => import('./progress/OrbitStats').then(m => ({ default: m.OrbitStats })));
 
 // ============================================================================
 // CONSTANTS
@@ -45,6 +49,7 @@ const SUN_HITBOX_RADIUS = 200;
 // ============================================================================
 
 interface GalaxyUniverseViewProps {
+  onStart: Launch;
   onPlanetSelect: (universe: Universe, theme: Theme) => void;
   onUniverseStart?: (universe: Universe, themes: Theme[], mode: GameMode) => void;
   onUniverseChange?: (universeId: string) => void;
@@ -58,6 +63,7 @@ interface GalaxyUniverseViewProps {
 
 export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({ 
   onPlanetSelect,
+  onStart,
   onUniverseStart,
   onUniverseChange,
   initialFocusedPlanetId,
@@ -92,7 +98,13 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   
   // The animation loop owns the position. React only needs the selected data.
   const orbit = useRef(new OrbitMotion());
-  const themeProgressRef = useRef<Record<string, number>>({});
+  const [guestItems, setGuestItems] = useState<Item[]>([]);
+  const { progress, player } = useOrbitProgress(selectedUniverse?.id, undefined, false, guestItems);
+  const [origins, setOrigins] = useState<Origins>();
+  function openStats() {
+    setShowUniverseConfirmation(false);
+    setOrigins(new Map(planetLayoutsRef.current.map(p => [p.id, p])));
+  }
   const focusedPlanetIdRef = useRef<string | null>(null);
   const drag = useRef<{
     pointer: number; x: number; y: number; origin: number; lastTime: number;
@@ -111,21 +123,6 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     loadData();
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    void localProgressProvider.getProgress().then((data) => {
-      if (cancelled) return;
-      const next: Record<string, number> = {};
-      for (const [id, theme] of Object.entries(data.themes)) {
-        next[id] = theme.themeProgress;
-      }
-      themeProgressRef.current = next;
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  
   // Restore a planet by ID. An angle saved on a wide screen points elsewhere on a phone.
   useEffect(() => {
     const index = themes.findIndex(t => t.id === initialFocusedPlanetId);
@@ -209,7 +206,10 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     
     // 🚀 BACKGROUND PRELOAD: Cache all theme items for instant Planet View
     // This runs async without blocking UI
-    preloadThemeItems(universeId, loadedThemes);
+    setGuestItems([]);
+    void preloadThemeItems(universeId, loadedThemes).then(items => {
+      if (request === requestId.current) setGuestItems(items);
+    });
   };
   
   /**
@@ -236,9 +236,9 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     });
     
     // Wait for all preloads (but don't block UI)
-    await Promise.all(preloadPromises);
+    const result = await Promise.all(preloadPromises);
     console.timeEnd('⏱️ Background preload');
-    console.log(`🎉 [Preload] All themes cached! Planet View will be instant.`);
+    return result.flatMap(r => r.items);
   };
   
 
@@ -264,7 +264,8 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
       // Load items for each chapter to count them
       for (const chapterId of chapterIds) {
         try {
-          const items = await jsonLoader.loadChapter(selectedUniverse.id, theme.id, chapterId);
+          const items = (await jsonLoader.loadChapter(selectedUniverse.id, theme.id, chapterId))
+            .filter(item => item.published !== false && (item.correct.length || item.distractors.length));
           totalItems += items.length;
           totalFreeTierItems += items.filter(item => item.freeTier).length;
         } catch (error) {
@@ -409,7 +410,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     // IMPORTANT: Use focusedPlanetIdRef.current (not React state) to avoid feedback loops
     for (const planet of planetLayoutsRef.current) {
       const isFocused = planet.id === focusedPlanetIdRef.current;
-      renderUniversePlanet(planet, isFocused, renderContext, themeProgressRef.current[planet.id] ?? 0);
+      renderUniversePlanet(planet, isFocused, renderContext, progress?.planets.get(planet.id));
     }
     
     // Layer 5: Planet name label (if focused)
@@ -419,7 +420,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
         renderPlanetNameLabel(focusedPlanet.theme.name, selectedUniverse, renderContext);
       }
     }
-  }, [renderer, selectedUniverse, calculateLayouts]);
+  }, [renderer, selectedUniverse, calculateLayouts, progress]);
 
   const update = useCallback((dt: number) => {
     orbit.current.update(dt);
@@ -430,7 +431,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   // ============================================================================
   
   useEffect(() => {
-    if (!renderer) return;
+    if (!renderer || origins) return;
     
     const loop = new GameLoop(update, render);
     gameLoopRef.current = loop;
@@ -442,7 +443,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
         gameLoopRef.current = null;
       }
     };
-  }, [renderer, update, render]);
+  }, [renderer, update, render, origins]);
   
   function chooseFocused() {
     const focused = themes.find(theme => theme.id === focusedPlanetIdRef.current);
@@ -533,12 +534,19 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
           <circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>
         </svg>
       </button>
-      <Settings isOpen={settingsOpen} onClose={() => {
+      <Settings onProgress={selectedUniverse && !origins ? openStats : undefined} isOpen={settingsOpen} onClose={() => {
         setSettingsOpen(false);
         // Trigger reload in GameStartScreen
         setSettingsClosedTrigger(prev => prev + 1);
       }} />
       
+      {selectedUniverse && <ViewSwitch toggle={openStats}/>}
+      {origins && selectedUniverse && <React.Suspense fallback={<div role="status" className="orbit-loading">Statistik öffnet …</div>}>
+        <OrbitStats key={selectedUniverse.id + (player ?? '')}
+        world={selectedUniverse} origins={origins} settingsVersion={settingsClosedTrigger}
+        onClose={() => setOrigins(undefined)} settings={() => setSettingsOpen(true)}
+        onStart={onStart}/>
+      </React.Suspense>}
       {galaxyError && (
         <div className="galaxy-load-error" role="alert">
           <span>Die Galaxie konnte nicht geladen werden.</span>

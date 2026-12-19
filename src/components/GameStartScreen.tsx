@@ -30,6 +30,7 @@ import './GameStartScreen.css';
 // ============================================================================
 
 export interface GameStartScreenProps {
+  details?: React.ReactNode;
   /** Display name of the selection (e.g., "Psychiatrie", "ICD-10", "F32 Depression") */
   name: string;
   
@@ -78,6 +79,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   colorAccent,
   onConfirm,
   onCancel,
+  details,
   additionalStats = [],
   freeTierItemCount,
   onOpenSettings,
@@ -212,7 +214,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
               <span className="stat-value">
                 {showAuthHint ? freeTierItemCount : itemCount}
               </span>
-              <span className="stat-label">{showAuthHint ? 'freie Runden' : 'Runden'}</span>
+              <span className="stat-label">{showAuthHint ? (freeTierItemCount === 1 ? 'freie Runde' : 'freie Runden') : (itemCount === 1 ? 'Runde' : 'Runden')}</span>
             </div>
             
             {/* Show additional stats if provided */}
@@ -226,6 +228,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
             ))}
           </div>
           
+          {details}
           {/* Auth Hint: Show locked content */}
           {showAuthHint && (
             <div className="auth-hint">

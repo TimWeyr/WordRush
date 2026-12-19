@@ -194,7 +194,7 @@ function AppContent() {
         chapterIds: chapters,
         index: 0,
         loadAll: loadAllItems === true,
-        ...(itemId ? { itemId } : {}),
+        ...(itemId ? { itemId, single: true } : {}),
         ...(levelFilter !== undefined ? { level: levelFilter } : {}),
       },
     }));
@@ -218,7 +218,7 @@ function AppContent() {
       if (index >= play.chapterIds.length) return current;
       return {
         ...current,
-        play: { ...play, index, itemId: undefined },
+        play: { ...play, index, itemId: undefined, single: undefined },
       };
     });
   };
@@ -250,6 +250,7 @@ function AppContent() {
     return (
       <GalaxyUniverseView
         onPlanetSelect={handlePlanetSelect}
+        onStart={handleStart}
         onUniverseStart={handleUniverseStart}
         onUniverseChange={handleUniverseChange}
         initialFocusedPlanetId={lastFocusedPlanetId}
@@ -296,6 +297,7 @@ function AppContent() {
       chapterIds={play.chapterIds}
       mode={location.mode ?? 'shooter'}
       startItemId={play.itemId}
+      single={play.single}
       levelFilter={play.level}
       onExit={handleExitGame}
       onNextChapter={isLastChapter ? undefined : handleNextChapter}

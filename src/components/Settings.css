@@ -177,3 +177,11 @@ dialog.settings-backdrop {
   .settings-backdrop[open] .settings-modal { animation:preferencesEnter .19s ease-out }
   @keyframes preferencesEnter { from { opacity:0; transform:translateY(8px) } }
 }
+
+.settings-content button.open-progress {
+  display:flex;align-items:center;gap:12px;width:100%;padding:11px 15px;
+  font:650 15px system-ui,sans-serif;letter-spacing:0;text-transform:none;
+  background:linear-gradient(110deg,#83eddc22,#9dd8ff11);
+  color:#b5fff3;border:1px solid #87ebdf5c;border-radius:14px;box-shadow:none;
+}
+.settings-content button.open-progress span { margin-left:auto;font-size:21px }

@@ -1,3 +1,4 @@
+import { rememberRound } from './orbitProgress';
 import { AnswerHistory } from '@/infra/providers/AnswerHistory';
 import { GameLoop } from '@/core/GameLoop';
 import { Renderer } from '@/core/Renderer';
@@ -423,7 +424,14 @@ export class GameSession {
     const item = this.options.items[this.hud.currentItemIndex];
     if (!engine || !item?.id) return;
     // The preset can limit the round to a subset of the chapter's answers.
-    const played = engine.getRoundDecisions().map(decision => decision.object);
+    const decisions = engine.getRoundDecisions();
+    const played = decisions.map(decision => decision.object);
+    if (played.length) rememberRound({
+      player: this.options.userId, universe: this.options.universe.id, theme: item.theme,
+      chapter: item.chapter, id: item.id, title: item.base.word || item.id,
+      correct: decisions.filter(d => d.kind === 'success').length,
+      played: played.length,
+    });
     const maxScore = calculateMaxPossibleScore({
       correct: played.filter((obj): obj is CorrectObject => obj instanceof CorrectObject).map(obj => obj.entry),
       distractors: played.filter((obj): obj is DistractorObject => obj instanceof DistractorObject).map(obj => obj.entry),

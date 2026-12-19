@@ -38,8 +38,8 @@ const word = (text: string, x: number, speed: number) => ({
 Object.assign(jsonLoader, {
   loadUniversesList: async () => [universe],
   loadGalaxyView: async () => ({ok:true, data:{ universe, themes }}),
-  loadChapter: async (_world: string, _theme: string, chapter: string) => Array.from({length: 12}, (_, i) => ({
-    id:chapter + '-' + i, chapter, theme:themes[0].id, freeTier:true,
+  loadChapter: async (_world: string, theme: string, chapter: string) => Array.from({length: 12}, (_, i) => ({
+    id:chapter + '-' + i, chapter, theme, freeTier:true,
     level: dense ? 1 + i % [8,10,1,3,1,1,5,4,2,1][Number(chapter.slice(1))] : 1,
     base:{word:'Störungen der Wahrnehmung',type:'text',visual:{}},
     correct:[word('Illusion',0.79,0.9),word('Halluzination',0.23,1.05)],
@@ -94,7 +94,9 @@ export function ToastExamples() {
 }
 const noAction = () => {};
 const view = ['galaxy','settings','sliders','export','toasts'].includes(scene)
-  ? <GalaxyUniverseView initialFocusedPlanetId="topic0" onPlanetSelect={(_, theme) => {
+  ? <GalaxyUniverseView initialFocusedPlanetId="topic0" onStart={(_,theme,chapter,_mode,round,level) => {
+    document.body.dataset.launch = JSON.stringify([theme.id, chapter, round, level]);
+  }} onPlanetSelect={(_, theme) => {
     document.body.dataset.selected = theme.id;
   }}/>
   : scene === 'planet' || scene === 'launch' || dense

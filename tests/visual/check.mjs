@@ -231,6 +231,36 @@ try {
         console.log('VISUAL touch',JSON.stringify({swiped,tapped,opened}));
         if (opened || swiped === back || tapped !== swiped) failures++;
       }
+      // Drill down as a guest. Neither the bars nor cancel may start a game.
+      const press = async selector => {
+        for (let i=0; i<45; i++) {
+          const found = await evaluate(`(() => {
+            const button=document.querySelector('${selector}');
+            if (!button || button.disabled) return false;
+            button.click();
+            return true;
+          })()`);
+          if (found) { await sleep(45); return; }
+          await sleep(80);
+        }
+        throw new Error('Missing button '+selector);
+      };
+      await press('[aria-label="Ansicht"] button:last-child');
+      for (const name of ['Psychopathologischer Befund','Wahrnehmung','Level 1','Störungen der Wahrnehmung']) {
+        await press('dialog button[aria-label^="'+name+' ·"]');
+      }
+      await press('.launch-button.cancel');
+      await press('dialog button[aria-label^="Störungen der Wahrnehmung ·"]');
+      const startedEarly = await evaluate("document.body.dataset.launch");
+      await press('.launch-button.primary');
+      const single = await evaluate("document.body.dataset.launch");
+      await press('.launch-button.cancel');
+      await press('dialog button[aria-label="Level spielen"]');
+      await press('.launch-button.primary');
+      const level = await evaluate("document.body.dataset.launch");
+      console.log('VISUAL progress',width,single,level);
+      if (startedEarly || single !== '["topic0","c0","c0-0",null]' ||
+          level !== '["topic0","c0",null,1]' || exceptions.length) failures++;
     }
   }
   console.log('VISUAL screenshots',dir);

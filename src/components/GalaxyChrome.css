@@ -71,3 +71,48 @@ canvas.galaxy-universe-canvas, canvas.galaxy-planet-canvas {
   @keyframes intoOrbit { from { opacity:.2; transform:scale(.91) } }
   @keyframes outOfOrbit { from { opacity:.2; transform:scale(1.13) } }
 }
+
+@media (min-width:861px) {
+  .galaxy-planet-controls,.galaxy-universe-controls {right:calc(50% + 136px)}
+}
+@media (max-height:510px) {
+  .galaxy-planet-controls,.galaxy-universe-controls {right:calc(var(--side) + 211px)}
+}
+.orbit-arrival,.orbit-legend {
+  position:absolute;z-index:5;pointer-events:none;left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;justify-content:center;gap:14px;
+  font-size:13px;font-weight:550;white-space:nowrap;color:#c1d9ff;
+  bottom:calc(15px + env(safe-area-inset-bottom));text-shadow:0 2px 6px #000;
+  border:1px solid #afcbff39;border-radius:25px;padding:9px 16px;
+  background:#0b1533df;
+}
+.orbit-legend span:nth-child(3),.orbit-arrival span {color:#99ffea}
+.orbit-legend span:last-child {color:#ffcb80}
+.orbit-arrival {
+  bottom:calc(67px + env(safe-area-inset-bottom));gap:4px;
+  width:min(340px,90%);border-radius:16px;flex-direction:column;
+  background:linear-gradient(130deg,#142c50f7,#0b152cf7);border-color:#9dfaed70;
+  padding:13px 15px;text-align:center;white-space:normal;
+}
+.orbit-arrival strong {font-size:17px;color:#f0f7ff}
+@media (prefers-reduced-motion:no-preference) {
+  .orbit-arrival {animation:orbit-result 4.8s both}
+  @keyframes orbit-result {0%,15%,100% {opacity:0} 25%,86% {opacity:1}}
+}
+@media (max-width:380px) { .orbit-legend {font-size:11px;gap:9px;padding:8px 10px} }
+
+.orbit-loading {
+  position:absolute;z-index:16;left:50%;top:46%;transform:translateX(-50%);
+  color:#cffef5;background:#0b1533ee;border:1px solid #a7fff253;border-radius:20px;padding:12px 20px;
+}
+button.orbit-arrival.orbit-review {
+  pointer-events:auto;text-align:left;align-items:flex-start;padding:12px 45px 12px 20px;
+  font:500 14px system-ui,sans-serif;letter-spacing:normal;text-transform:none;
+  border-color:#ffcf806e;box-shadow:0 12px 24px #02061b55;
+  animation:none;transform:translateX(-50%);transition:border-color .18s;
+}
+button.orbit-review strong {max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.orbit-review span {color:#ffd492}
+button.orbit-review::after {content:'›';font-size:30px;position:absolute;right:20px;top:50%;transform:translateY(-55%)}
+button.orbit-review:is(:hover,:focus-visible) {border-color:#ffcf80}
+@media (max-height:510px) {button.orbit-arrival.orbit-review {display:none}}

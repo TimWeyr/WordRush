@@ -13,6 +13,7 @@ import { GAMEPLAY_PRESETS, DEFAULT_GAMEPLAY_SETTINGS } from '@/config/gameplayPr
 import './Settings.css';
 
 interface SettingsProps {
+  onProgress?: () => void;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -23,7 +24,7 @@ type TabType = 'settings' | 'gameplay' | 'export';
 const APP_VERSION = '0.8.7';
 const APP_LAST_UPDATE_LABEL = '2. Apr. 2026';
 
-export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose: closeSettings }) => {
+export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose: closeSettings }) => {
   const navigate = useNavigate();
   const { user, isVerified, signOut } = useAuth();
   const { showToast } = useToast();
@@ -236,6 +237,12 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onClose: closeSettin
               <div className="settings-loading">Wird geladen …</div>
             ) : (
               <div className="settings-content">
+                {onProgress && <button className="open-progress" onClick={() => { onClose(); onProgress(); }}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden>
+                    <path d="M4 5h10M4 12h16M4 19h6"/>
+                  </svg>
+                  Lernfortschritt <span>›</span>
+                </button>}
                 {/* Auth Status */}
                 {user ? (
                   <div className="settings-group auth-status">

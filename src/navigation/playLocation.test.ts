@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { buildPlaySearch, historyMode, parsePlayLocation, screenOf } from '@/navigation/playLocation';
 
 describe('play location', () => {
+  it('distinguishes a one-round launch from an old link starting at the same item', () => {
+    const link = '?universe=u&theme=p&chapter=m&item=r';
+    const old = parsePlayLocation(link);
+    const single = parsePlayLocation(link + '&single=1');
+    expect(old.play?.single).toBeUndefined();
+    expect(parsePlayLocation(buildPlaySearch(single)).play?.single).toBe(true);
+    expect(historyMode(old, single)).toBe('push');
+    expect(parsePlayLocation(link.replace('item=r','single=1')).play?.single).toBeUndefined();
+  });
+
   it('keeps a planet link on the planet and a chapter link on a fresh game', () => {
     const planet = parsePlayLocation('?universe=englisch&theme=business_english&mode=lernmodus');
     expect(screenOf(planet)).toBe('planet');

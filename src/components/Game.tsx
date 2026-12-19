@@ -21,6 +21,7 @@ interface GameProps {
   chapterIds?: string[];
   mode: GameMode;
   startItemId?: string;
+  single?: boolean;
   levelFilter?: number;
   onExit: () => void;
   onNextChapter?: () => void;
@@ -66,6 +67,7 @@ export const Game: React.FC<GameProps> = ({
   chapterIds,
   mode,
   startItemId,
+  single,
   levelFilter,
   onExit,
   onNextChapter,
@@ -103,7 +105,7 @@ export const Game: React.FC<GameProps> = ({
 
   useEffect(() => {
     loadChapter();
-  }, [chapterId]);
+  }, [chapterId, single, startItemId, levelFilter]);
 
   const loadChapter = async () => {
     setLoading(true);
@@ -140,6 +142,10 @@ export const Game: React.FC<GameProps> = ({
       loadedItems = await jsonLoader.loadChapter(universe.id, theme.id, chapterId);
     }
 
+    if (single && startItemId) {
+      loadedItems = loadedItems.filter(item => item.id === startItemId);
+    }
+    loadedItems = loadedItems.filter(item => item.published !== false && (item.correct.length || item.distractors.length));
     if (levelFilter !== undefined) {
       loadedItems = loadedItems.filter(item => item.level === levelFilter);
     }
@@ -242,6 +248,15 @@ export const Game: React.FC<GameProps> = ({
 
   if (loading) {
     return <div className="loading">Kapitel wird geladen …</div>;
+  }
+
+  if (!items.length) {
+    return <div className="game-container">
+      <div className="game-over-overlay"><div className="game-over-content">
+        <h1>Keine spielbare Runde verfügbar</h1>
+        <button className="restart-button" onClick={onExit}>Zur Übersicht</button>
+      </div></div>
+    </div>;
   }
 
   const current = items[hud.currentItemIndex];

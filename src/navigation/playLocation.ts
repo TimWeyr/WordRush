@@ -10,6 +10,7 @@ export interface PlayRequest {
   chapterIds: string[];
   index: number;
   itemId?: string;
+  single?: boolean;
   level?: number;
   loadAll: boolean;
 }
@@ -77,6 +78,7 @@ export function parsePlayLocation(search: string): PlayLocation {
       index,
       loadAll: params.get('all') === '1',
       ...(itemId ? { itemId } : {}),
+      ...(itemId && params.get('single') === '1' ? { single: true } : {}),
       ...(level !== undefined ? { level } : {}),
     };
   }
@@ -101,6 +103,7 @@ export function buildPlaySearch(location: PlayLocation): string {
     }
     if (play.index > 0) params.set('index', String(play.index));
     if (play.itemId) params.set('item', play.itemId);
+    if (play.itemId && play.single) params.set('single', '1');
     if (play.level !== undefined) params.set('level', String(play.level));
     if (play.loadAll) params.set('all', '1');
   }
@@ -112,6 +115,7 @@ function sameRound(current: PlayRequest, next: PlayRequest): boolean {
   return current.chapterIds.join('\n') === next.chapterIds.join('\n')
     && current.index === next.index
     && current.itemId === next.itemId
+    && current.single === next.single
     && current.level === next.level
     && current.loadAll === next.loadAll;
 }
@@ -120,6 +124,7 @@ function isIndexClamp(current: PlayRequest, next: PlayRequest): boolean {
   const last = current.chapterIds.length - 1;
   return current.chapterIds.join('\n') === next.chapterIds.join('\n')
     && current.itemId === next.itemId
+    && current.single === next.single
     && current.level === next.level
     && current.loadAll === next.loadAll
     && current.index > last

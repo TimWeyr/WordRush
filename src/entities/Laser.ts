@@ -11,12 +11,12 @@ export class Laser extends GameObject {
   age: number;
   color: string;
 
-  constructor(position: Vector2, direction: Vector2, speed: number, color: string = '#4a90e2') {
+  constructor(position: Vector2, direction: Vector2, speed: number, color: string = '#4a90e2', readonly beam?: { endY: number; strength: number }) {
     super(position, 5); // Small radius for laser
     
     this.direction = { ...direction };
     this.speed = speed;
-    this.lifetime = 3; // 3 seconds max lifetime
+    this.lifetime = beam ? 0.16 : 3; // 3 seconds max lifetime
     this.age = 0;
     this.color = color;
     
@@ -30,8 +30,10 @@ export class Laser extends GameObject {
 
   update(deltaTime: number): void {
     // Move laser
-    this.position.x += this.velocity.x * deltaTime;
-    this.position.y += this.velocity.y * deltaTime;
+    if (!this.beam) {
+      this.position.x += this.velocity.x * deltaTime;
+      this.position.y += this.velocity.y * deltaTime;
+    }
     
     // Update age
     this.age += deltaTime;
@@ -45,6 +47,24 @@ export class Laser extends GameObject {
   render(renderer: Renderer): void {
     const ctx = renderer.getContext();
     ctx.save();
+    if (this.beam) {
+      const strength = this.beam.strength;
+      ctx.globalAlpha = Math.max(0, 1 - this.age / this.lifetime);
+      ctx.strokeStyle = this.color;
+      ctx.shadowColor = this.color;
+      ctx.shadowBlur = 12 + 14 * strength;
+      ctx.lineWidth = 2 + 5 * strength;
+      ctx.beginPath();
+      ctx.moveTo(this.position.x, this.position.y);
+      ctx.lineTo(this.position.x, this.beam.endY);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#eaffff';
+      ctx.lineWidth = 1 + strength;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     ctx.translate(this.position.x, this.position.y);
     ctx.rotate(Math.atan2(this.velocity.y, this.velocity.x));
     const trail = ctx.createLinearGradient(-34, 0, 0, 0);

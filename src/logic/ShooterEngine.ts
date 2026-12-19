@@ -33,6 +33,7 @@ import {
   type RoundResult,
 } from '@/logic/learningRules';
 import { planSpawns } from '@/logic/spawnPlan';
+import { applyLaserCredit, applyLaserError, firstLaserTarget, initialLaserUpgrade, LASER_THRESHOLD } from './instantLaser';
 
 export interface FlightAction {
   round: number;
@@ -177,6 +178,7 @@ export class ShooterEngine {
   
   // New gameplay state
   private streak: number = 0;
+  private laserUpgrade = initialLaserUpgrade;
   private levelEndFlying: boolean = false;
   private isLastRoundOfChapter: boolean = false;
   private roundIndex = 0;
@@ -596,11 +598,16 @@ export class ShooterEngine {
     const decision = this.roundDecisions.find(item => item.object === object);
     if (!decision || decision.result) return false;
     decision.result = result;
+    if (result === 'correct_shot' || result === 'distractor_hit_ship' ||
+        result === 'distractor_hit_shield' || result === 'distractor_hit_base' ||
+        result === 'distractor_missed') {
+      this.laserUpgrade = applyLaserError(this.laserUpgrade);
+    }
     return true;
   }
 
   private handleCollisions(): void {
-    const allObjects: GameObject[] = [this.ship, this.base, ...this.objects, ...this.lasers];
+    const allObjects: GameObject[] = [this.ship, this.base, ...this.objects, ...this.lasers.filter(laser => !laser.beam)];
     const pairs = this.collisionSystem.checkCollisions(allObjects);
     
     // Track which distractors have already hit base to avoid double-processing
@@ -666,6 +673,7 @@ export class ShooterEngine {
       reactionTimeSeconds: correct.getReactionTime(),
     }).points;
     this.addScore(finalPoints);
+    this.creditLaser(finalPoints, correct.colorCoded);
     
     // Log event
     this.logGameEvent('correct_collected', correct, finalPoints);
@@ -769,6 +777,7 @@ export class ShooterEngine {
         basePoints: distractor.points,
       }).points;
       this.addScore(finalPoints);
+      this.creditLaser(finalPoints, distractor.colorCoded);
       
       // Log event
       this.logGameEvent('distractor_shot', distractor, finalPoints);
@@ -1240,9 +1249,33 @@ export class ShooterEngine {
     this.onGameOver?.();
   }
 
+  private creditLaser(points: number, colorCoded: boolean): void {
+    const wasActive = this.laserUpgrade.active;
+    this.laserUpgrade = applyLaserCredit(this.laserUpgrade, points, this.gameMode === 'lernmodus' || colorCoded);
+    if (!wasActive && this.laserUpgrade.active) {
+      this.particles.push(createFloatingText(this.ship.position, 'LASER ONLINE', '#67e8f9', 26));
+    }
+  }
+
+  getLaserCharge(): { fraction: number; active: boolean } {
+    return { fraction: this.laserUpgrade.charge / LASER_THRESHOLD, active: this.laserUpgrade.active };
+  }
+
   // Shooting
   shoot(): void {
-    if (!this.ship.canShoot()) return;
+    if (!this.ship.canShoot() || this.roundCompleted || this.gameOverTriggered || this.levelEndFlying) return;
+    if (this.laserUpgrade.active) {
+      const origin = { ...this.ship.position };
+      const target = firstLaserTarget(origin, this.objects.filter(obj =>
+        obj.active && !this.isSettled(obj) && (!(obj instanceof DistractorObject) || !obj.isRedirected)));
+      const strength = this.laserUpgrade.charge / LASER_THRESHOLD;
+      this.lasers.push(new Laser(origin, { x: 0, y: -1 }, 0, this.config.laserColor,
+        { endY: target?.y ?? 0, strength }));
+      this.ship.shoot();
+      if (target?.target instanceof CorrectObject) this.handleCorrectShot(target.target);
+      else if (target?.target instanceof DistractorObject) this.handleDistractorShot(target.target);
+      return;
+    }
     
     // Laser flies ONLY vertically upward (toward where objects come from)
     const direction: Vector2 = {

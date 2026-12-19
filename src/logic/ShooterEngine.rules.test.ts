@@ -469,6 +469,32 @@ describe('ShooterEngine rules', () => {
     expect(game.getSessionScore()).toBe(expected);
   });
 
+  it('earns an instant beam, hits immediately and weakens after mistakes across rounds', () => {
+    const game = engine();
+    game.loadRound(roundItem('charge', [correct('A')]), learning());
+    spawn(game);
+    collectWord(game, 'A');
+    expect(game.getLaserCharge()).toEqual({ fraction: 1, active: true });
+    game.loadRound(roundItem('beam', [correct('B'), correct('C')], [distractor('X')]), learning());
+    spawn(game);
+    const ship = game.getShip();
+    const wrong = byWord(game, 'X');
+    wrong.position.x = ship.position.x;
+    wrong.position.y = 100;
+    for (const word of ['B', 'C']) {
+      const obj = byWord(game, word);
+      obj.position.x = 20;
+      obj.position.y = 80;
+    }
+    game.shoot();
+    expect(game.getRoundScore()).toBe(50);
+    expect(game.getLasers()[game.getLasers().length - 1]?.beam).toBeDefined();
+    shootWord(game, 'B');
+    expect(game.getLaserCharge()).toEqual({ fraction: 0.5, active: true });
+    shootWord(game, 'C');
+    expect(game.getLaserCharge()).toEqual({ fraction: 0, active: false });
+  });
+
   it('adds only base credit to fast collections', () => {
     const game = engine();
     const answers = [1, 2].map(n => ({ ...correct(String(n)), collectionOrder: n }));
@@ -588,13 +614,16 @@ function dropWord(game: InstanceType<typeof ShooterEngine>, word: string) {
 
 function shootWord(game: InstanceType<typeof ShooterEngine>, word: string) {
   const obj = byWord(game, word);
-  obj.position.x = 80;
+  const instant = game.getLaserCharge().active;
+  obj.position.x = instant ? game.getShip().position.x : 80;
   obj.position.y = 80;
   const before = game.getLasers().length;
   game.shoot();
   const laser = game.getLasers()[before];
   if (!laser) throw new Error('no laser');
-  laser.position.x = 80;
-  laser.position.y = 80;
+  if (!instant) {
+    laser.position.x = 80;
+    laser.position.y = 80;
+  }
   game.update(0, null);
 }

@@ -379,6 +379,22 @@ export class GameSession {
       if (this.animationSpeed > 0 || particle.text) particle.render(renderer);
     }
     engine.getShip().render(renderer);
+    const laser = engine.getLaserCharge();
+    const ship = engine.getShip();
+    const ctx = renderer.getContext();
+    const x = ship.position.x;
+    const y = ship.position.y + ship.radius + 9;
+    ctx.save();
+    ctx.fillStyle = '#152c40';
+    ctx.fillRect(x - 24, y, 48, 4);
+    ctx.fillStyle = laser.active ? '#67e8f9' : '#688fac';
+    ctx.fillRect(x - 24, y, 48 * laser.fraction, 4);
+    if (laser.active) {
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('LASER', x, y + 13);
+    }
+    ctx.restore();
   }
 
   private loadRound(index: number): void {

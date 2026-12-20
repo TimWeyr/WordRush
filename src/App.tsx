@@ -7,7 +7,8 @@ import { ToastProvider } from './components/Toast/ToastContainer';
 import { GalaxyUniverseView } from './components/GalaxyUniverseView';
 import { GalaxyPlanetView } from './components/GalaxyPlanetView';
 import { Game } from './components/Game';
-import { LoginScreen } from './components/Auth/LoginScreen';
+import { googleCallback } from './infra/auth/loginPath';
+import { GoogleReturn, LoginScreen } from './components/Auth/LoginScreen';
 import { ResetPasswordScreen } from './components/Auth/ResetPasswordScreen';
 import { ProtectedRoute } from './components/Auth/ProtectedRoute';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
@@ -350,6 +351,7 @@ function App() {
             
             {/* Login route */}
             <Route path="/login" element={<LoginScreen />} />
+            <Route path={googleCallback} element={<GoogleReturn />} />
             
             {/* Reset Password route */}
             <Route path="/reset-password" element={<ResetPasswordScreen />} />

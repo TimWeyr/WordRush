@@ -1,3 +1,4 @@
+import { loginPath } from '@/infra/auth/loginPath';
 /**
  * Game Start Screen Component
  *
@@ -221,7 +222,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
               </div>
               <button
                 className="auth-hint-button"
-                onClick={() => navigate('/login?redirect=' + encodeURIComponent(window.location.pathname))}
+                onClick={() => navigate(loginPath())}
               >
                 Jetzt anmelden
               </button>

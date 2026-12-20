@@ -1,3 +1,4 @@
+import { googleCallback } from '../auth/loginPath';
 // Supabase Client Singleton
 // Single instance for entire app
 
@@ -16,6 +17,7 @@ if (!supabaseUrl || !supabaseAnonKey) {
 
 export const supabase = createClient(
   supabaseUrl || 'https://placeholder.supabase.co',
-  supabaseAnonKey || 'placeholder-key'
+  supabaseAnonKey || 'placeholder-key',
+  { auth: { detectSessionInUrl: typeof window === 'undefined' || window.location.pathname !== googleCallback } }
 );
 

@@ -36,23 +36,23 @@ describe('word hints', () => {
     const solution = new CorrectObject(pos, entry, false, 1, 100);
     const decoy = new DistractorObject(pos, entry, false, 1, 100);
     solution.render(renderer, layer);
-    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'neutral');
+    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'neutral', 0, null);
     decoy.render(renderer, layer);
-    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'neutral', 0);
+    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'neutral', 0, null);
     decoy.takeDamage(1);
     decoy.render(renderer, layer);
-    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'neutral', 2);
+    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'neutral', 2, null);
     decoy.takeDamage(2);
     decoy.render(renderer, layer);
-    expect(draw).toHaveBeenLastCalledWith(ctx, pos, '→ Korrektur', 1, 'redirect', 0);
+    expect(draw).toHaveBeenLastCalledWith(ctx, pos, '→ Korrektur', 1, 'redirect', 0, null);
   });
 
   it('keeps order and color hints in learning mode', () => {
     const layer = new WordLayer();
     const draw = vi.spyOn(layer, 'draw').mockImplementation(() => {});
     new CorrectObject(pos, entry, true, 1, 100, true).render(renderer, layer);
-    expect(draw).toHaveBeenLastCalledWith(ctx, pos, '2. Begriff', 1, 'solution');
+    expect(draw).toHaveBeenLastCalledWith(ctx, pos, '2. Begriff', 1, 'solution', 0, null);
     new DistractorObject(pos, entry, true, 1, 100, true).render(renderer, layer);
-    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'decoy', 3);
+    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'decoy', 3, null);
   });
 });

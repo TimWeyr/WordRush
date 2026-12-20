@@ -13,6 +13,7 @@ import { ContextPauseOverlay } from './ContextPauseOverlay';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { GameMode } from '@/types/game.types';
 import { FlightHud } from './FlightHud';
+import { useRailTransfer } from './useRailTransfer';
 import { FlightReview } from './FlightReview';
 import './Game.css';
 
@@ -95,6 +96,8 @@ export const Game: React.FC<GameProps> = ({
   const [chapterTitlesCache, setChapterTitlesCache] = useState<Map<string, string>>(new Map());
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const finished = hud.gameOver || hud.chapterComplete;
+  const gameRef = useRailTransfer(!loading && !!hud.track?.legs.length, finished);
 
   useEffect(() => {
     const lastSelection = { universeId: universe.id, themeId: theme.id, chapterId, mode };
@@ -277,9 +280,9 @@ export const Game: React.FC<GameProps> = ({
     : [theme.name, theme.chapters[chapter]?.title || chapter].join(' · ');
 
   return (
-    <div className={hud.contextEvent && !hud.paused && !hud.pausedByContext && !hud.chapterComplete && !hud.gameOver
+    <div ref={gameRef} className={hud.contextEvent && !hud.paused && !hud.pausedByContext && !finished
       ? 'game-container has-notice' : 'game-container'}>
-      <FlightHud hud={hud} location={location} mode={mode} />
+      {!finished && <FlightHud hud={hud} location={location} mode={mode} />}
 
       <canvas
         ref={canvasRef}
@@ -293,12 +296,12 @@ export const Game: React.FC<GameProps> = ({
         style={{ touchAction: 'none' }}
       />
 
-      {hud.contextVisible && !hud.contextEvent && !hud.paused && (
+      {!finished && hud.contextVisible && !hud.contextEvent && !hud.paused && (
         <div className="context-display" role="status">{hud.contextText}</div>
       )}
 
       {hud.gameOver && (
-        <div className="game-over-overlay">
+        <div className="game-over-overlay results-overlay">
           <div className="game-over-content flight-results">
             <h1>Flug beendet</h1>
             <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} />
@@ -312,8 +315,8 @@ export const Game: React.FC<GameProps> = ({
         </div>
       )}
 
-      {hud.chapterComplete && (
-        <div className="game-over-overlay chapter-complete">
+      {!hud.gameOver && hud.chapterComplete && (
+        <div className="game-over-overlay results-overlay chapter-complete">
           <div className="game-over-content flight-results">
             <h1>{loadAllItems ? 'Thema abgeschlossen' : items.length === 1 ? 'Runde abgeschlossen' : levelFilter !== undefined ? 'Level abgeschlossen' : 'Kapitel abgeschlossen'}</h1>
             {!loadAllItems && totalChapters > 1 && (
@@ -387,7 +390,7 @@ export const Game: React.FC<GameProps> = ({
         </div>
       )}
 
-      {!hud.pausedByContext && (
+      {!finished && !hud.pausedByContext && (
         <button
           type="button"
           className="pause-button"
@@ -412,7 +415,7 @@ export const Game: React.FC<GameProps> = ({
         </button>
       )}
 
-      {isTouchDevice && (
+      {!finished && isTouchDevice && (
         <button
           className="fire-button" aria-label="Feuern"
           onTouchCancel={() => sessionRef.current?.setFireHeld(false)}

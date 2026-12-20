@@ -77,9 +77,9 @@ export function advance(track: Track, action?: FlightAction): Track {
 // Keep the same proportions on the small track and in the recap.
 export function segment(leg: Leg): string {
   const n = Math.max(1, leg.count);
-  if (perfect(leg)) return 'linear-gradient(90deg,#2cceaf,#a1ffe3)';
+  if (perfect(leg)) return 'linear-gradient(90deg,var(--rail-ok),#dcfaff,var(--rail-ok))';
   if (!leg.marks.length) return 'var(--rail-empty)';
-  const colors = { ok: '#54e6bd', error: '#ff727f', miss: '#ffce79' };
+  const colors = { ok: 'var(--rail-ok)', error: 'var(--rail-error)', miss: 'var(--rail-miss)' };
   const stops: string[] = [];
   let from = 0;
   for (let i = 0; i < leg.marks.length; i++) {

@@ -7,6 +7,12 @@
   color: #eff8ff;
   font-family: system-ui, sans-serif;
   --safe: env(safe-area-inset-top, 0px);
+  --rail-ok:#78dafa;
+  --rail-error:#bf96fc;
+  --rail-miss:#f3c790;
+  --result-ok:#9fe9ff;
+  --result-error:#d6b8ff;
+  --result-miss:#ffdaad;
   --gutter: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
 }
 
@@ -67,8 +73,10 @@ canvas.game-canvas {
 .flight-route em { font-style:normal; color:#98accd; font-weight:450 }
 .flight-score strong { display:block; font-family:ui-monospace,monospace; color:#e7faff }
 .flight-score .gain { animation: flightGain .3s ease-out }
-.flight-score .loss, .flight-instruments.damage { animation: flightLoss .35s ease-out }
-@keyframes flightGain { 25% { color:#60ffd1; transform: translateY(-2px); text-shadow:0 0 14px #51f8d3 } }
+.flight-score .loss { animation: scoreLoss .35s ease-out }
+.flight-instruments.damage { animation: flightLoss .35s ease-out }
+@keyframes scoreLoss {30% {color:var(--result-error);text-shadow:0 0 12px #b28aff}}
+@keyframes flightGain { 25% { color:var(--result-ok); transform: translateY(-2px); text-shadow:0 0 14px #65dbff } }
 @keyframes flightLoss { 30% { color:#ff828c; filter:drop-shadow(0 0 5px #f86f77) } }
 
 .game-container :is(.pause-button,.fire-button,.restart-button) {
@@ -187,7 +195,10 @@ canvas.game-canvas {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .game-container .game-over-content { animation: flightPanel .25s ease-out }
+  .game-container .game-over-content:not(.flight-results) { animation: flightPanel .25s ease-out }
+  .flight-results > :not(.flight-review), .flight-review > :not(.fr-rail),
+  .fr-rail > .fr-zoom, .fr-rail .route-rail b {animation: review-in .24s .13s ease-out backwards}
+  @keyframes review-in {from {opacity:0}}
   .game-container .chapter-complete::before {
     content:"";
     position:absolute;
@@ -203,6 +214,10 @@ canvas.game-canvas {
   @keyframes flightExit { from {opacity:0;transform:scale(.3)} 40% {opacity:1} to {opacity:0;transform:scale(1.7)} }
 }
 
+.game-container .results-overlay {
+  background:radial-gradient(ellipse at 50% 30%,#06143159,#040919b0);
+  overflow-x:hidden;
+}
 .game-container .flight-results {
   width:min(580px,100%); padding:clamp(14px,3vw,26px);
   box-sizing:border-box; position:relative;
@@ -214,9 +229,9 @@ canvas.game-canvas {
 .fr-parts,.fr-stats,.fr-tools {display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 14px}
 .fr-parts {color:#bacde9; font-size:12px; margin:4px 0 12px}
 .fr-stats {font-size:13px;font-weight:650;padding:9px 0;border-block:1px solid #cfe7ff21}
-.flight-review .ok {color:#75edcd}
-.flight-review .error {color:#ff9eab}
-.flight-review .miss,.flight-review .bonus {color:#ffd58b}
+.flight-review .ok {color:var(--result-ok)}
+.flight-review .error {color:var(--result-error)}
+.flight-review .miss,.flight-review .bonus {color:var(--result-miss)}
 .fr-tools {justify-content:space-between;margin:9px 0; min-height:32px}
 .fr-tools button {border:1px solid #91dfff52;border-radius:20px;background:#1a355a;color:#c1efff;padding:7px 12px;font:inherit;font-size:12px;cursor:pointer}
 .fr-tools button[aria-pressed=true] {background:#a5eaff;color:#102144}
@@ -258,27 +273,29 @@ canvas.game-canvas {
 .route-rail.dense {gap:0}
 .route-rail i {flex:1; min-width:0; background:var(--rail-empty)}
 .route-rail .playing {box-shadow:inset 0 -2px #90d9ff}
-.route-rail .complete {box-shadow:0 0 7px #37deb653}
+.route-rail .complete {box-shadow:0 0 7px #5ddfff69}
 .leg-readout {
   display:flex; align-items:center; justify-content:center; gap:10px;
   height:22px; white-space:nowrap; padding:0 10px;
   font:600 12px/1 ui-monospace,monospace;
 }
 .leg-readout strong,.leg-readout em {font-style:normal;color:#a9c2de}
-.leg-readout small {font:600 11px system-ui;color:#ffd88b}
+.leg-readout small {font:600 11px system-ui;color:var(--result-miss)}
 .leg-dots {display:flex;align-items:center;gap:3px;max-width:45%;min-width:0}
 .leg-dots i {
   display:grid;place-items:center;min-width:0;width:17px;height:13px;
   color:#18263f;background:#273957;border-radius:4px;
   font:800 12px/1 system-ui;
 }
-.leg-dots .ok {background:#56e6bd;font-size:9px}
-.leg-dots .error {background:#ff8995}
-.leg-dots .miss {background:#ffd082}
+.leg-dots .ok {color:var(--result-ok);background:#235177;font-size:9px}
+.leg-dots .error {color:var(--result-error);background:#443565}
+.leg-dots .miss {color:var(--result-miss);background:#554251}
+.leg-dots i[class] {text-shadow:0 0 6px currentColor}
+.leg-dots.many i[class] {background:currentColor}
 .leg-dots.many {gap:2px}
 .leg-dots.many i {width:8px;font-size:0}
-.leg-readout.full,.leg-readout.full strong {color:#81fbda}
-.leg-readout.full .leg-dots {gap:0;background:#56e6bd;border-radius:4px}
+.leg-readout.full,.leg-readout.full strong {color:var(--result-ok)}
+.leg-readout.full .leg-dots {gap:0;background:#235177;border-radius:4px}
 .flight-target {display:block;font:500 11px/1.1 system-ui;color:#b1ccdf;white-space:nowrap;text-align:right;width:max-content;margin-left:auto}
 .flight-score:has(.flight-target) .mode-label {display:none}
 @media (max-width:760px),(max-height:480px) {
@@ -295,19 +312,30 @@ canvas.game-canvas {
   .game-container button.flight-notice {top:calc(var(--safe) + clamp(105px,18vh,210px))}
 }
 .fr-goal {font-size:12px;color:#c2d6f1;margin:2px auto}
-.fr-goal strong {color:#80f2d3;margin-left:6px}
-.fr-rail .route-rail {height:12px;margin:14px 6px 6px}
+.fr-goal strong {color:var(--result-ok);margin-left:6px}
+.fr-rail .route-rail {
+  height:9px;margin:16px 6px 11px;transform-origin:top left;
+  border-radius:5px;background:#081229;
+  box-shadow:0 0 0 3px #04122977,0 0 0 4px #b2e7ff1c,0 0 16px #75c4ff24;
+}
+.fr-rail .route-rail i:first-of-type {border-radius:5px 2px 2px 5px}
+.fr-rail .route-rail i:last-of-type {border-radius:2px 5px 5px 2px}
+.fr-rail .route-rail i:only-of-type {border-radius:5px}
+.route-rail i::after {
+  content:"";display:block;width:100%;height:100%;border-radius:inherit;
+  background:linear-gradient(to bottom,#ffffff30,transparent 45%,#10265224);
+}
 .fr-rail .route-rail i {border-radius:2px}
 .fr-rail .dense i {border-radius:0}
 .fr-rail .route-rail b {
   position:absolute;top:-3px;bottom:-3px;transform:translateX(-50%);
-  width:4px;border-radius:3px;background:white;box-shadow:0 0 7px #a4efff,0 0 2px #001133;
+  width:3px;border-radius:3px;background:white;box-shadow:0 0 6px #b0ecff,0 0 0 1px #0e254a65;
 }
 .fr-rail input[type=range] {
-  position:absolute;inset:-10px -8px;cursor:pointer;width:calc(100% + 16px);
+  position:absolute;inset:-11px -8px;cursor:pointer;width:calc(100% + 16px);
   opacity:0;height:32px;margin:0;padding:0;touch-action:pan-y;
 }
-.fr-rail .route-rail:focus-within {outline:2px solid #c9efff;outline-offset:3px}
+.fr-rail .route-rail:has(input:focus-visible) {outline:2px solid #c9efff;outline-offset:4px}
 .fr-zoom,.fr-marks {display:flex;align-items:center;justify-content:center;gap:6px}
 .fr-zoom {font:600 12px ui-monospace,monospace;white-space:nowrap;color:#c7e1fb}
 .fr-marks {min-width:0;overflow-x:auto;justify-content:safe center;gap:3px;scrollbar-width:thin}
@@ -317,7 +345,8 @@ canvas.game-canvas {
   color:#d5eeff;background:#b8d4ff10;font:600 22px/1 system-ui;
 }
 .fr-zoom button:disabled {opacity:.32;cursor:default}
-.fr-marks button {font-size:17px;background:#071834a6}
+.fr-marks button {font-size:17px;background:#071834a6;text-shadow:0 0 9px currentColor}
+.fr-marks button.error {font-weight:700}
 .fr-marks button.ok {font-size:13px}
 .fr-zoom button:enabled:hover,.fr-action.inspect {background:#68c3ff25}
 .fr-action.inspect {box-shadow:inset 3px 0 #92ddff}
@@ -336,12 +365,10 @@ canvas.game-canvas {
   .live-track .complete {animation:round-lit .72s ease-out}
   .leg-dots i[class] {animation:mark-lit .28s ease-out}
   .leg-readout.full .leg-dots {animation:round-lit .7s ease-out}
-  .fr-rail .route-rail {animation:rail-in .32s ease-out}
-  @keyframes round-lit {30% {filter:brightness(1.45);box-shadow:0 0 10px #6bffdfaf}}
+  @keyframes round-lit {30% {filter:brightness(1.45);box-shadow:0 0 10px #6bdfffaf}}
   @keyframes mark-lit {from {transform:translateY(3px) scale(.7)} 55% {transform:scale(1.12)}}
-  @keyframes rail-in {from {opacity:0;transform:scaleX(.93)}}
 }
 
 /* Preserve a visible warning even where individual marks would be subpixel. */
-.route-rail.dense i[data-issue=error] {box-shadow:inset 0 -3px #ff727f}
-.route-rail.dense i[data-issue=miss] {box-shadow:inset 0 -3px #ffce79}
+.route-rail.dense i[data-issue=error] {box-shadow:inset 0 -3px var(--rail-error)}
+.route-rail.dense i[data-issue=miss] {box-shadow:inset 0 -3px var(--rail-miss)}

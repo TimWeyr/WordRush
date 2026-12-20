@@ -63,7 +63,7 @@ export function paintReturn(ctx: CanvasRenderingContext2D, camera: GalaxyCamera,
         y: startY + (point.y - startY) * u - Math.sin(u * Math.PI) * Math.min(92, startY * .75),
       });
       const p = path(t);
-      ctx.strokeStyle = '#7dffe7';
+      ctx.strokeStyle = '#78dafa';
       for (let j = 0; j < 8; j++) {
         const a = path(Math.max(0, t - j * .012));
         const b = path(Math.max(0, t - (j + 1) * .012));
@@ -72,18 +72,18 @@ export function paintReturn(ctx: CanvasRenderingContext2D, camera: GalaxyCamera,
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
       }
       ctx.globalAlpha = 1;
-      glow(ctx, p.x, p.y, size * 4, '#73ffde');
+      glow(ctx, p.x, p.y, size * 4, '#71dfff');
       ctx.translate(p.x, p.y);
       ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = '#dbfff6';
+      ctx.fillStyle = '#dff9ff';
       ctx.fillRect(-size * .72, -size * .72, size * 1.44, size * 1.44);
     } else {
       const wave = (ms - 880) / 680;
       const radius = Math.hypot(point.x - center.x, point.y - center.y);
       const angle = Math.atan2(point.y - center.y, point.x - center.x);
       ctx.globalAlpha = 1 - wave;
-      glow(ctx, point.x, point.y, size * 6, '#a8fff0');
-      ctx.strokeStyle = '#9bffe5';
+      glow(ctx, point.x, point.y, size * 6, '#b4efff');
+      ctx.strokeStyle = '#9deaff';
       ctx.lineWidth = 2.4;
       for (const dir of [-1, 1]) {
         const a = angle + dir * wave * Math.PI;

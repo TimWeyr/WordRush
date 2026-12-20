@@ -44,10 +44,11 @@ export function FlightReview({ actions, score, track }: { track?: Track; actions
   const parts = [['Gesammelt', collected - speed], ['Abwehr', defended], ['Tempo', speed],
     ['Reihenfolge', order], ['Abzüge', deductions]] as const;
   const groups = [...rounds.entries()].map(([index, list]) => ({
-    index, list, revisit: list.some(a => ['error', 'miss'].includes(status(a.event))),
+    index, list, mistake: list.some(a => status(a.event) === 'error'),
+    revisit: list.some(a => ['error', 'miss'].includes(status(a.event))),
   }));
   const shown = groups.filter(g => !focus || g.revisit);
-  const first = shown.find(g => g.index === picked) ?? shown.find(g => g.revisit) ?? shown[0];
+  const first = shown.find(g => g.index === picked) ?? shown.find(g => g.mistake) ?? shown.find(g => g.revisit) ?? shown[0];
   const leg = track?.legs.find(l => l.index === first?.index);
   const done = track?.legs.filter(perfect).length ?? 0;
   const goal = track?.goal ?? track?.legs.reduce((sum, l) => sum + l.goal, 0);
@@ -79,7 +80,8 @@ export function FlightReview({ actions, score, track }: { track?: Track; actions
   return <section className="flight-review" aria-label="Flugauswertung">
     <div className="fr-score"><Counter value={score} /> <small>Punkte</small></div>
     {track && goal !== undefined && <div className="fr-goal">
-      {track.points.toLocaleString('de-DE')} von {goal.toLocaleString('de-DE')} ohne Tempo{track.goal === undefined ? ' · bis hier' : ''}
+      {speed > 0 && <>{track.points.toLocaleString('de-DE')} Basispunkte </>}von {goal.toLocaleString('de-DE')}
+      {track.goal === undefined && ' · bis hier'}
       {done > 0 && <strong> ✦ {done} perfekt</strong>}
     </div>}
     {track && leg && <div className="fr-rail">
@@ -114,7 +116,7 @@ export function FlightReview({ actions, score, track }: { track?: Track; actions
     </div>}
     <div ref={scroller} className="fr-scroll" key={String(focus)}>
       {shown.map(group => {
-        const { list, index, revisit } = group;
+        const { list, index, mistake, revisit } = group;
         const solutions = list.filter(a => a.event.startsWith('correct'));
         return <details key={index} data-round={index} open={group === first}>
           <summary onClick={event => {
@@ -123,7 +125,7 @@ export function FlightReview({ actions, score, track }: { track?: Track; actions
               select(index);
             }
           }}>
-            <span className={revisit ? 'miss' : 'ok'}>{revisit ? '◇' : '✓'} {index + 1}</span>
+            <span className={mistake ? 'error' : revisit ? 'miss' : 'ok'}>{mistake ? '×' : revisit ? '○' : '✓'} {index + 1}</span>
             <strong>{list[0].base}{solutions.length > 0 && <span> → {solutions.map(a => a.word).join(', ')}</span>}</strong>
             <b>{signed.format(sum(list))}</b>
           </summary>

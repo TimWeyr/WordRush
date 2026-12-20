@@ -42,7 +42,7 @@ describe('flight track', () => {
     expect(path.speed).toBe(4);
     expect(path.legs[0].marks).toEqual(['ok','error','miss']);
     expect(perfect(path.legs[0])).toBe(false);
-    expect(segment(path.legs[0])).toContain('#ff727f');
+    expect(segment(path.legs[0])).toContain('var(--rail-error)');
     expect(advance(path, action('correct_collected', 10))).toBe(path);
     let sweep = startLeg(empty, 0, 2, 40, 0);
     for (const event of [action('correct_collected', 10),action('correct_collected', 10),action('order', 20)]) {

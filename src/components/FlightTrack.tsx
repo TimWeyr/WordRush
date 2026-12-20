@@ -32,7 +32,8 @@ export function Counter({ value }: { value: number }) {
 }
 
 const Section = memo(function Section({ leg }: { leg?: Leg }) {
-  return <i style={leg && { background: segment(leg) }}
+  const issue = leg?.marks.includes('error') ? 'error' : leg?.marks.includes('miss') ? 'miss' : undefined;
+  return <i data-issue={leg?.done ? issue : undefined} style={leg && { background: segment(leg) }}
     className={leg ? perfect(leg) ? 'complete' : leg.done ? '' : 'playing' : ''} />;
 });
 
@@ -48,8 +49,10 @@ export function Rail({ track, selected, select }: {
     const i = Math.min(legs.length - 1, Math.floor(progress));
     const leg = legs[i];
     if (!leg) return;
-    const step = Math.floor((progress - i) * leg.count);
-    select?.(i, step < leg.marks.length ? step : undefined);
+    const step = rect.width / count < 10
+      ? (leg.marks.includes('error') ? leg.marks.indexOf('error') : leg.marks.indexOf('miss'))
+      : Math.floor((progress - i) * leg.count);
+    select?.(i, step >= 0 && step < leg.marks.length ? step : undefined);
   }
   return <div className={'route-rail' + (count > 65 ? ' dense' : '')} aria-hidden={!select}>
     {Array.from({ length: count }, (_, i) => <Section key={i} leg={legs[i]} />)}

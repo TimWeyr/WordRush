@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { guestDecision, guestSnapshot, progressAt, rememberRound, takeRound, type Snapshot } from './orbitProgress';
+import { guestDecision, guestSnapshot, progressAt, rememberFlight, takeFlight, type Snapshot } from './orbitProgress';
 import type { Item } from '@/types/content.types';
 
 const timeline: Snapshot = {
@@ -48,12 +48,17 @@ describe('learning orbits', () => {
     expect(state()?.practice).toBe(0);
     expect(guestSnapshot([{...items[0],freeTier:false}]).rows).toHaveLength(0);
   });
-  it('returns to a completed round only once and only for that player and planet', () => {
-    const result = {player:'one',universe:'u',theme:'t',chapter:'m',id:'r',title:'A',correct:2,played:3};
-    rememberRound(result);
-    expect(takeRound('two','u','t')).toBeUndefined();
-    rememberRound(result);
-    expect(takeRound('one','u','t')).toBe(result);
-    expect(takeRound('one','u','t')).toBeUndefined();
+  it('returns from a completed flight only once and only for that player and planet', () => {
+    const result = {player:'one',universe:'u',theme:'t',rounds:[
+      {chapter:'m',id:'r',title:'A',correct:2,played:3,fraction:.25},
+      {chapter:'n',id:'s',title:'B',correct:4,played:4,fraction:.75},
+    ]};
+    rememberFlight(result);
+    expect(takeFlight('two','u','t')).toBeUndefined();
+    rememberFlight(result);
+    expect(takeFlight('one','u','other')).toBeUndefined();
+    rememberFlight(result);
+    expect(takeFlight('one','u','t')).toBe(result);
+    expect(takeFlight('one','u','t')).toBeUndefined();
   });
 });

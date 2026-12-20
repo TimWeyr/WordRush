@@ -50,7 +50,7 @@ export function FlightReview({ actions, score, track }: { track?: Track; actions
   const first = shown.find(g => g.index === picked) ?? shown.find(g => g.revisit) ?? shown[0];
   const leg = track?.legs.find(l => l.index === first?.index);
   const done = track?.legs.filter(perfect).length ?? 0;
-  const goal = track?.goal;
+  const goal = track?.goal ?? track?.legs.reduce((sum, l) => sum + l.goal, 0);
   useEffect(() => {
     const area = scroller.current;
     const row = area?.querySelector('details[open]');
@@ -79,7 +79,7 @@ export function FlightReview({ actions, score, track }: { track?: Track; actions
   return <section className="flight-review" aria-label="Flugauswertung">
     <div className="fr-score"><Counter value={score} /> <small>Punkte</small></div>
     {track && goal !== undefined && <div className="fr-goal">
-      {track.points.toLocaleString('de-DE')} von {goal.toLocaleString('de-DE')} ohne Tempo
+      {track.points.toLocaleString('de-DE')} von {goal.toLocaleString('de-DE')} ohne Tempo{track.goal === undefined ? ' · bis hier' : ''}
       {done > 0 && <strong> ✦ {done} perfekt</strong>}
     </div>}
     {track && leg && <div className="fr-rail">

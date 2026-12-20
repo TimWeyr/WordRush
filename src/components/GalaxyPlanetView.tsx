@@ -360,6 +360,15 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     for (const [chapter, items] of byChapter) result.set(chapter,new Map(items.map(item => [item.id,item])));
     return result;
   },[byChapter]);
+  const roundNotes = React.useMemo(() => {
+    const describe = (rows: Item[]) => {
+      const total = rows.length + (rows.length === 1 ? ' Runde' : ' Runden');
+      return player ? total : total + ' · ' + rows.filter(row => row.freeTier).length + ' als Gast spielbar';
+    };
+    const chapters = new Map<string, string>();
+    for (const [id, rows] of byChapter) chapters.set(id, describe(rows));
+    return { planet: describe(allItems), chapters };
+  }, [allItems, byChapter, player]);
   const calculateLayouts = useCallback(() => {
     if (!renderer || !camera) return;
     
@@ -638,10 +647,9 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     if (planet) {
       const distance = Math.hypot(worldX - planet.x, worldY - planet.y);
       if (distance < planet.radius * bodyScale(camera.zoom) / camera.zoom) {
-        const chapterCount = Object.keys(theme.chapters).length;
         publishHover(
           { type: 'moon', id: planet.id, x: screenX, y: screenY },
-          { title: 'Alles gemischt', note: `Alle ${chapterCount} Kapitel · ${allItems.length} Items` }
+          { title: 'Alles gemischt', note: roundNotes.planet }
         );
         return;
       }
@@ -710,14 +718,15 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         const counts = progress?.moons.get(theme.id+'/'+moon.chapterId);
         publishHover(
           { type: 'moon', id: moon.id, x: screenX, y: screenY },
-          { title: moon.chapter?.title || moon.chapterId, score: counts ? progressText(counts) : undefined }
+          { title: moon.chapter?.title || moon.chapterId, score: counts ? progressText(counts) : undefined,
+            note: roundNotes.chapters.get(moon.chapterId) }
         );
         return;
       }
     }
     
     clearHover();
-  }, [camera, allItems, theme, publishHover, clearHover, progress, lookup]);
+  }, [camera, roundNotes, theme, publishHover, clearHover, progress, lookup]);
   
   // ============================================================================
   // CLICK HANDLING

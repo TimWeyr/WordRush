@@ -39,6 +39,8 @@
 .launch-content .stats-grid { display:flex; flex-wrap:wrap; gap:5px 16px; margin:14px 0 }
 .launch-content .stat-item { display:flex; gap:5px; align-items:baseline }
 .launch-content .stat-value { color:#b5efff; font-weight:650; font-variant-numeric:tabular-nums }
+.launch-content .guest-count { border-left:1px solid #9abff342; padding-left:12px }
+.launch-content .guest-count .stat-value { color:#cebaff }
 .launch-content .stat-label { color:#b8c8e4; font-size:13px }
 .launch-content .warning-message, .launch-content .auth-hint { font-size:13px; padding:10px 0; color:#d5e0f6 }
 .launch-content .auth-hint { display:flex; align-items:center; gap:12px; justify-content:space-between }

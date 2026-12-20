@@ -1,6 +1,7 @@
 // Main Game Component with Canvas, HUD, and Touch Controls
 
 import React, { useRef, useEffect, useState } from 'react';
+import { gameLoginUrl } from '@/navigation/playLocation';
 import { useAuth } from '@/infra/auth/AuthContext';
 import { LearningStateManager } from '@/logic/LearningStateManager';
 import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
@@ -78,7 +79,7 @@ export const Game: React.FC<GameProps> = ({
   totalChapters = 1,
   loadAllItems = false,
 }) => {
-  const { user } = useAuth();
+  const { user, loading: checkingAccount } = useAuth();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<GameSession | null>(null);
   const universeRef = useRef(universe);
@@ -90,8 +91,12 @@ export const Game: React.FC<GameProps> = ({
   }, [universe, theme]);
 
   const [learningManager] = useState(() => new LearningStateManager(localProgressProvider));
-  const [items, setItems] = useState<Item[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [rounds, setRounds] = useState<Item[]>([]);
+  const [loadingChapter, setLoading] = useState(true);
+  const loading = loadingChapter || !!checkingAccount;
+  // The account and the chapter can arrive in either order. Never discard signed-in rounds.
+  const items = React.useMemo(() => userId ? rounds : rounds.filter(item => item.freeTier === true),
+    [rounds, userId]);
   const [themeNamesCache, setThemeNamesCache] = useState<Map<string, string>>(new Map());
   const [chapterTitlesCache, setChapterTitlesCache] = useState<Map<string, string>>(new Map());
   const [isTouchDevice, setIsTouchDevice] = useState(false);
@@ -155,16 +160,12 @@ export const Game: React.FC<GameProps> = ({
       loadedItems = loadedItems.filter(item => item.level === levelFilter);
     }
 
-    if (!user) {
-      loadedItems = loadedItems.filter(item => item.freeTier === true);
-    }
-
     const settings = await localProgressProvider.getUISettings();
     const itemOrder = settings.itemOrder || 'default';
     const learningState = await localProgressProvider.getLearningState();
     loadedItems = sortItems(loadedItems, itemOrder, learningState);
 
-    setItems(loadedItems);
+    setRounds(loadedItems);
     setLoading(false);
   };
 
@@ -266,8 +267,15 @@ export const Game: React.FC<GameProps> = ({
   if (!items.length) {
     return <div className="game-container">
       <div className="game-over-overlay"><div className="game-over-content">
-        <h1>Keine spielbare Runde verfügbar</h1>
-        <button className="restart-button" onClick={onExit}>Zur Übersicht</button>
+        <h1>{rounds.length ? 'Anmeldung erforderlich' : 'Keine spielbare Runde verfügbar'}</h1>
+        <div className="pause-info">
+          {rounds.length > 0 && 'Diese Auswahl enthält keine frei spielbaren Runden.'}
+        </div>
+        <div className="pause-buttons">
+          {rounds.length > 0 && <button className="restart-button"
+            onClick={() => window.location.assign(gameLoginUrl())}>Jetzt anmelden</button>}
+          <button className="restart-button" onClick={onExit}>Zur Übersicht</button>
+        </div>
       </div></div>
     </div>;
   }

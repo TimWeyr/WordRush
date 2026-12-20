@@ -18,6 +18,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { gameLoginUrl } from '@/navigation/playLocation';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/infra/auth/AuthContext';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
@@ -88,7 +89,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
 }) => {
   const accentColor = colorAccent || colorPrimary;
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, loading: checkingAccount } = useAuth();
   const { show: showToast, toast } = useLocalToast();
 
   // ============================================================================
@@ -174,8 +175,9 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   // AUTH HINT LOGIC
   // ============================================================================
 
-  const showAuthHint = !user && freeTierItemCount !== undefined && freeTierItemCount < itemCount;
-  const lockedItemCount = showAuthHint ? itemCount - (freeTierItemCount || 0) : 0;
+  const guestCount = !checkingAccount && !user ? freeTierItemCount : undefined;
+  const needsLogin = itemCount > 0 && guestCount === 0;
+  const signIn = () => navigate(gameLoginUrl());
 
   // ============================================================================
   // RENDER
@@ -194,11 +196,15 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
           <div className="stats-grid">
             {/* Always show item count */}
             <div className="stat-item">
-              <span className="stat-value">
-                {showAuthHint ? freeTierItemCount : itemCount}
-              </span>
-              <span className="stat-label">{showAuthHint ? (freeTierItemCount === 1 ? 'freie Runde' : 'freie Runden') : (itemCount === 1 ? 'Runde' : 'Runden')}</span>
+              <span className="stat-value">{itemCount}</span>
+              <span className="stat-label">{itemCount === 1 ? 'Runde' : 'Runden'}</span>
             </div>
+            {guestCount !== undefined && (
+              <div className="stat-item guest-count">
+                <span className="stat-value">{guestCount}</span>
+                <span className="stat-label">als Gast spielbar</span>
+              </div>
+            )}
 
             {/* Show additional stats if provided */}
             {additionalStats.map((stat, index) => (
@@ -212,19 +218,12 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
           </div>
 
           {details}
-          {/* Auth Hint: Show locked content */}
-          {showAuthHint && (
+          {needsLogin ? (
+            <p className="auth-hint">Für diese Auswahl brauchst du ein Konto.</p>
+          ) : guestCount !== undefined && guestCount < itemCount && (
             <div className="auth-hint">
-
-              <div className="auth-hint-text">
-                <strong>{lockedItemCount} weitere Runden</strong> verfügbar
-              </div>
-              <button
-                className="auth-hint-button"
-                onClick={() => navigate('/login?redirect=' + encodeURIComponent(window.location.pathname))}
-              >
-                Jetzt anmelden
-              </button>
+              <span>Mit Konto kannst du alle {itemCount} Runden spielen.</span>
+              <button className="auth-hint-button" onClick={signIn}>Anmelden</button>
             </div>
           )}
 
@@ -236,7 +235,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
           )}
         </div>
 
-        <div className="launch-quick-settings">
+        {!needsLogin && itemCount > 0 && <div className="launch-quick-settings">
           <div className="quick-settings-grid">
             <div className="mode-toggle" role="group" aria-label="Spielmodus">
               {(['lernmodus', 'shooter'] as const).map(mode =>
@@ -283,15 +282,16 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
           >
             Weitere Einstellungen
           </button>
-        </div>
+        </div>}
 
         </div>
         <div className="launch-buttons">
           <button className="launch-button cancel" aria-label="Abbrechen" onClick={onCancel}>
             ✕
           </button>
-          <button className="launch-button primary" onClick={() => onConfirm(gameMode, itemOrder, preset)}>
-            Flug starten →
+          <button className="launch-button primary" disabled={checkingAccount || !itemCount}
+            onClick={needsLogin ? signIn : () => onConfirm(gameMode, itemOrder, preset)}>
+            {checkingAccount ? 'Laden …' : !itemCount ? 'Keine Runden' : needsLogin ? 'Jetzt anmelden →' : 'Flug starten →'}
           </button>
         </div>
       </div>

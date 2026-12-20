@@ -148,3 +148,9 @@ function readLevel(value: string | null): number | undefined {
   if (!Number.isInteger(level) || level < 0) return undefined;
   return level;
 }
+
+// Only include recognised game parameters when returning from sign-in.
+export function gameLoginUrl() {
+  const search = buildPlaySearch(parsePlayLocation(window.location.search));
+  return search ? '/login?redirect=' + encodeURIComponent('/?' + search) : '/login';
+}

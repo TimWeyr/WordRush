@@ -1,3 +1,4 @@
+import { AccentBurst, beamColor, type Scene } from '@/effects/FlightStyle';
 import { progressWrites } from './orbitProgress';
 // Shooter Engine - orchestrates gameplay
 
@@ -36,6 +37,7 @@ import { planSpawns } from '@/logic/spawnPlan';
 import { applyLaserCredit, applyLaserError, firstLaserTarget, initialLaserUpgrade, LASER_THRESHOLD } from './instantLaser';
 
 export interface FlightAction {
+  film?: string;
   round: number;
   base: string;
   word: string;
@@ -193,6 +195,7 @@ export class ShooterEngine {
 
   // Config
   private config: ShooterConfig;
+  private scene?: Scene;
   private userId?: string; // User UUID from Supabase
   
   // Context message settings
@@ -253,7 +256,8 @@ export class ShooterEngine {
   }
 
   // Load a new round
-  loadRound(item: Item, learningState: ItemLearningState, isLastRound: boolean = false, roundIndex = 0): void {
+  loadRound(item: Item, learningState: ItemLearningState, isLastRound: boolean = false, roundIndex = 0, scene?: Scene): void {
+    this.scene = scene;
     console.log('🎮 LOADING ROUND:', item.id, '| Last Round:', isLastRound);
     console.log('📊 Item Data:', item);
     console.log('🧠 Learning State:', learningState);
@@ -708,6 +712,7 @@ export class ShooterEngine {
       this.collectionOrderTracker.push(correct.collectionOrder);
     }
     
+    if (this.scene) this.particles.push(new AccentBurst(correct.position, this.scene));
     this.particles.push(new Capture(correct.position, this.ship.position, correct.word));
     const explosion = createExplosion(correct.position, {
       result: 'correct',
@@ -795,6 +800,7 @@ export class ShooterEngine {
       
       // Log event
       this.logGameEvent('distractor_shot', distractor, finalPoints);
+      if (this.scene) this.particles.push(new AccentBurst(distractor.position, this.scene));
       
       this.particles.push(createFloatingText(distractor.position, `+${finalPoints}`, '#00ff88', 24));
       
@@ -1009,6 +1015,7 @@ export class ShooterEngine {
     this.flightActions.push({
       round: this.roundIndex, base: this.currentItem?.base.word ?? '',
       word: obj.word, context: obj.context, event: eventType, points: scoreChange,
+      film: this.currentItem?.meta.tags?.includes("filmquote") ? obj.entry.source : undefined,
       level: obj.entry.level ?? this.currentItem?.level, feedbackDurationMs: 0,
       redirect: obj instanceof DistractorObject ? obj.redirect : undefined,
       speedBonus: eventType === 'correct_collected' ? Math.max(0, scoreChange - obj.points) : 0,
@@ -1278,7 +1285,7 @@ export class ShooterEngine {
       const target = firstLaserTarget(origin, this.objects.filter(obj =>
         obj.active && !this.isSettled(obj) && (!(obj instanceof DistractorObject) || !obj.isRedirected)));
       const strength = this.laserUpgrade.charge / LASER_THRESHOLD;
-      this.lasers.push(new Laser(origin, { x: 0, y: -1 }, 0, this.config.laserColor,
+      this.lasers.push(new Laser(origin, { x: 0, y: -1 }, 0, beamColor(this.scene) ?? this.config.laserColor,
         { endY: target?.y ?? 0, strength }));
       this.ship.shoot();
       if (target?.target instanceof CorrectObject) this.handleCorrectShot(target.target);
@@ -1296,7 +1303,7 @@ export class ShooterEngine {
       { ...this.ship.position },
       direction,
       this.config.laserSpeed,
-      this.config.laserColor
+      beamColor(this.scene) ?? this.config.laserColor
     );
     
     this.lasers.push(laser);

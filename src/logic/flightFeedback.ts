@@ -30,9 +30,10 @@ export function makeNotice(data: ContextEventData, action?: FlightAction): Fligh
     ? base + ' → ' + word : '';
   const fallback = base ? word + ' passt hier nicht zu „' + base + '“.' : 'Ablenker abschießen';
   // Keep the full explanation in the reader. A short correction takes priority over a paragraph.
-  const hint = correction && correction.toLowerCase() !== word.toLowerCase()
+  const standardHint = correction && correction.toLowerCase() !== word.toLowerCase()
     ? word + ' → ' + correction
     : (context && context.length <= 60 && type !== 'correct_shot' ? context : pairing || fallback);
+  const hint = action?.film && !error ? [correction || base, action.film].filter(Boolean).join(' · ') : standardHint;
   const level = Math.min(10, Math.max(1, action?.level ?? 1));
   const chars = Math.min(headline.length, 32) + Math.min(hint.length, 46);
   const durationMs = Math.min(2350, Math.max(1050, 670 + 19 * chars + (level - 1) * 55));

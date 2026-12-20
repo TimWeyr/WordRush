@@ -1,3 +1,4 @@
+import { forWordEditor, forWordGame } from '@/core/wordFocus';
 import { useState, useEffect, useEffectEvent, useRef, useCallback, type CSSProperties } from 'react';
 import { useEditorMobile, useEditorMobileSectionInitiallyOpen } from '@/hooks/useEditorMobile';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -164,7 +165,7 @@ function EditorLayoutContent() {
       setSelectedTheme(theme);
       setSelectedChapter(chapterId);
 
-      const loadedItems = await jsonLoader.loadChapter(universeId, themeId, chapterId, false);
+      const loadedItems = (await jsonLoader.loadChapter(universeId, themeId, chapterId, false)).map(forWordEditor);
       baselineRef.current = new Map(loadedItems.map(item => [item.id, item]));
       draftSink.current = loadedItems;
       setItems(loadedItems);
@@ -438,7 +439,7 @@ function EditorLayoutContent() {
         if (result.success) {
           baselineRef.current.set(currentItem.id, currentItem);
           jsonLoader.invalidateChapterCache(selectedUniverse.id, selectedTheme.id, itemChapter);
-          jsonLoader.primeChapterCache(selectedUniverse.id, selectedTheme.id, itemChapter, source);
+          jsonLoader.primeChapterCache(selectedUniverse.id, selectedTheme.id, itemChapter, source.map(forWordGame));
           setHasUnsavedChanges(dirtyItemIds(baselineRef.current, source).length > 0);
           showToast(`Item ${currentItem.id} gespeichert`, 'success');
         } else {
@@ -461,7 +462,7 @@ function EditorLayoutContent() {
           jsonLoader.invalidateChapterCache(selectedUniverse.id, selectedTheme.id, id);
           const chapterItems = source.filter(item => (item.chapter || chapterId) === id);
           if (chapterItems.length > 0) {
-            jsonLoader.primeChapterCache(selectedUniverse.id, selectedTheme.id, id, chapterItems);
+            jsonLoader.primeChapterCache(selectedUniverse.id, selectedTheme.id, id, chapterItems.map(forWordGame));
           }
         }
         setItems(source.slice());
@@ -719,7 +720,8 @@ function EditorLayoutContent() {
           onCreateUniverse={handleCreateUniverse}
           onCreateTheme={handleCreateTheme}
           onCreateChapter={handleCreateChapter}
-          onLoadAllThemeItems={(themeItems) => {
+          onLoadAllThemeItems={(rows) => {
+            const themeItems = rows.map(forWordEditor);
             baselineRef.current = new Map(themeItems.map(item => [item.id, item]));
             draftSink.current = themeItems;
             setItems(themeItems);

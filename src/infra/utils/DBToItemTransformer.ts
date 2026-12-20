@@ -1,3 +1,4 @@
+import { forWordGame } from '@/core/wordFocus';
 // Database to TypeScript Transformer
 // Transforms raw DB rows into typed application objects
 
@@ -124,7 +125,7 @@ export function transformRoundsToItems(rounds: LoadedRound[], items: ItemRow[], 
       loadedUpdatedAt: round.updated_at ?? undefined
     };
     
-    transformedItems.push(item);
+    transformedItems.push(forWordGame(item));
   }
   
   if (skippedCount > 0) {
@@ -226,8 +227,8 @@ function transformVisualConfig(item: ItemRow, type: 'base' | 'correct' | 'distra
   if (type === 'base') {
     visual.tier = item.tier ?? undefined;
     visual.size = item.size ?? undefined;
-    visual.appearance = item.appearance ?? undefined;
   }
+  visual.appearance = item.appearance ?? undefined;
   
   return visual;
 }

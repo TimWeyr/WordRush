@@ -1,3 +1,4 @@
+import { focusError, forWordGame } from '@/core/wordFocus';
 // Supabase Content Loader
 // Loads content data from Supabase database tables
 
@@ -635,6 +636,9 @@ export class SupabaseLoader {
       const { saveCompleteItemCommand } = await import('@/infra/editor/roundCommands');
       return saveCompleteItemCommand(item, chapterId);
     }
+    const error = focusError(item);
+    if (error) return { success: false, error };
+    item = forWordGame(item);
     console.log(`💾 [SupabaseLoader] Saving complete item: ${item.id}`);
     console.time(`⏱️ Save ${item.id}`);
     
@@ -778,6 +782,7 @@ export class SupabaseLoader {
           behavior: correct.behavior,
           points: correct.points,
           // Visual config - individual columns
+          appearance: correct.visual?.appearance,
           color: correct.visual?.color,
           variant: correct.visual?.variant,
           font_size: correct.visual?.fontSize,
@@ -813,6 +818,7 @@ export class SupabaseLoader {
           points: distractor.points,
           damage: distractor.damage,
           // Visual config - individual columns
+          appearance: distractor.visual?.appearance,
           color: distractor.visual?.color,
           variant: distractor.visual?.variant,
           font_size: distractor.visual?.fontSize,

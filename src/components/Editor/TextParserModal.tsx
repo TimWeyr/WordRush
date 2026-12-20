@@ -853,6 +853,9 @@ export function TextParserModal({ isOpen, onClose, onSave, chapterId, initialIte
 
         {/* Format Hint */}
         {renderFormatHint()}
+        <small style={{ padding: '4px 12px' }}>
+          Fokus in Base, Lösung oder Ablenker · <code>{'I <u>was waiting</u> for you.'}</code>
+        </small>
 
         {/* Textarea */}
         <div className="editor-parser-split">

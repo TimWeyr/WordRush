@@ -1,3 +1,4 @@
+import { focusedWord, underline, type Span } from '@/core/wordFocus';
 // Base Entity - stationary, represents current learning concept
 
 import { GameObject } from './GameObject';
@@ -10,8 +11,9 @@ export class BaseEntity extends GameObject {
   word: string;
   damageBlink: number;
   private measuredKey = '';
-  private lines: string[] = [];
+  private lines: { text: string; offset: number }[] = [];
   private size = 20;
+  private spans: Span[] = [];
 
   constructor(position: Vector2) {
     super(position, 50); // Fixed radius
@@ -22,7 +24,10 @@ export class BaseEntity extends GameObject {
 
   setContent(base: BaseEntry): void {
     this.content = base;
-    this.word = base.word || '';
+    const raw = base.word || '';
+    const focus = focusedWord(raw, base.visual.appearance);
+    this.word = focus?.text ?? raw;
+    this.spans = focus?.spans ?? [];
   }
 
   update(deltaTime: number): void {
@@ -75,15 +80,17 @@ export class BaseEntity extends GameObject {
       this.measuredKey = key;
       for (let size = font; size >= 12; size--) {
         ctx.font = '600 ' + size + 'px system-ui, sans-serif';
-        const lines: string[] = [];
-        for (const word of this.word.trim().split(/\s+/)) {
-          const last = lines.length - 1;
-          if (last >= 0 && ctx.measureText(lines[last] + ' ' + word).width <= max) lines[last] += ' ' + word;
-          else lines.push(word);
+        const lines: { text: string; offset: number }[] = [];
+        for (const match of this.word.matchAll(/\S+/g)) {
+          const last = lines[lines.length - 1];
+          const offset = match.index!;
+          const candidate = last && this.word.slice(last.offset, offset + match[0].length);
+          if (last && ctx.measureText(candidate).width <= max) last.text = candidate;
+          else lines.push({ text: match[0], offset });
         }
         this.lines = lines;
         this.size = size;
-        if ((size + 2) * lines.length <= 61 && lines.every(l => ctx.measureText(l).width <= max)) break;
+        if ((size + 2) * lines.length <= 61 && lines.every(l => ctx.measureText(l.text).width <= max)) break;
       }
     }
     const step = Math.min(this.size + 2, 61 / this.lines.length);
@@ -91,7 +98,12 @@ export class BaseEntity extends GameObject {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '600 ' + Math.min(this.size, step) + 'px system-ui, sans-serif';
-    this.lines.forEach((line, i) => ctx.fillText(line, 0, (i - (this.lines.length - 1) / 2) * step, max));
+    this.lines.forEach((line, i) => {
+      const cy = (i - (this.lines.length - 1) / 2) * step;
+      ctx.fillStyle = '#f6faff';
+      ctx.fillText(line.text, 0, cy, max);
+      underline(ctx, line.text, this.spans, line.offset, 0, cy, max, Math.min(this.size, step), '#64ffe0');
+    });
     ctx.restore();
   }
 

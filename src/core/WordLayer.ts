@@ -1,3 +1,4 @@
+import { underline, type Span } from '@/core/wordFocus';
 import { wordColors } from './feedbackPaint';
 import type { Vector2 } from '@/types/game.types';
 
@@ -37,7 +38,7 @@ type Style = keyof typeof wordColors;
 export class WordLayer {
   private boxes: Box[] = [];
 
-  draw(ctx: CanvasRenderingContext2D, pos: Vector2, text: string, scale: number, style: Style, hp = 0) {
+  draw(ctx: CanvasRenderingContext2D, pos: Vector2, text: string, scale: number, style: Style, hp = 0, focus?: { spans: Span[]; text: string } | null) {
     if (!text) return;
     ctx.save();
     const available = ctx.canvas.width;
@@ -97,6 +98,8 @@ export class WordLayer {
     ctx.textAlign = 'center';
     ctx.fillStyle = style === 'neutral' ? '#f5faff' : tint;
     ctx.fillText(text, x, y - 0.5, Math.max(1, w - 20));
+    if (focus) underline(ctx, text, focus.spans, focus.text.length - text.length,
+      x, y - .5, Math.max(1, w - 20), size, '#64ffe0');
     if (hp > 0) {
       ctx.fillStyle = '#ffe1a3';
       ctx.font = 'bold 11px system-ui, sans-serif';

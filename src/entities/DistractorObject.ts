@@ -1,3 +1,4 @@
+import { focusedWord, type Focus } from '@/core/wordFocus';
 // Distractor Object - should be shot, not collected
 
 import { WordLayer } from '@/core/WordLayer';
@@ -10,6 +11,7 @@ import { feedbackColor } from '@/core/feedbackPaint';
 export class DistractorObject extends GameObject {
   entry: DistractorEntry;
   word: string;
+  private readonly focus: Focus | null;
   points: number;
   damage: number;
   hp: number;
@@ -46,7 +48,9 @@ export class DistractorObject extends GameObject {
     super(position, radius);
     
     this.entry = entry;
-    this.word = entry.entry.word || '';
+    const raw = entry.entry.word || '';
+    this.focus = focusedWord(raw, entry.visual.appearance);
+    this.word = this.focus?.text ?? raw;
     this.points = Math.abs(entry.points);
     this.damage = entry.damage;
     this.hp = entry.hp || 1;
@@ -168,7 +172,8 @@ export class DistractorObject extends GameObject {
     layer.draw(ctx, this.position, correction ? '→ ' + this.redirect : this.word,
       this.entry.visual.fontSize || 1,
       correction ? 'redirect' : this.isLernmodus ? 'decoy' : 'neutral',
-      this.hp > 1 && !correction && (this.isLernmodus || this.currentHp < this.hp) ? this.currentHp : 0);
+      this.hp > 1 && !correction && (this.isLernmodus || this.currentHp < this.hp) ? this.currentHp : 0,
+      correction ? null : this.focus);
     ctx.restore();
   }
 

@@ -1,3 +1,4 @@
+import { focusError, forWordGame } from '@/core/wordFocus';
 import type { Item } from '@/types/content.types';
 import type { ItemRow, RoundRow } from '@/types/database.types';
 import type { Json } from '@/types/content.database';
@@ -23,6 +24,9 @@ export function buildSaveCompleteItemArgs(item: Item, chapterId: string): Payloa
     return { ok: false, error: 'Runde ohne geladenen Speicherzeitpunkt' };
   }
 
+  const error = focusError(item);
+  if (error) return { ok: false, error };
+  item = forWordGame(item);
   const round: { [key: string]: Json | undefined } = {
     id: item.id,
     level: item.level,
@@ -78,6 +82,7 @@ export function buildSaveCompleteItemArgs(item: Item, chapterId: string): Payloa
       speed: correct.speed,
       behavior: correct.behavior ?? null,
       points: correct.points,
+      appearance: correct.visual?.appearance ?? null,
       color: correct.visual?.color ?? null,
       variant: correct.visual?.variant ?? null,
       fontSize: correct.visual?.fontSize ?? null,
@@ -106,6 +111,7 @@ export function buildSaveCompleteItemArgs(item: Item, chapterId: string): Payloa
       points: distractor.points,
       damage: distractor.damage,
       hp: distractor.hp ?? null,
+      appearance: distractor.visual?.appearance ?? null,
       color: distractor.visual?.color ?? null,
       variant: distractor.visual?.variant ?? null,
       fontSize: distractor.visual?.fontSize ?? null,

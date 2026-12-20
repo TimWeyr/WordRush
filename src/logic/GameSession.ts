@@ -1,3 +1,4 @@
+import { sceneFor, paintAtmosphere, type Scene } from '@/effects/FlightStyle';
 import { makeNotice, wordSpeed, type FlightNotice } from './flightFeedback';
 import type { GameplaySettings } from '@/types/progress.types';
 import { rememberRound } from './orbitProgress';
@@ -110,6 +111,7 @@ export class GameSession {
   private sinceSlowMs = Infinity;
   private pendingRound?: number;
   private parallax = 0;
+  private scene?: Scene;
   private sweep = 0;
   private perfectSweep = false;
   private animationSpeed = 1;
@@ -386,11 +388,13 @@ export class GameSession {
     const engine = this.engine;
     if (!renderer || !engine) return;
     const { theme, universe, chapterId } = this.options;
-    const actualChapterId = chapterId.includes(':') ? chapterId.split(':')[1] : chapterId;
-    const background = theme.chapters[actualChapterId]?.backgroundGradient
+    const activeChapter = this.options.items[this.hud.currentItemIndex]?.chapter;
+    const actualChapterId = activeChapter || (chapterId.includes(':') ? chapterId.split(':')[1] : chapterId);
+    const background = theme.chapters?.[actualChapterId]?.backgroundGradient
       || theme.backgroundGradient
       || universe.backgroundGradient;
     paintSpace(renderer.getContext(), universe.id, background?.[0] || theme.colorPrimary, this.parallax);
+    if (this.scene) paintAtmosphere(renderer.getContext(), this.scene, this.parallax, engine.getShip().position);
     renderer.setBackgroundColor('#070d20');
     this.starfield?.render(renderer);
     engine.getBase().render(renderer);
@@ -458,7 +462,9 @@ export class GameSession {
     const item = items[index];
     const learningState = this.options.learningManager.getState(item.id);
     this.sweep = this.animationSpeed > 0 ? 1 : 0;
-    engine.loadRound(item, learningState, index === items.length - 1, index);
+    const { theme } = this.options;
+    this.scene = sceneFor(item, theme.chapters?.[item.chapter], theme.particleEffect);
+    engine.loadRound(item, learningState, index === items.length - 1, index, this.scene);
     this.hud.currentItemIndex = index;
     this.emit();
     if (item.introText) this.showContext(item.introText);

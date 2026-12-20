@@ -1,3 +1,4 @@
+import { focusedWord, type Focus } from '@/core/wordFocus';
 // Correct Object - should be collected by ship
 
 import { WordLayer } from '@/core/WordLayer';
@@ -10,6 +11,7 @@ import { feedbackColor } from '@/core/feedbackPaint';
 export class CorrectObject extends GameObject {
   entry: CorrectEntry;
   word: string;
+  private readonly focus: Focus | null;
   points: number;
   speed: number;
   speedMultiplier: number;
@@ -39,7 +41,9 @@ export class CorrectObject extends GameObject {
     super(position, radius);
     
     this.entry = entry;
-    this.word = entry.entry.word || '';
+    const raw = entry.entry.word || '';
+    this.focus = focusedWord(raw, entry.visual.appearance);
+    this.word = this.focus?.text ?? raw;
     this.points = entry.points;
     this.speed = entry.speed * speedMultiplier * baseSpeed;
     this.speedMultiplier = speedMultiplier;
@@ -118,7 +122,7 @@ export class CorrectObject extends GameObject {
       ? `${this.collectionOrder}. ${this.word}`
       : this.word;
     layer.draw(renderer.getContext(), this.position, text, this.entry.visual.fontSize || 1,
-      this.isLernmodus ? 'solution' : 'neutral');
+      this.isLernmodus ? 'solution' : 'neutral', 0, this.focus);
   }
 
   getDisplayColor(): string {

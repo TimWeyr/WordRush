@@ -1,3 +1,4 @@
+import { Counter, LiveTrack } from './FlightTrack';
 import type { HudSnapshot } from '@/logic/GameSession';
 import type { GameMode } from '@/types/game.types';
 
@@ -11,7 +12,7 @@ export function FlightHud({ hud, mode, location }: FlightProps) {
   const ratio = hud.health / Math.max(1, hud.maxHealth);
   const energy = ratio <= 0.25 ? '#ff817e' : ratio <= 0.5 ? '#ffc579' : '#62f0d7';
   const round = hud.currentItemIndex + 1;
-  const progress = Math.min(1, round / Math.max(1, hud.itemCount));
+  const goal = hud.track?.goal;
   return (
     <header className="flight-hud">
       <div className={'flight-instruments' + (hud.healthBlink ? ' damage' : '')}>
@@ -40,10 +41,11 @@ export function FlightHud({ hud, mode, location }: FlightProps) {
         <strong><small>Runde </small>{round}<em> / {hud.itemCount}</em></strong>
       </div>
       <div className="flight-score">
-        <span>{mode === 'lernmodus' ? 'Lernen' : 'Shooter'}</span>
-        <strong aria-label={`${hud.score} Punkte`} className={hud.scoreAnimation}>{hud.score.toLocaleString('de-DE')}</strong>
+        <span className="mode-label">{mode === 'lernmodus' ? 'Lernen' : 'Shooter'}</span>
+        <strong aria-label={`${hud.score} Punkte`} className={hud.scoreAnimation}><Counter value={hud.score} /></strong>
+        {goal !== undefined && <small className="flight-target" title="Punkte ohne Tempozuschlag">{hud.track?.points.toLocaleString('de-DE')} / {goal.toLocaleString('de-DE')}</small>}
       </div>
-      <div className="flight-track"><i style={{transform: `scaleX(${progress})`}}/></div>
+      {hud.track && <LiveTrack track={hud.track} />}
     </header>
   );
 }

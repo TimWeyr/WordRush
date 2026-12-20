@@ -179,6 +179,7 @@ export const Game: React.FC<GameProps> = ({
       learningManager,
       currentChapterIndex,
       totalChapters,
+      wholePlanet: loadAllItems,
     });
     sessionRef.current = session;
     const unsubscribe = session.subscribe(setHud);
@@ -188,7 +189,7 @@ export const Game: React.FC<GameProps> = ({
       session.stop();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [loading, items, chapterId, mode, startItemId, learningManager, currentChapterIndex, totalChapters, userId]);
+  }, [loading, items, chapterId, mode, startItemId, learningManager, currentChapterIndex, totalChapters, userId, loadAllItems]);
 
   useEffect(() => {
     const setVH = () => {
@@ -240,6 +241,13 @@ export const Game: React.FC<GameProps> = ({
   };
 
   const rememberSelection = () => {
+    const rail = document.querySelector('.flight-results .route-rail')?.getBoundingClientRect();
+    if (rail && sessionRef.current) {
+      sessionRef.current.returnOrigin = {
+        left: rail.left / window.innerWidth, width: rail.width / window.innerWidth,
+        y: (rail.top + rail.height / 2) / window.innerHeight,
+      };
+    }
     localStorage.setItem('wordrush_lastSelection', JSON.stringify({
       universeId: universe.id,
       themeId: theme.id,
@@ -293,7 +301,7 @@ export const Game: React.FC<GameProps> = ({
         <div className="game-over-overlay">
           <div className="game-over-content flight-results">
             <h1>Flug beendet</h1>
-            <FlightReview actions={hud.review ?? []} score={hud.finalScore} />
+            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} />
             <button className="restart-button" onClick={() => {
               rememberSelection();
               onExit();
@@ -313,7 +321,7 @@ export const Game: React.FC<GameProps> = ({
                 Kapitel {currentChapterIndex + 1} / {totalChapters}
               </div>
             )}
-            <FlightReview actions={hud.review ?? []} score={hud.finalScore} />
+            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} />
             <div className="chapter-complete-buttons">
               {onNextChapter && !loadAllItems && (
                 <button className="restart-button next-chapter-button" onClick={() => {

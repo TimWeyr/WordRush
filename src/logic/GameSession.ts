@@ -1,7 +1,8 @@
 import { sceneFor, paintAtmosphere, type Scene } from '@/effects/FlightStyle';
 import { makeNotice, wordSpeed, type FlightNotice } from './flightFeedback';
 import type { GameplaySettings } from '@/types/progress.types';
-import { rememberRound } from './orbitProgress';
+import { rememberFlight } from './orbitProgress';
+import { advance, remainingGoals, startLeg, type Track } from './flightTrack';
 import { AnswerHistory } from '@/infra/providers/AnswerHistory';
 import { GameLoop } from '@/core/GameLoop';
 import { Renderer } from '@/core/Renderer';
@@ -11,11 +12,8 @@ import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { Starfield } from '@/effects/Starfield';
 import { paintSpace, reducedMotion } from '@/effects/DeepSpace';
 import { WordLayer } from '@/core/WordLayer';
-import { calculateMaxPossibleScore } from '@/utils/ScoreCalculator';
 import { recordsForRound } from '@/logic/learningRules';
 import { mapAnimationIntensity, mapObjectSpeed, mapSpawnRate, getHealthForPreset } from '@/config/gameplayPresets';
-import { CorrectObject } from '@/entities/CorrectObject';
-import { DistractorObject } from '@/entities/DistractorObject';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { ContextEventData, GameMode, Vector2 } from '@/types/game.types';
 import { syncCanvasCssSize } from '@/core/canvasSurface';
@@ -41,6 +39,7 @@ export interface HudSnapshot {
   gameOver: boolean;
   chapterComplete: boolean;
   finalScore: number;
+  track?: Track;
   review?: readonly FlightAction[];
   paused: boolean;
   pausedByContext: boolean;
@@ -63,6 +62,7 @@ export interface GameSessionOptions {
   learningManager: LearningStateManager;
   currentChapterIndex: number;
   totalChapters: number;
+  wholePlanet?: boolean;
 }
 
 function emptyHud(itemCount: number, index: number): HudSnapshot {
@@ -107,6 +107,8 @@ export class GameSession {
   private gameOver = false;
   private starfield: Starfield | null = null;
 
+  returnOrigin?: { left: number; width: number; y: number };
+  private goals: (number | undefined)[] = [];
   private noticeMs = 0;
   private sinceSlowMs = Infinity;
   private pendingRound?: number;
@@ -147,6 +149,19 @@ export class GameSession {
   }
 
   stop(): void {
+    const track = this.hud.track;
+    if (!this.stopped && track) {
+      const { universe, userId, items, theme, wholePlanet } = this.options;
+      const rounds = track.legs.flatMap((leg, index) => {
+        const item = items[leg.index];
+        if (!leg.marks.length || item.theme !== theme.id) return [];
+        return [{ chapter: item.chapter, id: item.id, title: item.base.word || item.id,
+          correct: leg.marks.filter(m => m === 'ok').length, played: leg.marks.length,
+          fraction: (index + .5) / track.count }];
+      });
+      if (rounds.length) rememberFlight({ player: userId, universe: universe.id, theme: theme.id,
+        rounds, wholePlanet, origin: this.returnOrigin });
+    }
     this.stopped = true;
     this.history.stop();
     this.loop?.stop();
@@ -321,6 +336,14 @@ export class GameSession {
       universeId: universe.id,
     }, this.options.mode);
 
+    this.goals = remainingGoals(this.options.items, this.options.mode, gameplay.maxCorrect, gameplay.maxDistractors);
+    this.hud.track = { legs: [], count: this.hud.itemCount - this.hud.currentItemIndex, points: 0, speed: 0 };
+    rememberFlight(undefined);
+    engine.onAction = action => {
+      if (!this.hud.track || this.stopped) return;
+      this.hud.track = advance(this.hud.track, action);
+      this.emit();
+    };
     engine.setOnScoreChange(score => this.onScore(score));
     engine.setOnHealthChange(next => this.onHealth(next));
     engine.setOnContextShow(data => this.showContext(data));
@@ -465,6 +488,10 @@ export class GameSession {
     const { theme } = this.options;
     this.scene = sceneFor(item, theme.chapters?.[item.chapter], theme.particleEffect);
     engine.loadRound(item, learningState, index === items.length - 1, index, this.scene);
+    if (this.hud.track) {
+      this.hud.track = startLeg(this.hud.track, index, engine.getSpawnSchedule().length,
+        engine.roundGoal, this.goals[index + 1]);
+    }
     this.hud.currentItemIndex = index;
     this.emit();
     if (item.introText) this.showContext(item.introText);
@@ -474,24 +501,12 @@ export class GameSession {
     const engine = this.engine;
     const item = this.options.items[this.hud.currentItemIndex];
     if (!engine || !item?.id) return;
-    // The preset can limit the round to a subset of the chapter's answers.
-    const decisions = engine.getRoundDecisions();
-    const played = decisions.map(decision => decision.object);
-    if (played.length) rememberRound({
-      player: this.options.userId, universe: this.options.universe.id, theme: item.theme,
-      chapter: item.chapter, id: item.id, title: item.base.word || item.id,
-      correct: decisions.filter(d => d.kind === 'success').length,
-      played: played.length,
-    });
-    const maxScore = calculateMaxPossibleScore({
-      correct: played.filter((obj): obj is CorrectObject => obj instanceof CorrectObject).map(obj => obj.entry),
-      distractors: played.filter((obj): obj is DistractorObject => obj instanceof DistractorObject).map(obj => obj.entry),
-    }, this.options.mode);
+    if (this.hud.track) this.hud.track = advance(this.hud.track);
     for (const record of recordsForRound(perfect, roundScore)) {
       if (record.kind === 'attempt') this.options.learningManager.recordAttempt(item.id, record.success);
       else this.options.learningManager.recordItemScore(item.id, record.score);
     }
-    this.hud.roundMaxScore = maxScore;
+    this.hud.roundMaxScore = engine.roundGoal;
     this.hud.roundScore = roundScore;
     localProgressProvider.updateChapterProgress(this.options.theme.id, this.options.chapterId, {
       levelsPlayed: this.hud.currentItemIndex + 1,

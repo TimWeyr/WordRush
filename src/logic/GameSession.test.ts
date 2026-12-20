@@ -151,6 +151,8 @@ describe('GameSession', () => {
       expect(hud.pausedByContext).toBe(mode === 'pause');
       expect(Boolean(hud.contextEvent)).toBe(mode !== 'off');
       expect(engine.flightActions[0].feedbackDurationMs).toBe(0);
+      expect(hud.track?.legs[0]).toMatchObject({ marks: ['miss'], goal: 50, done: true });
+      expect(hud.track?.points).toBe(engine.getSessionScore());
       await new Promise(resolve => setTimeout(resolve, 35));
       if (mode === 'pause') {
         expect(hud.currentItemIndex).toBe(0);
@@ -161,6 +163,7 @@ describe('GameSession', () => {
       }
       loops.tick(0.1);
       expect(hud.currentItemIndex).toBe(1);
+      expect(hud.track?.legs.map(l => l.marks)).toEqual([['miss'], []]);
       const calls = update.mock.calls;
       const speed = calls[calls.length - 1][2];
       if (mode === 'flow') {

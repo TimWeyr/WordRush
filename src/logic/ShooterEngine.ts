@@ -14,7 +14,8 @@ import { Particle, createExplosion, createFloatingText } from '@/entities/Partic
 import { CollisionSystem } from '@/core/CollisionSystem';
 import { sessionManager } from '@/infra/utils/SessionManager';
 import { supabase } from '@/infra/supabase/client';
-import type { Item } from '@/types/content.types';
+import { calculateMaxPossibleScore } from '@/utils/ScoreCalculator';
+import type { CorrectEntry, DistractorEntry, Item } from '@/types/content.types';
 import type { GameMode, Vector2, ContextEventData } from '@/types/game.types';
 import type { ItemLearningState } from '@/types/progress.types';
 import type { GameObject } from '@/types/game.types';
@@ -211,6 +212,8 @@ export class ShooterEngine {
   private flushInProgress: boolean = false;
   
   // Callbacks
+  onAction?: (action: FlightAction) => void;
+  roundGoal = 0;
   private onScoreChange?: (score: number) => void;
   private onContextShow?: (data: ContextEventData) => void;
   private onHealthChange?: (health: number) => void;
@@ -344,6 +347,10 @@ export class ShooterEngine {
     console.log('⚡ Object Speed Multiplier:', objectSpeedMultiplier);
     console.log('📊 Objects:', planned.length, '| Zen movement:', zenMovement);
 
+    this.roundGoal = calculateMaxPossibleScore({
+      correct: planned.filter(p => p.type === 'correct').map(p => p.entry as CorrectEntry),
+      distractors: planned.filter(p => p.type === 'distractor').map(p => p.entry as DistractorEntry),
+    }, this.gameMode);
     for (const spawn of planned) {
       this.spawnQueue.push({
         type: spawn.type,
@@ -480,7 +487,7 @@ export class ShooterEngine {
       );
       if (bonus > 0) {
         this.addScore(bonus);
-        this.flightActions.push({
+        this.recordAction({
           round: this.roundIndex, base: this.currentItem?.base.word ?? '',
           word: 'Reihenfolge', event: 'order', points: bonus,
         });
@@ -1007,12 +1014,17 @@ export class ShooterEngine {
   }
 
   // Rudimentäre Logging-Funktion für Statistiken
+  private recordAction(action: FlightAction): void {
+    this.flightActions.push(action);
+    this.onAction?.(action);
+  }
+
   private logGameEvent(
     eventType: AnswerEventType,
     obj: CorrectObject | DistractorObject,
     scoreChange: number
   ): void {
-    this.flightActions.push({
+    this.recordAction({
       round: this.roundIndex, base: this.currentItem?.base.word ?? '',
       word: obj.word, context: obj.context, event: eventType, points: scoreChange,
       film: this.currentItem?.meta.tags?.includes("filmquote") ? obj.entry.source : undefined,

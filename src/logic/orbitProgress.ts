@@ -98,12 +98,13 @@ export function guestSnapshot(items: Item[]): Snapshot {
 }
 
 export interface Homecoming {
-  player?: string; universe: string; theme: string; chapter: string; id: string;
-  title: string; correct: number; played: number;
+  player?: string; universe: string; theme: string; wholePlanet?: boolean;
+  origin?: { left: number; width: number; y: number };
+  rounds: { chapter: string; id: string; title: string; correct: number; played: number; fraction: number }[];
 }
 let last: Homecoming | undefined;
-export function rememberRound(round: Homecoming) { last = round; }
-export function takeRound(player: string | undefined, universe: string, theme: string) {
+export function rememberFlight(flight: Homecoming | undefined) { last = flight; }
+export function takeFlight(player: string | undefined, universe: string, theme: string) {
   const result = last;
   last = undefined;
   if (result?.player === player && result?.universe === universe && result.theme === theme) return result;

@@ -13,8 +13,8 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { ViewSwitch } from './progress/ViewSwitch';
 import { type Origins } from './progress/OrbitStats';
 import { useOrbitProgress } from '@/infra/providers/useOrbitProgress';
-import { progressText, takeRound, type Homecoming } from '@/logic/orbitProgress';
-import { paintReturn } from './progress/paintReturn';
+import { progressText, takeFlight } from '@/logic/orbitProgress';
+import { paintReturn, planReturn, type Arrival } from './progress/paintReturn';
 import { GameLoop } from '@/core/GameLoop';
 import { paintWorld } from '@/effects/Worlds';
 import { paintSpace, reducedMotion } from '@/effects/DeepSpace';
@@ -123,8 +123,8 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   const [allItems, setAllItems] = useState<Item[]>([]);
   const {progress,player} = useOrbitProgress(universe.id,theme.id,false,allItems);
   const [origins,setOrigins] = useState<Origins>();
-  const [notice,setNotice] = useState<Homecoming>();
-  const arrival = useRef<{start:number; target:ItemLayout; moon:MoonLayout} | null>(null);
+  const [notice,setNotice] = useState<{title: string; correct: number; played: number}>();
+  const arrival = useRef<Arrival | null>(null);
   const [focusedMoon,setFocusedMoon] = useState<string>();
   const lastFocus = useRef<string | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -445,20 +445,32 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   
   useEffect(() => {
     if (!camera || !renderer || !allItems.length) return;
-    const event = takeRound(player,universe.id,theme.id);
-    if (!event) return;
-    const moon = moonLayoutsRef.current.find(m => m.chapterId === event.chapter);
-    const target = moon && itemLayoutsRef.current.get(moon.id)?.find(i => i.itemId === event.id);
-    if (!moon || !target) return;
-    setNotice(event);
-    const canvas = renderer.getContext().canvas;
-    const radius = Math.hypot(target.x-moon.x,target.y-moon.y);
-    const zoom = Math.min(3.2, Math.max(1.95, (Math.min(canvas.width,canvas.height)-58)/(2*radius)));
-    // Keep even the outermost target in view on a narrow phone.
-    const inset = Math.min(0.9, Math.max(0,1-(Math.min(canvas.width,canvas.height)*.34)/(zoom*radius)));
-    fitOverview.current = null;
-    camera.setPositionImmediate(moon.x+(target.x-moon.x)*inset,moon.y+(target.y-moon.y)*inset,zoom);
-    if (!reducedMotion()) arrival.current={start:performance.now(),moon,target};
+    const event = takeFlight(player, universe.id, theme.id);
+    if (!event?.rounds.length) return;
+    const moons = moonLayoutsRef.current;
+    const items = itemLayoutsRef.current;
+    const { rounds } = event;
+    const chapters = new Set(rounds.map(r => r.chapter));
+    const title = rounds.length === 1 ? rounds[0].title :
+      rounds.length + ' Runden' + (chapters.size > 1 ? ' · ' + chapters.size + ' Monde' : '');
+    setNotice({ title, correct: rounds.reduce((n,r) => n + r.correct, 0),
+      played: rounds.reduce((n,r) => n + r.played, 0) });
+
+    // A planet launch keeps the overview. A moon launch fits all the visited rings.
+    const moon = moons.find(m => m.chapterId === rounds[0].chapter);
+    if (!event.wholePlanet && chapters.size === 1 && moon) {
+      const visited = new Set(rounds.map(r => r.id));
+      const targets = items.get(moon.id)?.filter(i => visited.has(i.itemId)) ?? [];
+      const canvas = renderer.getContext().canvas;
+      const radius = Math.max(65, ...targets.map(t => Math.hypot(t.x - moon.x, t.y - moon.y)));
+      const zoom = Math.min(3.2, (canvas.width - 44) / (2 * radius), (canvas.height - 155) / (2 * radius));
+      fitOverview.current = null;
+      camera.setPositionImmediate(moon.x, moon.y + 23 / Math.max(.25,zoom), zoom);
+    }
+    if (!reducedMotion()) {
+      arrival.current = { start: performance.now(), sparks: planReturn(event, moons, items),
+        y: Math.min(.95, Math.max(.05, event.origin?.y ?? .1)) };
+    }
   },[camera,renderer,allItems,player,theme.id,universe.id]);
   useEffect(() => {
     if (!notice) return;

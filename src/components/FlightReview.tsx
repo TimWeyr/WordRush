@@ -1,5 +1,7 @@
 import { plainContext } from '@/logic/flightFeedback';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { perfect, status, type Track } from '@/logic/flightTrack';
+import { Counter, Rail } from './FlightTrack';
 import type { FlightAction } from '@/logic/ShooterEngine';
 
 const labels = {
@@ -14,18 +16,14 @@ const labels = {
   order: 'Bonus',
 };
 
-function status(event: FlightAction['event']) {
-  if (event === 'order') return 'bonus';
-  if (event === 'correct_collected' || event === 'distractor_shot') return 'ok';
-  if (event === 'correct_shot' || event === 'distractor_hit_ship') return 'error';
-  return 'miss';
-}
-
 const signed = new Intl.NumberFormat('de-DE', { signDisplay: 'exceptZero' });
 const sum = (list: readonly FlightAction[]) => list.reduce((n, a) => n + a.points, 0);
 
-export function FlightReview({ actions, score }: { actions: readonly FlightAction[]; score: number }) {
+export function FlightReview({ actions, score, track }: { track?: Track; actions: readonly FlightAction[]; score: number }) {
   const [focus, setFocus] = useState(false);
+  const [picked, setPicked] = useState<number>();
+  const pending = useRef(0);
+  const scroller = useRef<HTMLDivElement>(null);
   const rounds = new Map<number, FlightAction[]>();
   let right = 0, mistakes = 0, misses = 0;
   for (const action of actions) {
@@ -49,10 +47,59 @@ export function FlightReview({ actions, score }: { actions: readonly FlightActio
     index, list, revisit: list.some(a => ['error', 'miss'].includes(status(a.event))),
   }));
   const shown = groups.filter(g => !focus || g.revisit);
-  const first = shown.find(g => g.revisit) ?? shown[0];
+  const first = shown.find(g => g.index === picked) ?? shown.find(g => g.revisit) ?? shown[0];
+  const leg = track?.legs.find(l => l.index === first?.index);
+  const done = track?.legs.filter(perfect).length ?? 0;
+  const goal = track?.goal;
+  useEffect(() => {
+    const area = scroller.current;
+    const row = area?.querySelector('details[open]');
+    if (area && row) area.scrollTop += row.getBoundingClientRect().top - area.getBoundingClientRect().top;
+    return () => cancelAnimationFrame(pending.current);
+  }, []);
+  function select(index: number, decision?: number) {
+    const group = groups.find(g => g.index === index);
+    if (!group) return;
+    if (focus && !group.revisit) setFocus(false);
+    setPicked(index);
+    cancelAnimationFrame(pending.current);
+    pending.current = requestAnimationFrame(() => {
+      const area = scroller.current;
+      const row = area?.querySelector<HTMLDetailsElement>('[data-round="' + index + '"]');
+      if (!area || !row) return;
+      row.open = true;
+      const target = decision === undefined ? row :
+        row.querySelector<HTMLElement>('[data-step="' + decision + '"]') ?? row;
+      area.scrollTop += target.getBoundingClientRect().top - area.getBoundingClientRect().top;
+      area.querySelector('.inspect')?.classList.remove('inspect');
+      if (target !== row) target.classList.add('inspect');
+    });
+  }
 
   return <section className="flight-review" aria-label="Flugauswertung">
-    <div className="fr-score">{score.toLocaleString('de-DE')} <small>Punkte</small></div>
+    <div className="fr-score"><Counter value={score} /> <small>Punkte</small></div>
+    {track && goal !== undefined && <div className="fr-goal">
+      {track.points.toLocaleString('de-DE')} von {goal.toLocaleString('de-DE')} ohne Tempo
+      {done > 0 && <strong> ✦ {done} perfekt</strong>}
+    </div>}
+    {track && leg && <div className="fr-rail">
+      <Rail track={track} selected={leg.index} select={(i, step) => select(track.legs[i].index, step)} />
+      <div className="fr-zoom">
+        <button aria-label="Vorige Runde" disabled={leg === track.legs[0]}
+          onClick={() => select(leg.index - 1)}>‹</button>
+        <span>R{leg.index + 1}</span>
+        <div className="fr-marks" key={leg.index}>
+          {leg.marks.map((mark, i) => <button key={i} className={mark}
+            aria-label={first.list[i].word + ' · ' + labels[first.list[i].event]}
+            title={first.list[i].word} onClick={() => select(leg.index, i)}>
+            {mark === 'ok' ? '◆' : mark === 'error' ? '×' : '○'}
+          </button>)}
+        </div>
+        <span>{leg.points} / {leg.goal}</span>
+        <button aria-label="Nächste Runde" disabled={leg === track.legs[track.legs.length - 1]}
+          onClick={() => select(leg.index + 1)}>›</button>
+      </div>
+    </div>}
     <div className="fr-parts">{parts.map(([name, value]) =>
       value !== 0 && <span key={name}>{name} <b className={value < 0 ? 'error' : 'ok'}>{signed.format(value)}</b></span>)}</div>
     <div className="fr-stats">
@@ -62,20 +109,25 @@ export function FlightReview({ actions, score }: { actions: readonly FlightActio
     </div>
     {!!groups.length && <div className="fr-tools">
       <strong>Rückblick · {shown.length} {shown.length === 1 ? 'Runde' : 'Runden'}</strong>
-      {!!(mistakes + misses) && <button aria-pressed={focus} onClick={() => setFocus(!focus)}>
+      {!!(mistakes + misses) && <button aria-pressed={focus} onClick={() => { setPicked(undefined); setFocus(!focus); }}>
         {focus ? 'Alle anzeigen' : 'Nur zum Üben'}</button>}
     </div>}
-    <div className="fr-scroll" key={String(focus)}>
+    <div ref={scroller} className="fr-scroll" key={String(focus)}>
       {shown.map(group => {
         const { list, index, revisit } = group;
         const solutions = list.filter(a => a.event.startsWith('correct'));
-        return <details key={index} open={group === first}>
-          <summary>
-            <span className={revisit ? 'miss' : 'ok'}>{revisit ? '◇' : '✓'}</span>
+        return <details key={index} data-round={index} open={group === first}>
+          <summary onClick={event => {
+            if (group !== first) {
+              event.preventDefault();
+              select(index);
+            }
+          }}>
+            <span className={revisit ? 'miss' : 'ok'}>{revisit ? '◇' : '✓'} {index + 1}</span>
             <strong>{list[0].base}{solutions.length > 0 && <span> → {solutions.map(a => a.word).join(', ')}</span>}</strong>
             <b>{signed.format(sum(list))}</b>
           </summary>
-          {list.map((a, i) => <div className="fr-action" key={i}>
+          {list.map((a, i) => <div className="fr-action" data-step={i} key={i}>
             <span>{a.word}{a.redirect && <em> → {plainContext(a.redirect)}</em>}</span>
             <small className={status(a.event)}>{labels[a.event]}</small>
             <b>{signed.format(a.points)}</b>

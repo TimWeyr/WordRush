@@ -19,7 +19,15 @@ export function FlightOptions({ settings, mode, onChange }: Props) {
     onChange({ ...settings, flightIntensity });
   }
   return <section className="flight-options" aria-label="Fluganimationen">
-    <strong>Fluganimationen</strong>
+    <div className="flight-options-title">
+      <strong>Fluganimationen</strong>
+      {!zen && <button type="button" className="flight-reset" aria-label="Standard wiederherstellen"
+        disabled={!modes.some(key => settings.flightIntensity?.[key] !== undefined)}
+        onClick={() => {
+          if (mode) change(mode);
+          else onChange({ ...settings, flightIntensity: {} });
+        }}>Standard</button>}
+    </div>
     {zen ? <small>Im Zen-Modus bleibt der Hintergrund ruhig.</small> : <>
       {!mode && <small>Sternenstaub, Parallaxe und Triebwerk pro Modus einstellen.</small>}
       {modes.map(key => {
@@ -34,11 +42,6 @@ export function FlightOptions({ settings, mode, onChange }: Props) {
         </div>;
       })}
       <small className="motion-note">„Bewegung reduzieren“ ist aktiv. Die Fluganimationen bleiben aus.</small>
-      {modes.some(key => settings.flightIntensity?.[key] !== undefined) &&
-        <button type="button" className="flight-reset" onClick={() => {
-          if (mode) change(mode);
-          else onChange({ ...settings, flightIntensity: {} });
-        }}>Standard wiederherstellen</button>}
     </>}
   </section>;
 }

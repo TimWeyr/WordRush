@@ -9,6 +9,7 @@ import { GameSession, type HudSnapshot, type TouchPoint } from '@/logic/GameSess
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { sortItems } from '@/utils/ItemSorter';
+import { FlightOptions } from './FlightOptions';
 import { FeedbackOptions } from './FeedbackOptions';
 import { ContextPauseOverlay } from './ContextPauseOverlay';
 import type { Universe, Theme, Item } from '@/types/content.types';
@@ -381,6 +382,8 @@ export const Game: React.FC<GameProps> = ({
                 <span className="pause-value">{hud.health}/{hud.maxHealth}</span>
               </div>
             </div>
+            {hud.gameplay && <FlightOptions settings={hud.gameplay} mode={mode}
+              onChange={next => sessionRef.current?.setFlightOptions(next)} />}
             {hud.gameplay && <FeedbackOptions settings={hud.gameplay}
               onChange={next => sessionRef.current?.setFeedback(next)} />}
             <div className="pause-buttons">

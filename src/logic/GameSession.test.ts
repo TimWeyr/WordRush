@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { FlightMotion } from '@/effects/FlightMotion';
 import type { HudSnapshot } from './GameSession';
 import type { Item, Theme, Universe } from '@/types/content.types';
 import type { ItemLearningState } from '@/types/progress.types';
@@ -123,6 +124,44 @@ describe('GameSession', () => {
     expect(loops.count).toBe(1);
     expect(scores[0]).toBe(0);
     session.stop();
+  });
+
+  it('freezes motion on pause and applies live mode and system preferences without restarting', async () => {
+    const motion = vi.spyOn(FlightMotion.prototype, 'update');
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const media = vi.spyOn(window, 'matchMedia').mockReturnValue(preference);
+    const session = new GameSession({
+      universe: { id: 'uni' } as Universe, theme: { id: 'theme' } as Theme,
+      chapterId: 'chapter', mode: 'lernmodus', items: [playedItem('first')],
+      learningManager: new LearningStateManager(provider), currentChapterIndex: 0, totalChapters: 1,
+    });
+    let hud!: HudSnapshot;
+    session.subscribe(value => { hud = value; });
+    try {
+      await session.start(canvas());
+      loops.tick(.016);
+      const camera = motion.mock.contexts[0] as FlightMotion;
+      expect(camera.strength).toBe(.3);
+      const distance = camera.distance;
+      session.setPaused(true);
+      session.setFlightOptions({ ...hud.gameplay!, flightIntensity: { lernmodus: 8, shooter: 1 } });
+      loops.tick(.016);
+      expect(camera.distance).toBe(distance);
+      expect(camera.strength).toBe(.8);
+      session.setPaused(false);
+      loops.tick(.016);
+      expect(camera.distance).toBeGreaterThan(distance);
+      Object.defineProperty(preference, 'matches', { value: true, configurable: true });
+      preference.dispatchEvent(new Event('change'));
+      expect(camera.strength).toBe(0);
+      expect(loops.count).toBe(1);
+    } finally {
+      session.stop();
+      motion.mockRestore();
+      media.mockRestore();
+      await Promise.resolve();
+      localStorage.removeItem('wf_ui_settings');
+    }
   });
 
   it.each(['flow', 'slow', 'pause', 'off'])('handles feedback in %s without shooting through the reader', async mode => {

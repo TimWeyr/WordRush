@@ -1,0 +1,22 @@
+.flight-options {
+  padding:12px 14px;
+  border:1px solid #96bcff38;
+  border-radius:15px;
+  background:linear-gradient(112deg,#183d6066,#39366c44);
+  text-align:left;
+  color:#e1efff;
+  font:14px/1.45 system-ui,sans-serif;
+}
+.pause-overlay .flight-options { margin:0 0 12px }
+.flight-options small { display:block; font-size:12px; color:#b5c8e5; margin-top:4px }
+.flight-level { display:grid; grid-template-columns:6em minmax(0,1fr) 2em; gap:8px; align-items:center; font-size:13px }
+.flight-level input { width:100%; min-width:0; margin:0; height:36px; accent-color:#87e1f4; cursor:pointer }
+.flight-level output { text-align:right; color:#98e9fa; font-variant-numeric:tabular-nums }
+.flight-options .motion-note { display:none }
+@media (prefers-reduced-motion:reduce) {
+  .flight-options .motion-note { display:block; color:#ffe4b6 }
+}
+.flight-options button.flight-reset {
+  background:transparent; color:#b5defb; font:12px system-ui,sans-serif;
+  border:none; padding:0; min-height:32px; cursor:pointer; text-decoration:underline; text-underline-offset:3px;
+}

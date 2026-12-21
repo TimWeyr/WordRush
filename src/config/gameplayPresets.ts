@@ -1,10 +1,11 @@
 // Gameplay Presets & Mappers
 // Maps UI slider values (0-100) to actual game parameters
 
+import type { GameMode } from '@/types/game.types';
 import type { GameplaySettings, GameplayPreset } from '@/types/progress.types';
 
 // Preset configurations (UI values 0-100)
-export const GAMEPLAY_PRESETS: Record<GameplayPreset, Omit<GameplaySettings, 'feedbackMode' | 'showFeedback' | 'showCorrectShot' | 'showDistractorCollision' | 'showCorrectCollect' | 'showDistractorShot' | 'pauseOnContextMessages'>> = {
+export const GAMEPLAY_PRESETS: Record<GameplayPreset, Omit<GameplaySettings, 'flightIntensity' | 'feedbackMode' | 'showFeedback' | 'showCorrectShot' | 'showDistractorCollision' | 'showCorrectCollect' | 'showDistractorShot' | 'pauseOnContextMessages'>> = {
   zen: {
     preset: 'zen',
     objectSpeed: 0,        // No movement
@@ -70,9 +71,17 @@ export function resolveGameplaySettings(saved?: Partial<GameplaySettings> | null
     return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
       ? value : defaults[key];
   };
-  const toggle = (key: Exclude<keyof GameplaySettings, keyof typeof defaults | 'feedbackMode'>) =>
+  const toggle = (key: Exclude<keyof GameplaySettings, keyof typeof defaults | 'flightIntensity' | 'feedbackMode'>) =>
     typeof saved?.[key] === 'boolean' ? saved[key] : DEFAULT_GAMEPLAY_SETTINGS[key];
+  const flightIntensity: GameplaySettings['flightIntensity'] = {};
+  for (const mode of ['lernmodus', 'shooter'] as const) {
+    const value = saved?.flightIntensity?.[mode];
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10) {
+      flightIntensity[mode] = value;
+    }
+  }
   return {
+    flightIntensity,
     preset: defaults.preset,
     objectSpeed: slider('objectSpeed', 0, 100),
     spawnRate: slider('spawnRate', 0, 100),
@@ -109,6 +118,13 @@ export function mapObjectSpeed(sliderValue: number): number {
  */
 export function mapSpawnRate(sliderValue: number): number {
   return (sliderValue / 100) * 5.0;
+}
+
+// Explicit mode choices survive difficulty changes. Zen keeps the sky still.
+export function flightLevel(settings: GameplaySettings, mode: GameMode): number {
+  if (settings.preset === 'zen') return 0;
+  const base = settings.animationIntensity;
+  return settings.flightIntensity?.[mode] ?? (mode === 'lernmodus' ? Math.round(base * .45) : base);
 }
 
 /**

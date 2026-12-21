@@ -1,115 +1,73 @@
-// Animated Starfield Effect
-// Creates a dynamic space background with multiple star layers
-
 import type { Renderer } from '@/core/Renderer';
+import type { FlightMotion } from './FlightMotion';
+import { glow, randomSource, seedFor } from './DeepSpace';
 
-interface Star {
-  x: number;
-  y: number;
-  size: number;
-  speed: number;
-  brightness: number;
-  twinklePhase: number;
-  color: string;
-}
+// Far pinpoints, drifting stars, then a handful of fast grains near the edges.
+// Normalized positions keep the same sky through orientation changes.
+const planes = [
+  { rate: 10, pan: 6, size: .95, opacity: .46 },
+  { rate: 38, pan: 18, size: 1.4, opacity: .57 },
+  { rate: 165, pan: 39, size: 1.85, opacity: .72 },
+];
 
 export class Starfield {
-  private stars: Star[] = [];
-  private screenWidth: number;
-  private screenHeight: number;
-  private speedMultiplier: number = 1;
+  private count = 0;
+  private readonly stars = Array.from({ length: 184 }, (_, i) => {
+    const random = randomSource(seedFor('flight-' + i));
+    const near = i % 16 === 0;
+    const x = near ? (i % 32 ? 1 : -1) * (.54 + random() * .42) : random() * 2 - 1;
+    return { x, y: near ? (.21 + i / 16 * .618034) % 1 : random(),
+      variation: .72 + random() * .54, phase: random() * 6.28,
+      plane: planes[near ? 2 : i % 3 ? 0 : 1], near };
+  });
 
-  constructor(screenWidth: number, screenHeight: number, starCount: number = 150) {
-    this.screenWidth = screenWidth;
-    this.screenHeight = screenHeight;
-    this.initStars(starCount);
-  }
-
-  private initStars(count: number): void {
-    // Layer 1: Large slow stars (20%)
-    const layer1Count = Math.floor(count * 0.2);
-    for (let i = 0; i < layer1Count; i++) {
-      this.stars.push({
-        x: Math.random() * this.screenWidth,
-        y: Math.random() * this.screenHeight,
-        size: 2 + Math.random() * 2, // 2-4px
-        speed: 20 + Math.random() * 30, // 20-50 px/s
-        brightness: 0.6 + Math.random() * 0.4,
-        twinklePhase: Math.random() * Math.PI * 2,
-        color: '#4a90e2' // Theme primary
-      });
-    }
-
-    // Layer 2: Medium stars (30%)
-    const layer2Count = Math.floor(count * 0.3);
-    for (let i = 0; i < layer2Count; i++) {
-      this.stars.push({
-        x: Math.random() * this.screenWidth,
-        y: Math.random() * this.screenHeight,
-        size: 1.5 + Math.random() * 1.5, // 1.5-3px
-        speed: 50 + Math.random() * 50, // 50-100 px/s
-        brightness: 0.5 + Math.random() * 0.5,
-        twinklePhase: Math.random() * Math.PI * 2,
-        color: '#7bb3f0' // Theme accent
-      });
-    }
-
-    // Layer 3: Small fast stars (50%)
-    const layer3Count = count - layer1Count - layer2Count;
-    for (let i = 0; i < layer3Count; i++) {
-      this.stars.push({
-        x: Math.random() * this.screenWidth,
-        y: Math.random() * this.screenHeight,
-        size: 0.5 + Math.random() * 1, // 0.5-1.5px
-        speed: 100 + Math.random() * 100, // 100-200 px/s
-        brightness: 0.3 + Math.random() * 0.7,
-        twinklePhase: Math.random() * Math.PI * 2,
-        color: '#ffffff' // White
-      });
-    }
-  }
-
-  setSpeedMultiplier(multiplier: number): void {
-    this.speedMultiplier = multiplier;
+  constructor(width: number, height: number) {
+    this.resize(width, height);
   }
 
   resize(width: number, height: number): void {
-    this.screenWidth = width;
-    this.screenHeight = height;
-    for (const star of this.stars) {
-      if (star.x > width) star.x %= width;
-      if (star.y > height) star.y %= height;
-    }
+    this.count = Math.min(this.stars.length, Math.max(54, Math.round(width * height / 5300)));
   }
 
-  update(deltaTime: number): void {
-    for (const star of this.stars) {
-      // Move star downward
-      star.y += star.speed * this.speedMultiplier * deltaTime;
-
-      // Wrap around when off-screen
-      if (star.y > this.screenHeight + star.size) {
-        star.y = -star.size;
-        star.x = Math.random() * this.screenWidth;
-      }
-
-      // Twinkle effect
-      star.twinklePhase += deltaTime * 2;
-      star.brightness = 0.5 + Math.sin(star.twinklePhase) * 0.3;
-    }
-  }
-
-  render(renderer: Renderer): void {
+  render(renderer: Renderer, motion: FlightMotion, accent: string): void {
     const ctx = renderer.getContext();
-    
+    const { width, height } = ctx.canvas;
+    if (!width || !height) return;
+    const { distance, strength, speed, time, pan } = motion;
     ctx.save();
-    for (const star of this.stars) {
-      const size = star.size * 0.62;
-      ctx.globalAlpha = star.brightness * 0.78;
-      ctx.fillStyle = star.color;
-      ctx.fillRect(star.x, star.y, size, size);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < this.count; i++) {
+      const { x, y, plane, variation, phase, near } = this.stars[i];
+      if (near && !strength) continue;
+      const progress = (y + distance * plane.rate * variation / height) % 1;
+      const drift = near ? .32 : .045;
+      const px = width * .5 * (1 + x * (1 + drift * (progress - .5))) - pan * plane.pan;
+      const py = height * progress;
+      const edge = Math.min(1, Math.abs(px / width - .5) * 2);
+      const fade = Math.min(1, progress * 15, (1 - progress) * 15);
+      const opacity = plane.opacity * fade * (.84 + .16 * Math.sin(time * 2 + phase))
+        * (.24 + .76 * edge) * (near ? strength : 1);
+      const size = plane.size * variation;
+      const color = i % 7 === 0 ? accent : i % 11 === 0 ? '#ffdbab' : '#cbeaff';
+      const trail = Math.min(44, plane.rate * speed * variation * .068) * edge;
+      if (trail > 1) {
+        ctx.globalAlpha = opacity * .58;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = size * .64;
+        ctx.beginPath();
+        ctx.moveTo(px - x * drift * .5 * width / height * trail, py - trail);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+      }
+      if (near) {
+        ctx.globalAlpha = opacity * .48;
+        glow(ctx, px, py, size * 3.8, color);
+      }
+      ctx.globalAlpha = opacity;
+      ctx.fillStyle = color;
+      ctx.fillRect(px - size / 2, py - size / 2, size, size);
     }
     ctx.restore();
+    motion.encounter(ctx, width, height, accent);
   }
 }
-

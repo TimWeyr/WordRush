@@ -141,7 +141,7 @@ function buildSky(key: string, w: number, h: number, universe: string, accent: s
   return { key, layer, paths };
 }
 
-export function paintSpace(ctx: Ctx, universe: string, accent = '#6262ea', seconds = 0) {
+export function paintSpace(ctx: Ctx, universe: string, accent = '#6262ea', seconds = 0, pan = 0) {
   const { width: w, height: h } = ctx.canvas;
   if (!w || !h) return;
   const key = [universe, accent, w, h].join('/');
@@ -151,6 +151,11 @@ export function paintSpace(ctx: Ctx, universe: string, accent = '#6262ea', secon
     skies.set(ctx.canvas, sky);
   }
   ctx.save();
+  if (seconds > 0) {
+    // Overscan just enough to avoid exposing a seam while steering.
+    ctx.translate(-3 - pan * 3, 0);
+    ctx.scale(1 + 6 / w, 1);
+  }
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(sky.layer, 0, 0, w, h);
   if (seconds > 0) sky.paths.forEach(({ x, y, dx, dy, bend }, i) => {

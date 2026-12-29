@@ -1,4 +1,3 @@
-import { flightLook } from '@/infra/providers/hangar';
 import { FlightMotion } from '@/effects/FlightMotion';
 import { beamColor, sceneFor, paintAtmosphere, type Scene } from '@/effects/FlightStyle';
 import { makeNotice, wordSpeed, type FlightNotice } from './flightFeedback';
@@ -15,6 +14,7 @@ import { Starfield } from '@/effects/Starfield';
 import { paintSpace } from '@/effects/DeepSpace';
 import { WordLayer } from '@/core/WordLayer';
 import { Boss } from '@/effects/Boss';
+import { flightLook } from '@/infra/providers/hangar';
 import { Speaker } from '@/infra/speech';
 import { bossHealth } from '@/logic/missions';
 import { recordsForRound } from '@/logic/learningRules';

@@ -94,6 +94,7 @@ export const Game: React.FC<GameProps> = ({
   const [learningManager] = useState(() => new LearningStateManager(localProgressProvider));
   const [rounds, setRounds] = useState<Item[]>([]);
   const [loadingChapter, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const loading = loadingChapter || !!checkingAccount;
   // The account and the chapter can arrive in either order. Never discard signed-in rounds.
   const items = React.useMemo(() => userId ? rounds : rounds.filter(item => item.freeTier === true),
@@ -118,39 +119,43 @@ export const Game: React.FC<GameProps> = ({
     loadChapter();
   }, [chapterId, single, startItemId, levelFilter]);
 
+  const loadItems = async (): Promise<Item[]> => {
+    if (!loadAllItems || !chapterIds?.length) return jsonLoader.loadChapter(universe.id, theme.id, chapterId);
+    if (!chapterIds.some(id => id.includes(':'))) {
+      return jsonLoader.loadAllThemeItems(universe.id, theme.id, chapterIds);
+    }
+    const refs = chapterIds.map(fullId => {
+      const [themeId, chapterKey] = fullId.split(':');
+      return { themeId, chapterId: chapterKey };
+    });
+    const names = new Map<string, string>();
+    const titles = new Map<string, string>();
+    for (const ref of refs) {
+      const themeObj = await jsonLoader.loadTheme(universe.id, ref.themeId);
+      if (!themeObj) continue;
+      names.set(ref.themeId, themeObj.name);
+      const title = themeObj.chapters[ref.chapterId]?.title;
+      if (title) titles.set(ref.chapterId, title);
+    }
+    setThemeNamesCache(names);
+    setChapterTitlesCache(titles);
+    return jsonLoader.loadChapters(universe.id, refs);
+  };
+
   const loadChapter = async () => {
     setLoading(true);
     await learningManager.load();
 
     let loadedItems: Item[];
-
-    if (loadAllItems && chapterIds && chapterIds.length > 0) {
-      const hasThemePrefix = chapterIds.some(id => id.includes(':'));
-      if (hasThemePrefix) {
-        const itemPromises = chapterIds.map(async (fullId) => {
-          const [themeId, chapterKey] = fullId.split(':');
-          try {
-            const themeObj = await jsonLoader.loadTheme(universe.id, themeId);
-            if (themeObj) {
-              setThemeNamesCache(prev => new Map(prev).set(themeId, themeObj.name));
-              const chapterConfig = themeObj.chapters[chapterKey];
-              if (chapterConfig?.title) {
-                setChapterTitlesCache(prev => new Map(prev).set(chapterKey, chapterConfig.title!));
-              }
-            }
-            return await jsonLoader.loadChapter(universe.id, themeId, chapterKey);
-          } catch (error) {
-            console.warn(`Failed to load chapter ${fullId}:`, error);
-            return [];
-          }
-        });
-        const itemArrays = await Promise.all(itemPromises);
-        loadedItems = itemArrays.flat();
-      } else {
-        loadedItems = await jsonLoader.loadAllThemeItems(universe.id, theme.id, chapterIds);
-      }
-    } else {
-      loadedItems = await jsonLoader.loadChapter(universe.id, theme.id, chapterId);
+    setLoadFailed(false);
+    try {
+      loadedItems = await loadItems();
+    } catch (error) {
+      console.error('Failed to load rounds:', error);
+      setRounds([]);
+      setLoadFailed(true);
+      setLoading(false);
+      return;
     }
 
     if (single && startItemId) {
@@ -268,11 +273,13 @@ export const Game: React.FC<GameProps> = ({
   if (!items.length) {
     return <div className="game-container">
       <div className="game-over-overlay"><div className="game-over-content">
-        <h1>{rounds.length ? 'Anmeldung erforderlich' : 'Keine spielbare Runde verfügbar'}</h1>
+        <h1>{loadFailed ? 'Die Runden konnten nicht geladen werden' : rounds.length ? 'Anmeldung erforderlich' : 'Keine spielbare Runde verfügbar'}</h1>
         <div className="pause-info">
           {rounds.length > 0 && 'Diese Auswahl enthält keine frei spielbaren Runden.'}
         </div>
         <div className="pause-buttons">
+          {loadFailed && <button className="restart-button"
+            onClick={() => { void loadChapter(); }}>Erneut versuchen</button>}
           {rounds.length > 0 && <button className="restart-button"
             onClick={() => window.location.assign(gameLoginUrl())}>Jetzt anmelden</button>}
           <button className="restart-button" onClick={onExit}>Zur Übersicht</button>

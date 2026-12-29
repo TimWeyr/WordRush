@@ -8,10 +8,16 @@ import type {
   ThemeRow, 
   ChapterRow, 
   RoundRow, 
-  ItemRow,
-  ChapterLevelStats 
+  ItemRow
 } from '@/types/database.types';
 import { rowOrMissing, rowsOrError, type LoadResult } from '@/infra/content/loadResult';
+
+export type RoundWithItems = RoundRow & { chapters: { id: string } | null; items: ItemRow[] };
+
+/** Chapters per request, and rounds per page. Keeps each query far below the 3 s limit for guests. */
+const CHAPTERS_PER_REQUEST = 15;
+const FREE_CHAPTERS_PER_REQUEST = 100;
+const ROUNDS_PER_PAGE = 500;
 
 export class SupabaseLoader {
   /**
@@ -33,49 +39,6 @@ export class SupabaseLoader {
     
     console.log(`✅ [SupabaseLoader] Loaded ${data?.length || 0} universes`);
     return data || [];
-  }
-
-  /**
-   * Load single universe by ID
-   */
-  async loadUniverse(universeId: string): Promise<UniverseRow | null> {
-    console.log(`🌍 [SupabaseLoader] Loading universe: ${universeId}`);
-    
-    const { data, error } = await supabase
-      .from('universes')
-      .select('*')
-      .eq('id', universeId)
-      .single();
-    
-    if (error) {
-      console.error(`❌ [SupabaseLoader] Failed to load universe ${universeId}:`, error);
-      return null;
-    }
-    
-    console.log(`✅ [SupabaseLoader] Loaded universe: ${data.name} (UUID: ${data.uuid})`);
-    return data;
-  }
-
-  /**
-   * Load all theme IDs for a universe
-   */
-  async loadThemeIds(universeUuid: string): Promise<string[]> {
-    console.log(`🎨 [SupabaseLoader] Loading theme IDs for universe UUID: ${universeUuid}`);
-    
-    const { data, error } = await supabase
-      .from('themes')
-      .select('id')
-      .eq('universe_uuid', universeUuid)
-      .order('name', { ascending: true });
-    
-    if (error) {
-      console.error('❌ [SupabaseLoader] Failed to load theme IDs:', error);
-      return [];
-    }
-    
-    const themeIds = data.map(row => row.id);
-    console.log(`✅ [SupabaseLoader] Found ${themeIds.length} themes:`, themeIds);
-    return themeIds;
   }
 
   /**
@@ -911,172 +874,6 @@ ORDER BY
   // ============================================================================
 
   /**
-   * 🚀 ULTRA-PERFORMANCE: Load level stats for ALL chapters in a universe (1 query!)
-   * Returns only the data needed for GalaxyLayout: max_level, level_count, round_count
-   * 
-   * This replaces loading all items just to count levels!
-   * 
-   * @param universeUuid UUID of the universe
-   * @returns Map of chapterId -> { maxLevel, levelCount, roundCount }
-   */
-  async loadChapterLevelStatsForUniverse(universeUuid: string): Promise<Map<string, { maxLevel: number; levelCount: number; roundCount: number }>> {
-    console.log(`⚡ [SupabaseLoader] Loading chapter level stats for universe (1 aggregat query!)...`);
-    console.time('⏱️ Chapter level stats query');
-    
-    // Aggregat-Query: JOIN universe → themes → chapters → rounds
-    const { data, error } = await supabase
-      .from('rounds')
-      .select(`
-        level,
-        chapters!inner (
-          id,
-          themes!inner (
-            universe_uuid
-          )
-        )
-      `)
-      .eq('chapters.themes.universe_uuid', universeUuid);
-    
-    if (error) {
-      console.error('❌ [SupabaseLoader] Failed to load chapter level stats:', error);
-      console.timeEnd('⏱️ Chapter level stats query');
-      return new Map();
-    }
-    
-    // Aggregate results by chapter
-    const statsMap = new Map<string, { maxLevel: number; levelCount: number; roundCount: number; levels: Set<number> }>();
-    
-    for (const row of data || []) {
-      const chapterId = (row.chapters as any)?.id;
-      if (!chapterId) continue;
-      
-      if (!statsMap.has(chapterId)) {
-        statsMap.set(chapterId, { maxLevel: 0, levelCount: 0, roundCount: 0, levels: new Set() });
-      }
-      
-      const stats = statsMap.get(chapterId)!;
-      stats.roundCount++;
-      stats.levels.add(row.level);
-      stats.maxLevel = Math.max(stats.maxLevel, row.level);
-    }
-    
-    // Convert Sets to counts
-    const resultMap = new Map<string, { maxLevel: number; levelCount: number; roundCount: number }>();
-    for (const [chapterId, stats] of statsMap) {
-      resultMap.set(chapterId, {
-        maxLevel: stats.maxLevel,
-        levelCount: stats.levels.size,
-        roundCount: stats.roundCount
-      });
-    }
-    
-    console.timeEnd('⏱️ Chapter level stats query');
-    console.log(`✅ [SupabaseLoader] Got level stats for ${resultMap.size} chapters (1 query!)`);
-    
-    // Log sample
-    const sampleChapter = Array.from(resultMap.keys())[0];
-    if (sampleChapter) {
-      const sample = resultMap.get(sampleChapter)!;
-      console.log(`   Example: ${sampleChapter} → ${sample.roundCount} rounds, ${sample.levelCount} levels, max level ${sample.maxLevel}`);
-    }
-    
-    return resultMap;
-  }
-
-  /**
-   * 🚀 PERFORMANCE: Load ALL themes for ONE universe in ONE query (Batch)
-   * Avoids N+1 query problem when loading multiple themes
-   * 
-   * @param universeUuid UUID of the universe
-   * @returns Array of ThemeRows for this universe
-   */
-  async loadAllThemesForUniverse(universeUuid: string): Promise<ThemeRow[]> {
-    console.log(`⚡ [SupabaseLoader] BATCH loading ALL themes for universe UUID: ${universeUuid}...`);
-    
-    const { data, error } = await supabase
-      .from('themes')
-      .select('*')
-      .eq('universe_uuid', universeUuid)
-      .order('name', { ascending: true });
-    
-    if (error) {
-      console.error(`❌ [SupabaseLoader] Failed to batch load themes:`, error);
-      return [];
-    }
-    
-    console.log(`✅ [SupabaseLoader] Batch loaded ${data.length} themes for universe (1 query!)`);
-    return data || [];
-  }
-
-  /**
-   * Load theme by ID
-   */
-  async loadTheme(universeId: string, themeId: string): Promise<ThemeRow | null> {
-    console.log(`🎭 [SupabaseLoader] Loading theme: ${themeId} (universe: ${universeId})`);
-    
-    // 1. Get universe UUID
-    const universe = await this.loadUniverse(universeId);
-    if (!universe) {
-      console.error(`❌ [SupabaseLoader] Universe ${universeId} not found`);
-      return null;
-    }
-    
-    // 2. Load theme
-    const { data, error } = await supabase
-      .from('themes')
-      .select('*')
-      .eq('id', themeId)
-      .eq('universe_uuid', universe.uuid)
-      .single();
-    
-    if (error) {
-      console.error(`❌ [SupabaseLoader] Failed to load theme ${themeId}:`, error);
-      return null;
-    }
-    
-    console.log(`✅ [SupabaseLoader] Loaded theme: ${data.name} (UUID: ${data.uuid})`);
-    return data;
-  }
-
-  /**
-   * 🚀 OPTIMIZED: Load ALL chapters for ALL themes in a universe (BATCH)
-   * Avoids N+1 problem when loading multiple themes
-   * 
-   * @param universeUuid UUID of the universe
-   * @returns Array of ChapterRows for all themes in this universe
-   */
-  async loadAllChaptersForUniverse(universeUuid: string): Promise<ChapterRow[]> {
-    console.log(`⚡ [SupabaseLoader] BATCH loading ALL chapters for universe...`);
-    
-    // Get all theme UUIDs for this universe first
-    const { data: themes, error: themesError } = await supabase
-      .from('themes')
-      .select('uuid')
-      .eq('universe_uuid', universeUuid);
-    
-    if (themesError || !themes || themes.length === 0) {
-      console.error(`❌ [SupabaseLoader] Failed to load themes for batch chapter loading:`, themesError);
-      return [];
-    }
-    
-    const themeUuids = themes.map(t => t.uuid);
-    
-    // Load all chapters for all these themes in ONE query
-    const { data, error } = await supabase
-      .from('chapters')
-      .select('*')
-      .in('themes_uuid', themeUuids);
-    
-    if (error) {
-      console.error(`❌ [SupabaseLoader] Failed to batch load chapters:`, error);
-      return [];
-    }
-    
-    console.log(`✅ [SupabaseLoader] Batch loaded ${data?.length || 0} chapters for universe (1 query!)`);
-    return data || [];
-  }
-
-  /**
    * Galaxy read path. A database error stays an error. An empty table stays empty.
    * The older loaders above still return [] for callers that have not moved yet.
    */
@@ -1109,203 +906,37 @@ ORDER BY
   }
 
   /**
-   * Load all chapters for a theme
+   * Load rounds together with their items, many chapters per request.
+   * Runs one request at a time and throws at the first error, so an overloaded database
+   * sees one failing request (plus the retries of supabase-js) and not hundreds.
    */
-  async loadChapters(themeId: string): Promise<ChapterRow[]> {
-    console.log(`📚 [SupabaseLoader] Loading chapters for theme: ${themeId}`);
-    
-    // 1. Get theme UUID
-    const { data: theme } = await supabase
-      .from('themes')
-      .select('uuid')
-      .eq('id', themeId)
-      .single();
-    
-    if (!theme) {
-      console.error(`❌ [SupabaseLoader] Theme ${themeId} not found`);
-      return [];
+  async loadRoundsWithItems(chapterIds: string[], freeOnly = false): Promise<RoundWithItems[]> {
+    const rounds: RoundWithItems[] = [];
+    const size = freeOnly ? FREE_CHAPTERS_PER_REQUEST : CHAPTERS_PER_REQUEST;
+    for (let i = 0; i < chapterIds.length; i += size) {
+      const ids = chapterIds.slice(i, i + size);
+      let after: string | undefined;
+      do {
+        let query = supabase
+          .from('rounds')
+          .select('*, chapters!chapter_uuid!inner(id), items!items_round_uuid_fkey(*)')
+          .in('chapters.id', ids);
+        if (freeOnly) query = query.eq('free_tier', true);
+        if (after) query = query.gt('uuid', after);
+        const { data, error } = await query
+          .order('uuid', { ascending: true })
+          .order('collectionorder', { referencedTable: 'items', ascending: true })
+          .limit(ROUNDS_PER_PAGE)
+          .returns<RoundWithItems[]>();
+        if (error) {
+          console.error('❌ [SupabaseLoader] Failed to load rounds:', error);
+          throw new Error(error.message);
+        }
+        rounds.push(...data);
+        after = data.length === ROUNDS_PER_PAGE ? data[data.length - 1].uuid : undefined;
+      } while (after);
     }
-    
-    // 2. Load chapters
-    const { data, error } = await supabase
-      .from('chapters')
-      .select('*')
-      .eq('themes_uuid', theme.uuid);
-    
-    if (error) {
-      console.error('❌ [SupabaseLoader] Failed to load chapters:', error);
-      return [];
-    }
-    
-    console.log(`✅ [SupabaseLoader] Loaded ${data?.length || 0} chapters for theme ${themeId}`);
-    if (data && data.length > 0) {
-      console.log(`   Chapter IDs:`, data.map(c => c.id).join(', '));
-    }
-    
-    return data || [];
-  }
-
-  /**
-   * Load rounds for a chapter
-   */
-  async loadRounds(chapterId: string, levelFilter?: number): Promise<RoundRow[]> {
-    const levelInfo = levelFilter !== undefined ? ` (level: ${levelFilter})` : '';
-    console.log(`🎮 [SupabaseLoader] Loading rounds for chapter: ${chapterId}${levelInfo}`);
-    
-    // First, get chapter UUID from chapter ID
-    const { data: chapter, error: chapterError } = await supabase
-      .from('chapters')
-      .select('uuid')
-      .eq('id', chapterId)
-      .single();
-    
-    if (chapterError || !chapter) {
-      console.error(`❌ [SupabaseLoader] Chapter ${chapterId} not found:`, chapterError);
-      return [];
-    }
-    
-    console.log(`📍 [SupabaseLoader] Chapter ${chapterId} has UUID: ${chapter.uuid}`);
-    
-    // Now load rounds using chapter_uuid (not chapter_id!)
-    // JOIN with chapters to get the human-readable chapter.id
-    // Specify the foreign key column explicitly to avoid ambiguity
-    let query = supabase
-      .from('rounds')
-      .select(`
-        *,
-        chapters!chapter_uuid(id)
-      `)
-      .eq('chapter_uuid', chapter.uuid);
-    
-    if (levelFilter !== undefined) {
-      query = query.eq('level', levelFilter);
-    }
-    
-    const { data, error } = await query.order('level', { ascending: true });
-    
-    if (error) {
-      console.error('❌ [SupabaseLoader] Failed to load rounds:', error);
-      return [];
-    }
-    
-    console.log(`✅ [SupabaseLoader] Loaded ${data?.length || 0} rounds for chapter ${chapterId}`);
-    if (data && data.length > 0) {
-      const levels = [...new Set(data.map(r => r.level))].sort();
-      console.log(`   Levels found:`, levels);
-      console.log(`   Round IDs:`, data.slice(0, 5).map(r => r.id).join(', '), data.length > 5 ? '...' : '');
-    }
-    
-    return data || [];
-  }
-
-  /**
-   * Load items for multiple rounds (optimized batch query)
-   * Now uses round UUIDs instead of string IDs
-   */
-  async loadItemsForRounds(roundUuids: string[]): Promise<ItemRow[]> {
-    if (roundUuids.length === 0) {
-      console.warn('⚠️ [SupabaseLoader] No round UUIDs provided for loading items');
-      return [];
-    }
-    
-    console.log(`🎯 [SupabaseLoader] Loading items for ${roundUuids.length} rounds...`);
-    console.log(`   Round UUIDs to load:`, roundUuids);
-    
-    const { data, error } = await supabase
-      .from('items')
-      .select('*')
-      .in('round_uuid', roundUuids)
-      .order('round_uuid', { ascending: true })
-      .order('object_type', { ascending: true })
-      .order('collectionorder', { ascending: true });
-    
-    if (error) {
-      console.error('❌ [SupabaseLoader] Failed to load items:', error);
-      return [];
-    }
-    
-    // Count items by type
-    const baseCount = data?.filter(i => i.object_type === 'base').length || 0;
-    const correctCount = data?.filter(i => i.object_type === 'correct').length || 0;
-    const distractorCount = data?.filter(i => i.object_type === 'distractor').length || 0;
-    
-    console.log(`✅ [SupabaseLoader] Loaded ${data?.length || 0} items total`);
-    console.log(`   Base: ${baseCount}, Correct: ${correctCount}, Distractor: ${distractorCount}`);
-    
-    // Log which rounds have items
-    if (data && data.length > 0) {
-      const itemsByRound = new Map<string, number>();
-      data.forEach(item => {
-        const uuid = item.round_uuid || 'null';
-        itemsByRound.set(uuid, (itemsByRound.get(uuid) || 0) + 1);
-      });
-      console.log(`   Items by round UUID:`);
-      itemsByRound.forEach((count, uuid) => {
-        console.log(`      ${uuid}: ${count} items`);
-      });
-    }
-    
-    return data || [];
-  }
-
-  /**
-   * 🎯 PERFORMANCE: Get chapter level statistics
-   * Used for GalaxyMap level rings - avoids loading all items
-   * 
-   * @param chapterIds Array of chapter IDs to get stats for
-   * @returns Map of chapterId -> level statistics
-   */
-  async getChapterLevelStats(chapterIds: string[]): Promise<Map<string, ChapterLevelStats>> {
-    if (chapterIds.length === 0) {
-      console.warn('⚠️ [SupabaseLoader] No chapter IDs provided for level stats');
-      return new Map();
-    }
-    
-    console.log(`📊 [SupabaseLoader] Loading level statistics for ${chapterIds.length} chapters...`);
-    
-    const { data, error } = await supabase
-      .from('rounds')
-      .select('chapter_id, level')
-      .in('chapter_id', chapterIds)
-      .eq('published', true);
-    
-    if (error || !data) {
-      console.error('❌ [SupabaseLoader] Failed to load level stats:', error);
-      return new Map();
-    }
-    
-    // Group by chapter_id and calculate stats
-    const statsMap = new Map<string, ChapterLevelStats>();
-    const chapterLevels = new Map<string, Set<number>>();
-    
-    for (const row of data) {
-      if (!chapterLevels.has(row.chapter_id)) {
-        chapterLevels.set(row.chapter_id, new Set());
-      }
-      if (row.level !== null) {
-        chapterLevels.get(row.chapter_id)!.add(row.level);
-      }
-    }
-    
-    for (const [chapterId, levels] of chapterLevels) {
-      const levelsArray = Array.from(levels).sort((a, b) => a - b);
-      statsMap.set(chapterId, {
-        maxLevel: Math.max(...levelsArray),
-        levelCount: levelsArray.length,
-        levels: levelsArray
-      });
-    }
-    
-    console.log(`✅ [SupabaseLoader] Calculated level stats for ${statsMap.size} chapters`);
-    
-    // Log sample stats
-    const sampleChapterId = Array.from(statsMap.keys())[0];
-    if (sampleChapterId) {
-      const stats = statsMap.get(sampleChapterId)!;
-      console.log(`   Example (${sampleChapterId}): ${stats.levelCount} levels (max: ${stats.maxLevel})`);
-    }
-    
-    return statsMap;
+    return rounds.sort((a, b) => (a.level ?? 1) - (b.level ?? 1) || a.id.localeCompare(b.id, 'de', { numeric: true }));
   }
 
   /**

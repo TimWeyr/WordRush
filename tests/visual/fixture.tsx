@@ -6,12 +6,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '@/infra/auth/AuthContext';
 import { useEffect } from 'react';
 import { ToastProvider, useToast } from '@/components/Toast/ToastContainer';
-import { jsonLoader } from '@/infra/utils/JSONLoader';
+import { jsonLoader, type ChapterRef } from '@/infra/utils/JSONLoader';
 import { Game } from '@/components/Game';
 import { GameStartScreen } from '@/components/GameStartScreen';
 import { GalaxyPlanetView } from '@/components/GalaxyPlanetView';
 import { GalaxyUniverseView } from '@/components/GalaxyUniverseView';
-import type { Theme, Universe } from '@/types/content.types';
+import type { Item, Theme, Universe } from '@/types/content.types';
 import { randomSource } from '@/effects/DeepSpace';
 
 const scene = location.search.slice(1);
@@ -36,18 +36,22 @@ const word = (text: string, x: number, speed: number) => ({
   entry: { word:text, type:'text' }, spawnPosition:x, spawnSpread:0, speed, points:100, pattern:'linear_inward',
   damage:1, redirect:'', context:'', visual:{},
 });
+const rounds = (theme: string, chapter: string): Item[] => Array.from({length: 12}, (_, i) => ({
+  id:chapter + '-' + i, chapter, theme, freeTier:true,
+  level: dense ? 1 + i % [8,10,1,3,1,1,5,4,2,1][Number(chapter.slice(1))] : 1,
+  base:{word:'Störungen der Wahrnehmung',type:'text',visual:{}},
+  correct:[word('Illusion',0.79,0.9),word('Halluzination',0.23,1.05)],
+  distractors:[word('Gedankenlautwerden',0.5,1.05),word('Antriebshemmung',0.09,0.85),
+    word('Amnesie',0.74,1), word('Orientierungsstörung',0.93,0.97)],
+  meta:{difficultyScaling:{speedMultiplierPerReplay:1.1,colorContrastFade:false}},
+}));
 Object.assign(jsonLoader, {
   loadUniversesList: async () => [universe],
   loadGalaxyView: async () => ({ok:true, data:{ universe, themes }}),
-  loadChapter: async (_world: string, theme: string, chapter: string) => Array.from({length: 12}, (_, i) => ({
-    id:chapter + '-' + i, chapter, theme, freeTier:true,
-    level: dense ? 1 + i % [8,10,1,3,1,1,5,4,2,1][Number(chapter.slice(1))] : 1,
-    base:{word:'Störungen der Wahrnehmung',type:'text',visual:{}},
-    correct:[word('Illusion',0.79,0.9),word('Halluzination',0.23,1.05)],
-    distractors:[word('Gedankenlautwerden',0.5,1.05),word('Antriebshemmung',0.09,0.85),
-      word('Amnesie',0.74,1), word('Orientierungsstörung',0.93,0.97)],
-    meta:{difficultyScaling:{speedMultiplierPerReplay:1.1,colorContrastFade:false}},
-  })),
+  loadAllThemeItems: async (_world: string, theme: string, ids: string[]) => ids.flatMap(id => rounds(theme, id)),
+  loadChapters: async (_world: string, refs: ChapterRef[]) => refs.flatMap(r => rounds(r.themeId, r.chapterId)),
+  loadFreeRounds: async () => themes.flatMap(t => Object.keys(t.chapters).flatMap(id => rounds(t.id, id))),
+  loadChapter: async (_world: string, theme: string, chapter: string) => rounds(theme, chapter),
 });
 
 // Advance only the test document's frame clock. Timers, CSS measurement and React run normally.

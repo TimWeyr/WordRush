@@ -121,6 +121,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   const [renderer, setRenderer] = useState<Renderer | null>(null);
   const [camera, setCamera] = useState<GalaxyCamera | null>(null);
   const [allItems, setAllItems] = useState<Item[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const {progress,player} = useOrbitProgress(universe.id,theme.id,false,allItems);
   const [origins,setOrigins] = useState<Origins>();
   const [notice,setNotice] = useState<{title: string; correct: number; played: number}>();
@@ -290,22 +291,22 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     };
     localStorage.setItem('wordrush_lastSelection', JSON.stringify(selection));
     
-    // Load items for all chapters (parallel, uses cache from background preload)
+    // Load the missing chapters of this planet together
     console.time('⏱️ [PlanetView] Item loading');
     const chapterIds = Object.keys(theme.chapters);
-    const chapterPromises = chapterIds.map(chapterId =>
-      jsonLoader.loadChapter(universe.id, theme.id, chapterId)
-        .catch(error => {
-          console.warn(`⚠️ Failed to load chapter ${chapterId}:`, error);
-          return [] as Item[];
-        })
-    );
-    
-    const chapterResults = await Promise.all(chapterPromises);
-    const themeItems = chapterResults.flat().filter(item => item.published !== false && (item.correct.length || item.distractors.length));
+    setLoadFailed(false);
+    let loaded: Item[];
+    try {
+      loaded = await jsonLoader.loadAllThemeItems(universe.id, theme.id, chapterIds);
+    } catch (error) {
+      console.error('Failed to load planet:', error);
+      setLoadFailed(true);
+      return;
+    }
+    const themeItems = loaded.filter(item => item.published !== false && (item.correct.length || item.distractors.length));
     console.timeEnd('⏱️ [PlanetView] Item loading');
     
-    console.log(`✅ [PlanetView] Loaded ${themeItems.length} items for ${chapterIds.length} chapters (cached: instant!)`);
+    console.log(`✅ [PlanetView] Loaded ${themeItems.length} items for ${chapterIds.length} chapters`);
     console.timeEnd('⏱️ [PlanetView] Total load time');
     setAllItems(themeItems);
   };
@@ -1066,6 +1067,10 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         </button>}
       {notice && !hoverReadout && !showLaunchScreen && <div role="status" className="orbit-arrival">
         <strong>{notice.title}</strong><span>{notice.correct} von {notice.played} richtig</span>
+      </div>}
+      {loadFailed && <div className="galaxy-load-error" role="alert">
+        <span>Die Runden konnten nicht geladen werden.</span>
+        <button type="button" onClick={() => { void loadData(); }}>Erneut versuchen</button>
       </div>}
       <div className="galaxy-planet-controls">
         <button onClick={onBack} className="back-button" title="Zurück zur Übersicht">

@@ -4,7 +4,7 @@
 import jsPDF from 'jspdf';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { LearningState } from '@/types/progress.types';
-import { jsonLoader } from '@/infra/utils/JSONLoader';
+import { jsonLoader, type ChapterRef } from '@/infra/utils/JSONLoader';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { getItemScore } from './ScoreCalculator';
 import { getCurrentPdfSelection } from './pdfSelection';
@@ -109,14 +109,8 @@ export class PDFExporter {
         throw new Error(`Theme "${themeId}" konnte nicht geladen werden.`);
       }
 
-      for (const chapterId of Object.keys(theme.chapters)) {
-        const chapterItems = await jsonLoader.loadChapter(
-          selection.universeId,
-          themeId,
-          chapterId
-        );
-        items.push(...chapterItems);
-      }
+      items.push(...await jsonLoader.loadAllThemeItems(
+        selection.universeId, themeId, Object.keys(theme.chapters)));
 
       return {
         universe,
@@ -127,19 +121,12 @@ export class PDFExporter {
 
     // If only universe is selected, load all chapters from all themes
     if (selection.universeId && !themeId) {
+      const refs: ChapterRef[] = [];
       for (const themeId of universe.themes) {
         const theme = await jsonLoader.loadTheme(selection.universeId, themeId);
-        if (!theme) continue;
-
-        for (const chapterId of Object.keys(theme.chapters)) {
-          const chapterItems = await jsonLoader.loadChapter(
-            selection.universeId,
-            themeId,
-            chapterId
-          );
-          items.push(...chapterItems);
-        }
+        for (const chapterId of Object.keys(theme?.chapters ?? {})) refs.push({ themeId, chapterId });
       }
+      items.push(...await jsonLoader.loadChapters(selection.universeId, refs));
 
       return {
         universe,

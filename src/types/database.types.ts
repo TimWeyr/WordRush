@@ -8,8 +8,3 @@ export type ChapterRow = Database['public']['Tables']['chapters']['Row'];
 export type RoundRow = Database['public']['Tables']['rounds']['Row'];
 export type ItemRow = Database['public']['Tables']['items']['Row'];
 
-export interface ChapterLevelStats {
-  maxLevel: number;
-  levelCount: number;
-  levels: number[];
-}

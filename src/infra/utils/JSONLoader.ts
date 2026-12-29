@@ -3,7 +3,7 @@
 // Supports both JSON files and Supabase database (via feature flag)
 
 import type { Universe, Theme, Item } from '@/types/content.types';
-import { supabaseLoader } from '@/infra/utils/SupabaseLoader';
+import { supabaseLoader, type RoundWithItems } from '@/infra/utils/SupabaseLoader';
 import { 
   transformRoundsToItems, 
   transformUniverseRow, 
@@ -13,8 +13,16 @@ import {
 import type { ChapterConfig } from '@/types/content.types';
 import type { LoadResult } from '@/infra/content/loadResult';
 
+export interface ChapterRef { themeId: string; chapterId: string }
+type GalaxyView = LoadResult<{ universe: Universe | null; themes: Theme[] }>;
+
+const fromSupabase = () => import.meta.env.VITE_USE_SUPABASE_CONTENT === 'true';
+
 class JSONLoader {
   private cache: Map<string, any> = new Map();
+  // Requests on their way. An invalidation drops the entry, so a late answer never lands in the cache.
+  private readonly galaxyLoads = new Map<string, Promise<GalaxyView>>();
+  private readonly chapterLoads = new Map<string, Promise<Map<string, Item[]>>>();
 
   // Fix UTF-8 encoding issues (Ã¤ → ä, Ã¶ → ö, Ã¼ → ü, etc.)
   private fixUTF8(obj: any): any {
@@ -199,28 +207,11 @@ class JSONLoader {
     }
   }
 
-  // Load universe from Supabase
+  // Load universe from Supabase. Shares the galaxy query. Throws on a database error.
   private async loadUniverseFromSupabase(universeId: string): Promise<Universe | null> {
-    const cacheKey = `universe:${universeId}:supabase`;
-    if (this.cache.has(cacheKey)) {
-      return this.cache.get(cacheKey);
-    }
-
-    try {
-      const universeRow = await supabaseLoader.loadUniverse(universeId);
-      if (!universeRow) return null;
-      
-      // Load theme IDs for this universe
-      const themeIds = await supabaseLoader.loadThemeIds(universeRow.uuid);
-      
-      // Transform
-      const universe = transformUniverseRow(universeRow, themeIds);
-      this.cache.set(cacheKey, universe);
-      return universe;
-    } catch (error) {
-      console.error(`❌ [JSONLoader] Failed to load universe ${universeId} from Supabase, falling back to JSON:`, error);
-      return await this.loadUniverseFromJSON(universeId);
-    }
+    const view = await this.loadGalaxyView(universeId);
+    if (!view.ok) throw new Error(view.error);
+    return view.data.universe;
   }
 
   // Load a specific theme
@@ -266,114 +257,29 @@ class JSONLoader {
   }
 
   /**
-   * 🚀 ULTRA-OPTIMIZED: Load ALL themes + chapters for a universe in 2 queries (Batch)
-   * Avoids N+1 query problem completely!
-   * Query 1: All themes for universe
-   * Query 2: All chapters for all themes
+   * Galaxy screen load. A failed query is not cached. An empty theme list is.
+   * Parallel callers share one load.
    */
-  async loadAllThemesForUniverse(universeId: string): Promise<Theme[]> {
-    // Feature flag check
-    if (import.meta.env.VITE_USE_SUPABASE_CONTENT !== 'true') {
-      // Fallback to loading individually (legacy JSON mode)
-      const universe = await this.loadUniverse(universeId);
-      if (!universe) return [];
-      
-      const themes: Theme[] = [];
-      for (const themeId of universe.themes) {
-        const theme = await this.loadThemeFromJSON(universeId, themeId);
-        if (theme) themes.push(theme);
-      }
-      return themes;
-    }
-    
-    // Supabase ULTRA-OPTIMIZED batch loading
-    console.log(`⚡ [JSONLoader] ULTRA-BATCH loading themes + chapters for universe ${universeId}...`);
-    console.time('⏱️ Total load time');
-    
+  async loadGalaxyView(universeId: string): Promise<GalaxyView> {
+    const cached = this.cache.get(`galaxy-view:${universeId}`) as { universe: Universe; themes: Theme[] } | undefined;
+    if (cached) return { ok: true, data: cached };
+    const running = this.galaxyLoads.get(universeId);
+    if (running) return running;
+
+    const load = this.fetchGalaxyView(universeId);
+    this.galaxyLoads.set(universeId, load);
     try {
-      // 1. Load universe to get UUID
-      const universeRow = await supabaseLoader.loadUniverse(universeId);
-      if (!universeRow) {
-        console.error(`❌ [JSONLoader] Universe ${universeId} not found`);
-        return [];
+      const view = await load;
+      if (this.galaxyLoads.get(universeId) === load && view.ok && view.data.universe) {
+        this.cache.set(`galaxy-view:${universeId}`, view.data);
       }
-      
-      // 2. Batch load ALL theme rows (1 query!)
-      console.time('⏱️ Load themes');
-      const themeRows = await supabaseLoader.loadAllThemesForUniverse(universeRow.uuid);
-      console.timeEnd('⏱️ Load themes');
-      
-      // 3. Batch load ALL chapters for ALL themes (1 query!)
-      console.time('⏱️ Load chapters');
-      const allChapterRows = await supabaseLoader.loadAllChaptersForUniverse(universeRow.uuid);
-      console.timeEnd('⏱️ Load chapters');
-      
-      // 4. Group chapters by theme_uuid for fast lookup
-      const chaptersByThemeUuid = new Map<string, typeof allChapterRows>();
-      for (const chapter of allChapterRows) {
-        if (!chapter.themes_uuid) continue;
-        if (!chaptersByThemeUuid.has(chapter.themes_uuid)) {
-          chaptersByThemeUuid.set(chapter.themes_uuid, []);
-        }
-        chaptersByThemeUuid.get(chapter.themes_uuid)!.push(chapter);
-      }
-      
-      // 5. Transform all themes with their chapters
-      console.time('⏱️ Transform data');
-      const themes: Theme[] = [];
-      for (const themeRow of themeRows) {
-        // Check cache first
-        const cacheKey = `theme:${universeId}:${themeRow.id}:supabase`;
-        if (this.cache.has(cacheKey)) {
-          themes.push(this.cache.get(cacheKey));
-          continue;
-        }
-        
-        // Get chapters for this theme from batch result
-        const chapterRows = chaptersByThemeUuid.get(themeRow.uuid) || [];
-        
-        // Build chapters map
-        const chaptersMap: Record<string, ChapterConfig> = {};
-        for (const row of chapterRows) {
-          if (!row.id) continue;
-          chaptersMap[row.id] = transformChapterRow(row);
-        }
-        
-        // Transform
-        const theme = transformThemeRow(themeRow, chaptersMap);
-        this.cache.set(cacheKey, theme);
-        themes.push(theme);
-      }
-      console.timeEnd('⏱️ Transform data');
-      
-      console.timeEnd('⏱️ Total load time');
-      console.log(`✅ [JSONLoader] Ultra-batch loaded ${themes.length} themes with ${allChapterRows.length} chapters (2 queries total!)`);
-      
-      return themes;
-    } catch (error) {
-      console.error(`❌ [JSONLoader] Failed to batch load themes for ${universeId}, falling back to individual loads:`, error);
-      
-      // Fallback: Load themes individually
-      const universe = await this.loadUniverse(universeId);
-      if (!universe) return [];
-      
-      const themes: Theme[] = [];
-      for (const themeId of universe.themes) {
-        const theme = await this.loadThemeFromSupabase(universeId, themeId);
-        if (theme) themes.push(theme);
-      }
-      return themes;
+      return view;
+    } finally {
+      if (this.galaxyLoads.get(universeId) === load) this.galaxyLoads.delete(universeId);
     }
   }
 
-  /**
-   * Galaxy screen load. A failed query is not cached. An empty theme list is.
-   */
-  async loadGalaxyView(universeId: string): Promise<LoadResult<{ universe: Universe | null; themes: Theme[] }>> {
-    const cacheKey = `galaxy-view:${universeId}`;
-    const cached = this.cache.get(cacheKey) as { universe: Universe; themes: Theme[] } | undefined;
-    if (cached) return { ok: true, data: cached };
-
+  private async fetchGalaxyView(universeId: string): Promise<GalaxyView> {
     const universeRow = await supabaseLoader.loadUniverseRowResult(universeId);
     if (!universeRow.ok) return universeRow;
     if (!universeRow.data) return { ok: true, data: { universe: null, themes: [] } };
@@ -382,10 +288,7 @@ class JSONLoader {
     if (!themeRows.ok) return themeRows;
     if (themeRows.data.length === 0) {
       const universe = transformUniverseRow(universeRow.data, []);
-      const data = { universe, themes: [] as Theme[] };
-      this.cache.set(`universe:${universeId}`, universe);
-      this.cache.set(cacheKey, data);
-      return { ok: true, data };
+      return { ok: true, data: { universe, themes: [] } };
     }
 
     const chapterRows = await supabaseLoader.loadChapterRowsResult(themeRows.data.map((row) => row.uuid));
@@ -400,58 +303,26 @@ class JSONLoader {
     }
 
     const themes: Theme[] = themeRows.data.map((themeRow) => {
-      const themeCacheKey = `theme:${universeId}:${themeRow.id}:supabase`;
-      if (this.cache.has(themeCacheKey)) return this.cache.get(themeCacheKey) as Theme;
-
       const chaptersMap: Record<string, ChapterConfig> = {};
       for (const row of chaptersByTheme.get(themeRow.uuid) ?? []) {
         if (!row.id) continue;
         chaptersMap[row.id] = transformChapterRow(row);
       }
-      const theme = transformThemeRow(themeRow, chaptersMap);
-      this.cache.set(themeCacheKey, theme);
-      return theme;
+      return transformThemeRow(themeRow, chaptersMap);
     });
 
     const universe = transformUniverseRow(
       universeRow.data,
       themes.map((theme) => theme.id),
     );
-    this.cache.set(`universe:${universeId}`, universe);
-    const data = { universe, themes };
-    this.cache.set(cacheKey, data);
-    return { ok: true, data };
+    return { ok: true, data: { universe, themes } };
   }
 
-  // Load theme from Supabase
+  // Load theme from Supabase. Shares the galaxy query. Throws on a database error.
   private async loadThemeFromSupabase(universeId: string, themeId: string): Promise<Theme | null> {
-    const cacheKey = `theme:${universeId}:${themeId}:supabase`;
-    if (this.cache.has(cacheKey)) {
-      return this.cache.get(cacheKey);
-    }
-
-    try {
-      const themeRow = await supabaseLoader.loadTheme(universeId, themeId);
-      if (!themeRow) return null;
-      
-      // Load chapters for this theme
-      const chapterRows = await supabaseLoader.loadChapters(themeId);
-      
-      // Build chapters map
-      const chaptersMap: Record<string, ChapterConfig> = {};
-      for (const row of chapterRows) {
-        if (!row.id) continue;
-        chaptersMap[row.id] = transformChapterRow(row);
-      }
-      
-      // Transform
-      const theme = transformThemeRow(themeRow, chaptersMap);
-      this.cache.set(cacheKey, theme);
-      return theme;
-    } catch (error) {
-      console.error(`❌ [JSONLoader] Failed to load theme ${themeId} from Supabase, falling back to JSON:`, error);
-      return await this.loadThemeFromJSON(universeId, themeId);
-    }
+    const view = await this.loadGalaxyView(universeId);
+    if (!view.ok) throw new Error(view.error);
+    return view.data.themes.find((theme) => theme.id === themeId) ?? null;
   }
 
   // Load a chapter (returns array of items)
@@ -459,10 +330,12 @@ class JSONLoader {
   // - chapterId.json (legacy single file)
   // - chapterId.1.json, chapterId.2.json, etc. (level-based files)
   // All files are merged into a single array
+  // Supabase mode throws on a database error, so callers can tell "empty" from "failed".
   async loadChapter(universeId: string, themeId: string, chapterId: string, filterPublished: boolean = false): Promise<Item[]> {
     // Feature flag check
     if (import.meta.env.VITE_USE_SUPABASE_CONTENT === 'true') {
-      return await this.loadChapterFromSupabase(universeId, themeId, chapterId, filterPublished);
+      const items = await this.loadChapters(universeId, [{ themeId, chapterId }]);
+      return filterPublished ? items.filter(item => item.published !== false) : items;
     }
     
     return await this.loadChapterFromJSON(universeId, themeId, chapterId, filterPublished);
@@ -530,63 +403,68 @@ class JSONLoader {
     }
   }
 
-  // Load chapter from Supabase
-  private async loadChapterFromSupabase(universeId: string, themeId: string, chapterId: string, filterPublished: boolean = false): Promise<Item[]> {
-    const cacheKey = `chapter:${universeId}:${themeId}:${chapterId}:${filterPublished}:supabase`;
-    if (this.cache.has(cacheKey)) {
-      return this.cache.get(cacheKey);
+  /**
+   * Load many chapters together, in the given order. Use this instead of a loop over loadChapter:
+   * it bundles everything that is not cached yet, and stops at the first database error.
+   */
+  async loadChapters(universeId: string, refs: ChapterRef[]): Promise<Item[]> {
+    if (!fromSupabase()) {
+      const all: Item[] = [];
+      for (const ref of refs) all.push(...await this.loadChapter(universeId, ref.themeId, ref.chapterId));
+      return all;
     }
 
-    try {
-      console.log(`📦 [JSONLoader loadChapterFromSupabase] Loading chapter ${chapterId} from Supabase...`);
-      
-      // 1. Load rounds for chapter
-      const rounds = await supabaseLoader.loadRounds(chapterId);
-      
-      if (rounds.length === 0) {
-        console.warn(`⚠️ [JSONLoader loadChapterFromSupabase] No rounds found for chapter ${chapterId}`);
-        return [];
-      }
-      
-      // 2. Load items for all rounds (batch query) - using UUIDs now
-      console.log(`📦 [JSONLoader loadChapterFromSupabase] Rounds loaded:`, rounds.map(r => ({ id: r.id, uuid: r.uuid })));
-      const roundUuids = rounds.map(r => r.uuid).filter(uuid => uuid != null) as string[];
-      console.log(`📦 [JSONLoader loadChapterFromSupabase] Extracted ${roundUuids.length} round UUIDs for item loading`);
-      const items = await supabaseLoader.loadItemsForRounds(roundUuids);
-      console.log(`📦 [JSONLoader loadChapterFromSupabase] Items loaded from DB: ${items.length}`);
-      
-      // 3. Transform to Item[]
-      console.log(`📦 [JSONLoader loadChapterFromSupabase] Starting transformation...`);
-      let transformedItems = transformRoundsToItems(rounds, items, themeId);
-      console.log(`📦 [JSONLoader] Transformed to ${transformedItems.length} items`);
-      console.log(`   Item IDs:`, transformedItems.map(i => i.id).join(', '));
-      
-      // 4. Filter by published status
-      if (filterPublished) {
-        const beforeCount = transformedItems.length;
-        transformedItems = transformedItems.filter(item => item.published !== false);
-        const filteredCount = beforeCount - transformedItems.length;
-        if (filteredCount > 0) {
-          console.log(`   Filtered out ${filteredCount} unpublished items`);
+    const keyOf = (ref: ChapterRef) => `chapter:${universeId}:${ref.themeId}:${ref.chapterId}:false:supabase`;
+    const missing = refs.filter(ref => !this.cache.has(keyOf(ref)) && !this.chapterLoads.has(keyOf(ref)));
+    if (missing.length > 0) {
+      const load = this.fetchChapters(missing, keyOf);
+      for (const ref of missing) this.chapterLoads.set(keyOf(ref), load);
+      const settle = (loaded?: Map<string, Item[]>) => {
+        for (const key of missing.map(keyOf)) {
+          if (this.chapterLoads.get(key) !== load) continue;
+          this.chapterLoads.delete(key);
+          if (loaded) this.cache.set(key, loaded.get(key) ?? []);
         }
-      }
-
-      // 5. Filter by game: only include rounds that belong to WordRush ('w' or 'sw')
-      const beforeGameFilter = transformedItems.length;
-      transformedItems = transformedItems.filter(item => !item.game || item.game.includes('w'));
-      const gameFiltered = beforeGameFilter - transformedItems.length;
-      if (gameFiltered > 0) {
-        console.log(`   Filtered out ${gameFiltered} non-WordRush items (game='s')`);
-      }
-      
-      console.log(`✅ [JSONLoader] Loaded ${transformedItems.length} items from Supabase for chapter ${chapterId}`);
-      
-      this.cache.set(cacheKey, transformedItems);
-      return transformedItems;
-    } catch (error) {
-      console.error(`❌ [JSONLoader] Failed to load chapter ${chapterId} from Supabase, falling back to JSON:`, error);
-      return await this.loadChapterFromJSON(universeId, themeId, chapterId, filterPublished);
+      };
+      void load.then(settle, () => settle());
     }
+
+    const chapters = await Promise.all(refs.map(async (ref): Promise<Item[]> => {
+      const key = keyOf(ref);
+      const running = this.chapterLoads.get(key);
+      return running ? (await running).get(key) ?? [] : this.cache.get(key);
+    }));
+    return chapters.flat();
+  }
+
+  private async fetchChapters(refs: ChapterRef[], keyOf: (ref: ChapterRef) => string): Promise<Map<string, Item[]>> {
+    const rounds = await supabaseLoader.loadRoundsWithItems(refs.map(ref => ref.chapterId));
+    return new Map(refs.map(ref => [keyOf(ref), this.wordRushItems(
+      rounds.filter(round => round.chapters?.id === ref.chapterId), ref.themeId)]));
+  }
+
+  private wordRushItems(rounds: RoundWithItems[], themeId: string): Item[] {
+    if (rounds.length === 0) return [];
+    return transformRoundsToItems(rounds, rounds.flatMap(round => round.items), themeId)
+      .filter(item => !item.game || item.game.includes('w'));
+  }
+
+  /** The rounds a guest may play. Enough for the guest progress, without loading the whole universe. */
+  async loadFreeRounds(universeId: string): Promise<Item[]> {
+    const view = await this.loadGalaxyView(universeId);
+    if (!view.ok) throw new Error(view.error);
+    const refs = view.data.themes.flatMap(theme =>
+      Object.keys(theme.chapters).map(chapterId => ({ themeId: theme.id, chapterId })));
+    if (!fromSupabase()) return (await this.loadChapters(universeId, refs)).filter(item => item.freeTier);
+
+    const cacheKey = `free-rounds:${universeId}`;
+    const cached = this.cache.get(cacheKey) as Promise<Item[]> | undefined;
+    if (cached) return cached;
+    const load = supabaseLoader.loadRoundsWithItems(refs.map(ref => ref.chapterId), true).then(rounds =>
+      refs.flatMap(ref => this.wordRushItems(rounds.filter(round => round.chapters?.id === ref.chapterId), ref.themeId)));
+    this.cache.set(cacheKey, load);
+    load.catch(() => { if (this.cache.get(cacheKey) === load) this.cache.delete(cacheKey); });
+    return load;
   }
 
   // Helper method to load a single chapter file
@@ -612,72 +490,7 @@ class JSONLoader {
 
   // Load ALL items from ALL chapters of a theme (for chaotic planet mode)
   async loadAllThemeItems(universeId: string, themeId: string, chapterIds: string[]): Promise<Item[]> {
-    const cacheKey = `all-items:${universeId}:${themeId}`;
-    if (this.cache.has(cacheKey)) {
-      return this.cache.get(cacheKey);
-    }
-
-    try {
-      console.log(`📦 [JSONLoader] Loading ALL items from theme ${themeId} (${chapterIds.length} chapters)...`);
-      
-      // Load all chapters in parallel (works for both JSON and Supabase)
-      const chapterPromises = chapterIds.map(chapterId => 
-        this.loadChapter(universeId, themeId, chapterId)
-      );
-      
-      const chaptersItems = await Promise.all(chapterPromises);
-      
-      // Flatten all items into one array
-      const allItems = chaptersItems.flat();
-      
-      console.log(`✅ [JSONLoader] Loaded ${allItems.length} total items from ${chapterIds.length} chapters`);
-      
-      this.cache.set(cacheKey, allItems);
-      return allItems;
-    } catch (error) {
-      console.error(`❌ [JSONLoader] Failed to load all theme items (universe: ${universeId}, theme: ${themeId}):`, error instanceof Error ? error.message : error);
-      return [];
-    }
-  }
-
-  /**
-   * 🚀 ULTRA-PERFORMANCE: Load ONLY level stats for GalaxyLayout
-   * Instead of loading all items (74 items just to count levels!), 
-   * we use an aggregat query to get: maxLevel, levelCount, roundCount per chapter
-   * 
-   * @param universeId Universe ID
-   * @returns Map of chapterId -> { maxLevel, levelCount, roundCount }
-   */
-  async loadChapterLevelStats(universeId: string): Promise<Map<string, { maxLevel: number; levelCount: number; roundCount: number }>> {
-    // Feature flag check
-    if (import.meta.env.VITE_USE_SUPABASE_CONTENT !== 'true') {
-      console.log(`📊 [JSONLoader] Level stats not available in JSON mode (use Supabase)`);
-      return new Map();
-    }
-    
-    const cacheKey = `levelStats:${universeId}:supabase`;
-    if (this.cache.has(cacheKey)) {
-      console.log(`📊 [JSONLoader] Using cached level stats for ${universeId}`);
-      return this.cache.get(cacheKey);
-    }
-    
-    try {
-      // Get universe UUID first
-      const universeRow = await supabaseLoader.loadUniverse(universeId);
-      if (!universeRow) {
-        console.error(`❌ [JSONLoader] Universe ${universeId} not found`);
-        return new Map();
-      }
-      
-      // Load aggregat stats (1 query!)
-      const stats = await supabaseLoader.loadChapterLevelStatsForUniverse(universeRow.uuid);
-      
-      this.cache.set(cacheKey, stats);
-      return stats;
-    } catch (error) {
-      console.error(`❌ [JSONLoader] Failed to load level stats:`, error);
-      return new Map();
-    }
+    return this.loadChapters(universeId, chapterIds.map(chapterId => ({ themeId, chapterId })));
   }
 
   invalidateChapterCache(universeId: string, themeId: string, chapterId: string): void {
@@ -685,36 +498,40 @@ class JSONLoader {
       this.cache.delete(`chapter:${universeId}:${themeId}:${chapterId}:${published}:json`);
       this.cache.delete(`chapter:${universeId}:${themeId}:${chapterId}:${published}:supabase`);
     }
-    this.cache.delete(`all-items:${universeId}:${themeId}`);
+    this.chapterLoads.delete(`chapter:${universeId}:${themeId}:${chapterId}:false:supabase`);
+    this.cache.delete(`free-rounds:${universeId}`);
   }
 
   /** Remember the chapter the editor just saved, so the next open does not refetch it. */
-  primeChapterCache(universeId: string, themeId: string, chapterId: string, items: Item[], filterPublished = false): void {
-    const source = import.meta.env.VITE_USE_SUPABASE_CONTENT === 'true' ? 'supabase' : 'json';
-    this.cache.set(`chapter:${universeId}:${themeId}:${chapterId}:${filterPublished}:${source}`, items);
-    this.cache.delete(`all-items:${universeId}:${themeId}`);
+  primeChapterCache(universeId: string, themeId: string, chapterId: string, items: Item[]): void {
+    this.invalidateChapterCache(universeId, themeId, chapterId);
+    this.cache.set(`chapter:${universeId}:${themeId}:${chapterId}:false:${fromSupabase() ? 'supabase' : 'json'}`, items);
   }
 
   // Clear cache
   clearCache(): void {
     this.cache.clear();
+    this.galaxyLoads.clear();
+    this.chapterLoads.clear();
+  }
+
+  private dropGalaxyView(universeId: string): void {
+    this.galaxyLoads.delete(universeId);
+    this.cache.delete(`galaxy-view:${universeId}`);
+    this.cache.delete(`free-rounds:${universeId}`);
   }
 
   // Invalidate cache for a specific universe
   invalidateUniverseCache(universeId: string): void {
-    const supabaseKey = `universe:${universeId}:supabase`;
-    const jsonKey = `universe:${universeId}:json`;
-    this.cache.delete(supabaseKey);
-    this.cache.delete(jsonKey);
+    this.dropGalaxyView(universeId);
+    this.cache.delete(`universe:${universeId}:json`);
     console.log(`🗑️ [JSONLoader] Invalidated cache for universe: ${universeId}`);
   }
 
   // Invalidate cache for a specific theme
   invalidateThemeCache(universeId: string, themeId: string): void {
-    const supabaseKey = `theme:${universeId}:${themeId}:supabase`;
-    const jsonKey = `theme:${universeId}:${themeId}:json`;
-    this.cache.delete(supabaseKey);
-    this.cache.delete(jsonKey);
+    this.dropGalaxyView(universeId);
+    this.cache.delete(`theme:${universeId}:${themeId}:json`);
     console.log(`🗑️ [JSONLoader] Invalidated cache for theme: ${universeId}/${themeId}`);
   }
 }

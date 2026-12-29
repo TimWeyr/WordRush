@@ -98,8 +98,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   
   // The animation loop owns the position. React only needs the selected data.
   const orbit = useRef(new OrbitMotion());
-  const [guestItems, setGuestItems] = useState<Item[]>([]);
-  const { progress, player } = useOrbitProgress(selectedUniverse?.id, undefined, false, guestItems);
+  const { progress, player } = useOrbitProgress(selectedUniverse?.id, undefined);
   const [origins, setOrigins] = useState<Origins>();
   function openStats() {
     setShowUniverseConfirmation(false);
@@ -203,46 +202,8 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
       mode: 'lernmodus'
     };
     localStorage.setItem('wordrush_lastSelection', JSON.stringify(selection));
-    
-    // 🚀 BACKGROUND PRELOAD: Cache all theme items for instant Planet View
-    // This runs async without blocking UI
-    setGuestItems([]);
-    void preloadThemeItems(universeId, loadedThemes).then(items => {
-      if (request === requestId.current) setGuestItems(items);
-    });
   };
-  
-  /**
-   * Preload all items for all themes in background
-   * This caches the data so Planet View is instant
-   */
-  const preloadThemeItems = async (universeId: string, themes: Theme[]) => {
-    console.log(`🔄 [Preload] Starting background preload for ${themes.length} themes...`);
-    console.time('⏱️ Background preload');
-    
-    const preloadPromises = themes.map(async (theme) => {
-      try {
-        const items: Item[] = [];
-        for (const chapterId of Object.keys(theme.chapters)) {
-          const chapterItems = await jsonLoader.loadChapter(universeId, theme.id, chapterId);
-          items.push(...chapterItems);
-        }
-        console.log(`✅ [Preload] Cached ${items.length} items for theme ${theme.id}`);
-        return { themeId: theme.id, items };
-      } catch (error) {
-        console.warn(`⚠️ [Preload] Failed to cache theme ${theme.id}:`, error);
-        return { themeId: theme.id, items: [] };
-      }
-    });
-    
-    // Wait for all preloads (but don't block UI)
-    const result = await Promise.all(preloadPromises);
-    console.timeEnd('⏱️ Background preload');
-    return result.flatMap(r => r.items);
-  };
-  
 
-  
   // ============================================================================
   // SUN CLICK HANDLER (Universe Chaotic Mode)
   // ============================================================================
@@ -253,26 +214,19 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     // Calculate stats: count all chapters and items
     console.log('🌟 Sun clicked! Calculating universe stats...');
     
-    let totalChapters = 0;
-    let totalItems = 0;
-    let totalFreeTierItems = 0;
-    
-    for (const theme of themes) {
-      const chapterIds = Object.keys(theme.chapters);
-      totalChapters += chapterIds.length;
-      
-      // Load items for each chapter to count them
-      for (const chapterId of chapterIds) {
-        try {
-          const items = (await jsonLoader.loadChapter(selectedUniverse.id, theme.id, chapterId))
-            .filter(item => item.published !== false && (item.correct.length || item.distractors.length));
-          totalItems += items.length;
-          totalFreeTierItems += items.filter(item => item.freeTier).length;
-        } catch (error) {
-          console.warn(`Failed to load chapter ${chapterId}:`, error);
-        }
-      }
+    const totalChapters = themes.reduce((sum, theme) => sum + Object.keys(theme.chapters).length, 0);
+    let items: Item[];
+    try {
+      items = await jsonLoader.loadChapters(selectedUniverse.id, themes.flatMap(theme =>
+        Object.keys(theme.chapters).map(chapterId => ({ themeId: theme.id, chapterId }))));
+    } catch (error) {
+      console.error('Failed to load universe rounds:', error);
+      setGalaxyError(error instanceof Error ? error.message : 'Die Runden konnten nicht geladen werden.');
+      return;
     }
+    items = items.filter(item => item.published !== false && (item.correct.length || item.distractors.length));
+    const totalItems = items.length;
+    const totalFreeTierItems = items.filter(item => item.freeTier).length;
     
     console.log(`📊 Universe stats: ${themes.length} themes, ${totalChapters} chapters, ${totalItems} items (${totalFreeTierItems} freeTier)`);
     

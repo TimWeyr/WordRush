@@ -3,7 +3,7 @@
 // Supports both JSON files and Supabase database (via feature flag)
 
 import type { Universe, Theme, Item } from '@/types/content.types';
-import { supabaseLoader, type RoundWithItems } from '@/infra/utils/SupabaseLoader';
+import { supabaseLoader, type ChapterKey, type RoundWithItems } from '@/infra/utils/SupabaseLoader';
 import { 
   transformRoundsToItems, 
   transformUniverseRow, 
@@ -20,6 +20,8 @@ const fromSupabase = () => import.meta.env.VITE_USE_SUPABASE_CONTENT === 'true';
 
 class JSONLoader {
   private cache: Map<string, any> = new Map();
+  // Filled by the galaxy query. Rounds are looked up by chapter UUID.
+  private readonly chapterUuids = new Map<string, string>();
   // Requests on their way. An invalidation drops the entry, so a late answer never lands in the cache.
   private readonly galaxyLoads = new Map<string, Promise<GalaxyView>>();
   private readonly chapterLoads = new Map<string, Promise<Map<string, Item[]>>>();
@@ -307,6 +309,7 @@ class JSONLoader {
       for (const row of chaptersByTheme.get(themeRow.uuid) ?? []) {
         if (!row.id) continue;
         chaptersMap[row.id] = transformChapterRow(row);
+        this.chapterUuids.set(row.id, row.uuid);
       }
       return transformThemeRow(themeRow, chaptersMap);
     });
@@ -417,7 +420,7 @@ class JSONLoader {
     const keyOf = (ref: ChapterRef) => `chapter:${universeId}:${ref.themeId}:${ref.chapterId}:false:supabase`;
     const missing = refs.filter(ref => !this.cache.has(keyOf(ref)) && !this.chapterLoads.has(keyOf(ref)));
     if (missing.length > 0) {
-      const load = this.fetchChapters(missing, keyOf);
+      const load = this.fetchChapters(universeId, missing, keyOf);
       for (const ref of missing) this.chapterLoads.set(keyOf(ref), load);
       const settle = (loaded?: Map<string, Item[]>) => {
         for (const key of missing.map(keyOf)) {
@@ -437,10 +440,19 @@ class JSONLoader {
     return chapters.flat();
   }
 
-  private async fetchChapters(refs: ChapterRef[], keyOf: (ref: ChapterRef) => string): Promise<Map<string, Item[]>> {
-    const rounds = await supabaseLoader.loadRoundsWithItems(refs.map(ref => ref.chapterId));
+  private async fetchChapters(universeId: string, refs: ChapterRef[], keyOf: (ref: ChapterRef) => string): Promise<Map<string, Item[]>> {
+    const view = await this.loadGalaxyView(universeId);
+    if (!view.ok) throw new Error(view.error);
+    const rounds = await supabaseLoader.loadRoundsWithItems(this.chapterKeys(refs));
     return new Map(refs.map(ref => [keyOf(ref), this.wordRushItems(
-      rounds.filter(round => round.chapters?.id === ref.chapterId), ref.themeId)]));
+      rounds.filter(round => round.chapters.id === ref.chapterId), ref.themeId)]));
+  }
+
+  private chapterKeys(refs: ChapterRef[]): ChapterKey[] {
+    return refs.flatMap(({ chapterId: id }) => {
+      const uuid = this.chapterUuids.get(id);
+      return uuid ? [{ id, uuid }] : [];
+    });
   }
 
   private wordRushItems(rounds: RoundWithItems[], themeId: string): Item[] {
@@ -460,8 +472,8 @@ class JSONLoader {
     const cacheKey = `free-rounds:${universeId}`;
     const cached = this.cache.get(cacheKey) as Promise<Item[]> | undefined;
     if (cached) return cached;
-    const load = supabaseLoader.loadRoundsWithItems(refs.map(ref => ref.chapterId), true).then(rounds =>
-      refs.flatMap(ref => this.wordRushItems(rounds.filter(round => round.chapters?.id === ref.chapterId), ref.themeId)));
+    const load = supabaseLoader.loadRoundsWithItems(this.chapterKeys(refs), true).then(rounds =>
+      refs.flatMap(ref => this.wordRushItems(rounds.filter(round => round.chapters.id === ref.chapterId), ref.themeId)));
     this.cache.set(cacheKey, load);
     load.catch(() => { if (this.cache.get(cacheKey) === load) this.cache.delete(cacheKey); });
     return load;

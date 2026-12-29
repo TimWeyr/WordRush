@@ -9,7 +9,7 @@ vi.mock('@/infra/utils/SupabaseLoader', () => ({
     loadRoundsWithItems: (...args: unknown[]) => loadRoundsWithItems(...args),
     loadUniverseRowResult: (...args: unknown[]) => loadUniverseRowResult(...args),
     loadThemeRowsResult: async () => ({ ok: true, data: [{ id: 't', uuid: 't-uuid', name: 'T' }] }),
-    loadChapterRowsResult: async () => ({ ok: true, data: ['a', 'b'].map(id => ({ id, themes_uuid: 't-uuid' })) }),
+    loadChapterRowsResult: async () => ({ ok: true, data: ['a', 'b', 'empty'].map(id => ({ id, uuid: id + '-uuid', themes_uuid: 't-uuid' })) }),
   },
 }));
 
@@ -26,6 +26,7 @@ function round(chapter: string, id: string, extra: Partial<RoundWithItems> = {})
     ...extra,
   } as RoundWithItems;
 }
+const keys = (...chapterIds: string[]) => chapterIds.map(id => ({ id, uuid: id + '-uuid' }));
 const refs = ['a', 'b'].map(chapterId => ({ themeId: 't', chapterId }));
 const ids = (items: { id: string }[]) => items.map(item => item.id);
 
@@ -43,15 +44,15 @@ describe('chapter loading from Supabase', () => {
     expect(ids(await jsonLoader.loadChapters('u', all))).toEqual(['a1', 'b1']);
     await jsonLoader.loadChapters('u', all);
     await jsonLoader.loadChapter('u', 't', 'empty');
-    expect(loadRoundsWithItems.mock.calls).toEqual([[['a', 'b', 'empty']]]);
+    expect(loadRoundsWithItems.mock.calls).toEqual([[keys('a', 'b', 'empty')]]);
   });
 
   it('shares a running load and only asks for what is missing', async () => {
-    loadRoundsWithItems.mockImplementation(async (wanted: string[]) => wanted.map(id => round(id, id + '1')));
+    loadRoundsWithItems.mockImplementation(async (wanted: { id: string }[]) => wanted.map(({ id }) => round(id, id + '1')));
     const [one, both] = await Promise.all([jsonLoader.loadChapter('u', 't', 'a'), jsonLoader.loadChapters('u', refs)]);
     expect(ids(one)).toEqual(['a1']);
     expect(ids(both)).toEqual(['a1', 'b1']);
-    expect(loadRoundsWithItems.mock.calls).toEqual([[['a']], [['b']]]);
+    expect(loadRoundsWithItems.mock.calls).toEqual([[keys('a')], [keys('b')]]);
   });
 
   it('reports a database error once, does not cache it, and recovers', async () => {
@@ -66,6 +67,7 @@ describe('chapter loading from Supabase', () => {
     let finish!: (rounds: RoundWithItems[]) => void;
     loadRoundsWithItems.mockReturnValue(new Promise(resolve => { finish = resolve; }));
     const old = jsonLoader.loadChapter('u', 't', 'a');
+    await vi.waitFor(() => expect(loadRoundsWithItems).toHaveBeenCalled());
     jsonLoader.primeChapterCache('u', 't', 'a', []);
     finish([round('a', 'old')]);
     expect(ids(await old)).toEqual(['old']);
@@ -76,7 +78,7 @@ describe('chapter loading from Supabase', () => {
     loadRoundsWithItems.mockResolvedValue([round('b', 'b1', { free_tier: true })]);
     const [first] = await Promise.all([jsonLoader.loadFreeRounds('u'), jsonLoader.loadFreeRounds('u')]);
     expect(ids(first)).toEqual(['b1']);
-    expect(loadRoundsWithItems.mock.calls).toEqual([[['a', 'b'], true]]);
+    expect(loadRoundsWithItems.mock.calls).toEqual([[keys('a', 'b', 'empty'), true]]);
     jsonLoader.invalidateChapterCache('u', 't', 'a');
     await jsonLoader.loadFreeRounds('u');
     expect(loadRoundsWithItems).toHaveBeenCalledTimes(2);

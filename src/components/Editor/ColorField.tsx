@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { colorInputValue } from './colorStudio';
 
 interface ColorFieldProps {
@@ -9,25 +10,41 @@ interface ColorFieldProps {
 }
 
 export function ColorField({ label, value, origin, onChange, onReset }: ColorFieldProps) {
+  const inputId = useId();
   const picker = colorInputValue(value);
+  const canReset = Boolean(onReset && origin === 'eigen');
+
   return (
     <div className="editor-form-group editor-color-field">
       <div className="editor-color-field-label">
-        <label className="editor-form-label">{label}</label>
-        {origin && onReset ? (
-          <button type="button" className={`editor-origin${origin === 'eigen' ? ' editor-origin--own' : ''}`} onClick={onReset}>
-            {origin}
-          </button>
+        <label htmlFor={inputId} className="editor-form-label">{label}</label>
+        {origin ? (
+          canReset ? (
+            <button
+              type="button"
+              className="editor-origin editor-origin--own"
+              onClick={onReset}
+              title="Auf geerbte Farbe zurücksetzen"
+              aria-label={`${label} auf geerbte Farbe zurücksetzen`}
+            >
+              ↺ {origin}
+            </button>
+          ) : (
+            <span className="editor-origin" title={`Geerbt von ${origin}`}>
+              {origin}
+            </span>
+          )
         ) : null}
       </div>
       <div className="editor-color-field-row">
         <input
           type="color"
           value={picker}
-          aria-label={label}
+          aria-label={`${label} (Farbwähler)`}
           onChange={event => onChange(event.target.value)}
         />
         <input
+          id={inputId}
           type="text"
           className="editor-form-input"
           value={value}

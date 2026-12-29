@@ -586,18 +586,21 @@ export function EditorSidebar({
           type={showAddDialog}
           universeId={selectedUniverse?.id}
           themeId={selectedTheme?.id}
+          existingIds={
+            showAddDialog === 'universe'
+              ? universes.map(u => u.id)
+              : showAddDialog === 'theme'
+                ? themes
+                : chapters
+          }
           onAdd={(data) => {
-            console.log('📝 New data:', data);
-            
-            // Call the appropriate create handler
             if (showAddDialog === 'universe') {
-              onCreateUniverse(data);
+              onCreateUniverse(data as Universe);
             } else if (showAddDialog === 'theme') {
-              onCreateTheme(data);
+              onCreateTheme(data as Theme);
             } else if (showAddDialog === 'chapter') {
-              onCreateChapter(data);
+              onCreateChapter(data as ChapterConfig & { id: string });
             }
-            
             setShowAddDialog(null);
           }}
           onCancel={() => setShowAddDialog(null)}

@@ -17,6 +17,8 @@ import { jsonWriter } from '@/infra/utils/JSONWriter';
 import type { Universe, Theme, Item, ChapterConfig } from '@/types/content.types';
 import { setByPath } from './setByPath';
 import { roleColors } from './colorStudio';
+import { validateItems } from './editorValidation';
+import { safeGetStorage, safeSetStorage } from './editorStorage';
 import './Editor.css';
 
 function dirtyItemIds(baseline: Map<string, Item>, current: readonly Item[]): Item[] {
@@ -72,13 +74,9 @@ function EditorLayoutContent() {
   const [playReloadKey, setPlayReloadKey] = useState(0);
   const [hitFlash, setHitFlash] = useState<{ word: string; kind: 'correct' | 'distractor' } | null>(null);
   const [pickedHit, setPickedHit] = useState<{ word: string; kind: 'correct' | 'distractor' } | null>(null);
-  const [colorSuit, setColorSuit] = useState<'author' | 'play'>(() => {
-    try {
-      return localStorage.getItem('editorColorSuit') === 'play' ? 'play' : 'author';
-    } catch {
-      return 'author';
-    }
-  });
+  const [colorSuit, setColorSuit] = useState<'author' | 'play'>(() =>
+    safeGetStorage('editorColorSuit') === 'play' ? 'play' : 'author'
+  );
   const baselineRef = useRef<Map<string, Item>>(new Map());
   const draftSink = useRef<Item[]>([]);
   const savingRef = useRef(false);
@@ -97,32 +95,8 @@ function EditorLayoutContent() {
 
   const validationSummary = useMemo(() => {
     if (!selectedChapter || items.length === 0) return { errors: 0, warnings: 0 };
-    let errors = 0;
-    let warnings = 0;
-    const idCounts = new Map<string, number>();
-    for (const item of items) {
-      idCounts.set(item.id, (idCounts.get(item.id) ?? 0) + 1);
-    }
-    idCounts.forEach(count => {
-      if (count > 1) errors += 1;
-    });
-    for (const item of items) {
-      if (!item.id?.trim()) errors += 1;
-      if (!item.base?.word?.trim()) errors += 1;
-      if ((item.base?.context ?? '').length > 60) warnings += 1;
-      if ((item.correct?.length ?? 0) === 0) errors += 1;
-      for (const c of item.correct ?? []) {
-        if (!c.entry?.word?.trim()) errors += 1;
-        if ((c.context ?? '').length > 60) warnings += 1;
-      }
-      if ((item.distractors?.length ?? 0) < 2) warnings += 1;
-      for (const d of item.distractors ?? []) {
-        if (!d.entry?.word?.trim()) errors += 1;
-        if ((d.context ?? '').length > 60) warnings += 1;
-      }
-      if (!item.base?.visual?.color) warnings += 1;
-    }
-    return { errors, warnings };
+    const { errorCount, warningCount } = validateItems(items);
+    return { errors: errorCount, warnings: warningCount };
   }, [selectedChapter, items]);
 
   /** Mobile: hide header + sidebar while scrolling down in the main editor for more vertical space */
@@ -831,11 +805,7 @@ function EditorLayoutContent() {
           colorSuit={colorSuit}
           onColorSuit={(suit) => {
             setColorSuit(suit);
-            try {
-              localStorage.setItem('editorColorSuit', suit);
-            } catch {
-              /* ignore restricted storage */
-            }
+            safeSetStorage('editorColorSuit', suit);
           }}
         />
 

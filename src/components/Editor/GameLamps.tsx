@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 interface GameLampsProps {
   value: 'sw' | 's' | 'w';
   onChange: (value: 'sw' | 's' | 'w') => void;
@@ -5,6 +7,8 @@ interface GameLampsProps {
 
 /** Two lamps. Both on is `sw`, one lamp is `s` or `w`. Both off is refused. */
 export function GameLamps({ value, onChange }: GameLampsProps) {
+  const [refuse, setRefuse] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
   const streets = value === 'sw' || value === 's';
   const rush = value === 'sw' || value === 'w';
 
@@ -12,17 +16,22 @@ export function GameLamps({ value, onChange }: GameLampsProps) {
     const nextStreets = which === 's' ? !streets : streets;
     const nextRush = which === 'w' ? !rush : rush;
     if (!nextStreets && !nextRush) {
-      const row = document.querySelector('.editor-lamps');
-      row?.classList.remove('editor-lamps--refuse');
-      void (row as HTMLElement | null)?.offsetWidth;
-      row?.classList.add('editor-lamps--refuse');
+      setRefuse(false);
+      window.requestAnimationFrame(() => setRefuse(true));
+      setStatusMessage('Mindestens ein Spiel muss aktiv bleiben.');
       return;
     }
+    setStatusMessage('');
     onChange(nextStreets && nextRush ? 'sw' : nextStreets ? 's' : 'w');
   };
 
   return (
-    <div className="editor-lamps" role="group" aria-label="Welche Spiele diese Runde nutzen">
+    <div
+      className={`editor-lamps${refuse ? ' editor-lamps--refuse' : ''}`}
+      role="group"
+      aria-label="Welche Spiele diese Runde nutzen"
+      onAnimationEnd={() => setRefuse(false)}
+    >
       <button
         type="button"
         className={`editor-lamp${streets ? ' editor-lamp--on editor-lamp--streets' : ''}`}
@@ -41,6 +50,11 @@ export function GameLamps({ value, onChange }: GameLampsProps) {
         <span className="editor-lamp-bulb" aria-hidden="true" />
         WordRush
       </button>
+      {statusMessage ? (
+        <span role="status" aria-live="polite" style={{ fontSize: '0.75rem', color: '#ffe082', alignSelf: 'center' }}>
+          {statusMessage}
+        </span>
+      ) : null}
     </div>
   );
 }

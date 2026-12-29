@@ -1,3 +1,5 @@
+import { useEffect, useEffectEvent, useRef } from 'react';
+
 interface PlayDockProps {
   url: string;
   reloadKey?: number;
@@ -8,6 +10,51 @@ interface PlayDockProps {
 }
 
 export function PlayDock({ url, reloadKey = 0, hit, onClose, onReload, onSampleSky }: PlayDockProps) {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  const handleClose = useEffectEvent(() => {
+    onClose();
+  });
+
+  useEffect(() => {
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+    let detachKey: (() => void) | null = null;
+
+    const attach = () => {
+      detachKey?.();
+      detachKey = null;
+      try {
+        const win = iframe.contentWindow;
+        if (!win) return;
+        const onKey = (event: KeyboardEvent) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            handleClose();
+          }
+        };
+        win.addEventListener('keydown', onKey);
+        detachKey = () => {
+          try {
+            win.removeEventListener('keydown', onKey);
+          } catch {
+            /* ignore unloaded iframe */
+          }
+        };
+      } catch {
+        /* cross-origin safety fallback */
+      }
+    };
+
+    iframe.addEventListener('load', attach);
+    attach();
+
+    return () => {
+      iframe.removeEventListener('load', attach);
+      detachKey?.();
+    };
+  }, [reloadKey, url]);
+
   return (
     <aside className="editor-play-dock" aria-label="Spielvorschau">
       <div className="editor-play-dock-bar">
@@ -43,7 +90,13 @@ export function PlayDock({ url, reloadKey = 0, hit, onClose, onReload, onSampleS
           ×
         </button>
       </div>
-      <iframe key={reloadKey} title="WordRush Vorschau" src={url} className="editor-play-frame" />
+      <iframe
+        ref={iframeRef}
+        key={reloadKey}
+        title="WordRush Vorschau"
+        src={url}
+        className="editor-play-frame"
+      />
     </aside>
   );
 }

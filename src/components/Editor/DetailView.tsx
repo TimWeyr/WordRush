@@ -541,7 +541,7 @@ export function DetailView({
 
     return (
       <div style={stickyContainerStyle}>
-      <div style={toolbarStyle}>
+      <div style={toolbarStyle} role="toolbar" aria-label="Textformatierung">
         {btn('B', 'bold', 'Fett (**...**) | Strg+B', 'Fett')}
         {btn(<em>I</em>, 'italic', 'Kursiv (*...*) | Strg+I', 'Kursiv')}
         {btn('{ }', 'gap', 'Lückentext ({...}) | Strg+G', 'Lückentext')}
@@ -1173,6 +1173,11 @@ export function DetailView({
     );
   };
 
+  const handleContextFieldBlur = (refKey: string, event: React.FocusEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setActiveContextRefKey((current) => (current === refKey ? '' : current));
+  };
+
   if (!localItem) {
     return (
       <div style={{ 
@@ -1180,9 +1185,9 @@ export function DetailView({
         textAlign: 'center', 
         color: 'rgba(255, 255, 255, 0.5)' 
       }}>
-        <h2>Item not found</h2>
-        <button className="editor-button primary" onClick={onBack}>
-          ← Back to Table View
+        <h2>Runde nicht gefunden</h2>
+        <button type="button" className="editor-button primary" onClick={onBack}>
+          ← Zurück zur Tabelle
         </button>
       </div>
     );
@@ -1330,7 +1335,10 @@ export function DetailView({
           </select>
         </div>
         <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.75rem' }}>
-          <div style={{ position: 'relative', flex: 1 }}>
+          <div
+            style={{ position: 'relative', flex: 1 }}
+            onBlur={(e) => handleContextFieldBlur('baseContext', e)}
+          >
             {renderContextToolbar('baseContext', 'base.context')}
             {contextViewMode === 'raw' ? (
               <textarea
@@ -1339,9 +1347,6 @@ export function DetailView({
                 onChange={(e) => handleFieldChange('base.context', e.target.value)}
                 onFocus={() => {
                   setActiveContextRefKey('baseContext');
-                }}
-                onBlur={() => {
-                  if (activeContextRefKey === 'baseContext') setActiveContextRefKey('');
                 }}
                 onKeyDown={(e) => handleContextKeyDown(e, 'base.context', localItem.base.context || '')}
                 onInput={(e) => autoResizeTextarea(e.currentTarget)}
@@ -1487,7 +1492,10 @@ export function DetailView({
                   />
                 </div>
                 <div className="editor-detail-entry-row">
-                  <div style={{ position: 'relative', flex: 1 }}>
+                  <div
+                    style={{ position: 'relative', flex: 1 }}
+                    onBlur={(e) => handleContextFieldBlur(`correct-${index}`, e)}
+                  >
                     {renderContextToolbar(`correct-${index}`, `correct[${index}].context`)}
                     {contextViewMode === 'raw' ? (
                       <textarea
@@ -1496,9 +1504,6 @@ export function DetailView({
                         onChange={(e) => handleFieldChange(`correct[${index}].context`, e.target.value)}
                         onFocus={() => {
                           setActiveContextRefKey(`correct-${index}`);
-                        }}
-                        onBlur={() => {
-                          if (activeContextRefKey === `correct-${index}`) setActiveContextRefKey('');
                         }}
                         onKeyDown={(e) => handleContextKeyDown(e, `correct[${index}].context`, correct.context || '')}
                         onInput={(e) => autoResizeTextarea(e.currentTarget)}
@@ -1694,7 +1699,10 @@ export function DetailView({
                         )}
                       </div>
                     </div>
-                    <div style={{ position: 'relative', marginBottom: '0.5rem' }}>
+                    <div
+                      style={{ position: 'relative', marginBottom: '0.5rem' }}
+                      onBlur={(e) => handleContextFieldBlur(`correct-${index}-details`, e)}
+                    >
                       {renderContextToolbar(`correct-${index}-details`, `correct[${index}].details`)}
                       {contextViewMode === 'raw' ? (
                         <textarea
@@ -1702,9 +1710,6 @@ export function DetailView({
                           value={correct.details || ''}
                           onChange={(e) => handleFieldChange(`correct[${index}].details`, e.target.value)}
                           onFocus={() => setActiveContextRefKey(`correct-${index}-details`)}
-                          onBlur={() => {
-                            if (activeContextRefKey === `correct-${index}-details`) setActiveContextRefKey('');
-                          }}
                           onKeyDown={(e) =>
                             handleContextKeyDown(e, `correct[${index}].details`, correct.details || '')
                           }
@@ -1776,11 +1781,12 @@ export function DetailView({
           </div>
         ))}
         <button
+          type="button"
           className="editor-button small primary"
           onClick={handleAddCorrect}
           style={{ padding: '0.4rem 0.8rem', marginTop: '0.25rem' }}
         >
-          + Add
+          + Antwort hinzufügen
         </button>
       </div>
 
@@ -1876,7 +1882,10 @@ export function DetailView({
                   />
                 </div>
                 <div className="editor-detail-entry-row">
-                  <div style={{ position: 'relative', flex: 1 }}>
+                  <div
+                    style={{ position: 'relative', flex: 1 }}
+                    onBlur={(e) => handleContextFieldBlur(`distractor-${index}`, e)}
+                  >
                     {renderContextToolbar(`distractor-${index}`, `distractors[${index}].context`)}
                     {contextViewMode === 'raw' ? (
                       <textarea
@@ -1885,9 +1894,6 @@ export function DetailView({
                         onChange={(e) => handleFieldChange(`distractors[${index}].context`, e.target.value)}
                         onFocus={() => {
                           setActiveContextRefKey(`distractor-${index}`);
-                        }}
-                        onBlur={() => {
-                          if (activeContextRefKey === `distractor-${index}`) setActiveContextRefKey('');
                         }}
                         onKeyDown={(e) => handleContextKeyDown(e, `distractors[${index}].context`, distractor.context || '')}
                         onInput={(e) => autoResizeTextarea(e.currentTarget)}
@@ -2006,7 +2012,10 @@ export function DetailView({
                         )}
                       </div>
                     </div>
-                    <div style={{ position: 'relative', marginBottom: '0.5rem' }}>
+                    <div
+                      style={{ position: 'relative', marginBottom: '0.5rem' }}
+                      onBlur={(e) => handleContextFieldBlur(`distractor-${index}-details`, e)}
+                    >
                       {renderContextToolbar(`distractor-${index}-details`, `distractors[${index}].details`)}
                       {contextViewMode === 'raw' ? (
                         <textarea
@@ -2014,9 +2023,6 @@ export function DetailView({
                           value={distractor.details || ''}
                           onChange={(e) => handleFieldChange(`distractors[${index}].details`, e.target.value)}
                           onFocus={() => setActiveContextRefKey(`distractor-${index}-details`)}
-                          onBlur={() => {
-                            if (activeContextRefKey === `distractor-${index}-details`) setActiveContextRefKey('');
-                          }}
                           onKeyDown={(e) =>
                             handleContextKeyDown(e, `distractors[${index}].details`, distractor.details || '')
                           }
@@ -2088,11 +2094,12 @@ export function DetailView({
           </div>
         ))}
         <button
+          type="button"
           className="editor-button small primary"
           onClick={handleAddDistractor}
           style={{ padding: '0.4rem 0.8rem', marginTop: '0.25rem' }}
         >
-          + Add
+          + Ablenker hinzufügen
         </button>
       </div>
 

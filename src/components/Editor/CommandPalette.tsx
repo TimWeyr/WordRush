@@ -16,6 +16,7 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const listId = useId();
 
   const allMatches = useMemo(() => {
@@ -31,7 +32,11 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
   const matches = useMemo(() => allMatches.slice(0, 12), [allMatches]);
 
   useEffect(() => {
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     inputRef.current?.focus();
+    return () => {
+      previouslyFocused?.focus();
+    };
   }, []);
 
   useEffect(() => {
@@ -47,11 +52,28 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
   return (
     <div className="editor-palette-backdrop" data-editor-palette onMouseDown={onClose}>
       <div
+        ref={dialogRef}
         className="editor-palette"
         role="dialog"
         aria-modal="true"
         aria-label="Befehlspalette"
         onMouseDown={event => event.stopPropagation()}
+        onKeyDown={event => {
+          if (event.key !== 'Tab') return;
+          const focusables = dialogRef.current?.querySelectorAll<HTMLElement>(
+            'input, button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          );
+          if (!focusables || focusables.length === 0) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }}
       >
         <input
           ref={inputRef}

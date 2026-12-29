@@ -2,6 +2,14 @@
 
 /* Main Layout */
 .editor-layout {
+  --editor-z-table-head: 10;
+  --editor-z-sticky: 25;
+  --editor-z-dock: 40;
+  --editor-z-play-dock: 50;
+  --editor-z-drawer: 60;
+  --editor-z-header: 1000;
+  --editor-z-palette: 2500;
+  --editor-z-overlay: 10050;
   height: 100vh;
   background: linear-gradient(135deg, #0a0e1a 0%, #1a1f35 100%);
   color: #ffffff;
@@ -13,7 +21,7 @@
 .editor-header {
   position: sticky;
   top: 0;
-  z-index: 1000;
+  z-index: var(--editor-z-header);
   background: linear-gradient(135deg, var(--theme-primary, #2196F3), var(--theme-accent, #64B5F6));
   padding: 1rem 1.5rem;
   display: flex;
@@ -368,7 +376,7 @@
   border-bottom: 2px solid rgba(255, 255, 255, 0.1);
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: var(--editor-z-table-head);
   white-space: nowrap;
 }
 
@@ -581,7 +589,7 @@
 .editor-detail-sticky-bar {
   position: sticky;
   top: 0;
-  z-index: 25;
+  z-index: var(--editor-z-sticky);
   display: flex;
   flex-wrap: wrap;
   gap: 0.65rem;
@@ -749,16 +757,21 @@
 
 .editor-button:disabled,
 .editor-header-button:disabled,
-.editor-chain-chip:disabled {
+.editor-chain-chip:disabled,
+.editor-form-input:disabled,
+.editor-form-select:disabled,
+.editor-form-textarea:disabled {
   opacity: 0.45;
   cursor: not-allowed;
   transform: none;
 }
 
 .editor-layout button:focus-visible,
+.editor-layout a:focus-visible,
 .editor-layout input:focus-visible,
 .editor-layout select:focus-visible,
-.editor-layout textarea:focus-visible {
+.editor-layout textarea:focus-visible,
+.editor-layout [contenteditable="true"]:focus-visible {
   outline: 2px solid #64b5f6;
   outline-offset: 2px;
 }
@@ -768,7 +781,7 @@
   position: fixed;
   right: 1rem;
   top: 86px;
-  z-index: 60;
+  z-index: var(--editor-z-drawer);
   width: min(300px, calc(100vw - 2rem));
   background: rgba(20, 25, 44, 0.98);
   border-radius: 12px;
@@ -917,7 +930,7 @@
     min-height: 70px;
     position: sticky;
     top: 0;
-    z-index: 2000;
+    z-index: var(--editor-z-header);
   }
   
   .editor-breadcrumb {
@@ -982,7 +995,7 @@
     max-height: 520px;
     position: sticky;
     top: 0;
-    z-index: 2000;
+    z-index: var(--editor-z-header);
     overflow: hidden;
     transition:
       max-height 0.26s ease,
@@ -1071,7 +1084,7 @@
 .editor-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 10050;
+  z-index: var(--editor-z-overlay);
   background: rgba(0, 0, 0, 0.65);
   display: flex;
   align-items: center;
@@ -1358,7 +1371,7 @@
   left: 50%;
   bottom: 1.25rem;
   transform: translateX(-50%);
-  z-index: 40;
+  z-index: var(--editor-z-dock);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -1416,7 +1429,7 @@
 .editor-palette-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 2500;
+  z-index: var(--editor-z-palette);
   background: rgba(0, 0, 0, 0.45);
   display: flex;
   justify-content: center;
@@ -1464,7 +1477,7 @@
   position: fixed;
   right: 1rem;
   bottom: 1rem;
-  z-index: 50;
+  z-index: var(--editor-z-play-dock);
   width: min(440px, 92vw);
   height: 280px;
   display: flex;

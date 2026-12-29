@@ -1214,10 +1214,11 @@ export function TableView({
                             </div>
                           ))}
                           <button
+                            type="button"
                             className="editor-button small"
                             onClick={() => handleAddCorrectEntry(item.id)}
                             style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem', flexShrink: 0 }}
-                            title="Add correct entry"
+                            title="Richtige Antwort hinzufügen"
                           >
                             + ✅
                           </button>
@@ -1257,10 +1258,11 @@ export function TableView({
                             </div>
                           ))}
                           <button
+                            type="button"
                             className="editor-button small"
                             onClick={() => handleAddDistractorEntry(item.id)}
                             style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem', flexShrink: 0 }}
-                            title="Add distractor entry"
+                            title="Ablenker hinzufügen"
                           >
                             + ❌
                           </button>
@@ -1355,12 +1357,13 @@ export function TableView({
                     <tr style={{ borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
                       <td colSpan={4} style={{ background: 'rgba(76, 175, 80, 0.08)', padding: '0.3rem', textAlign: 'center' }}>
                         <button
+                          type="button"
                           className="editor-button small"
                           onClick={() => handleAddCorrectEntry(item.id)}
                           style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}
-                          title="Add correct entry"
+                          title="Richtige Antwort hinzufügen"
                         >
-                          + ✅ Add Correct
+                          + ✅ Antwort
                         </button>
                       </td>
                     </tr>
@@ -1413,12 +1416,13 @@ export function TableView({
                     <tr style={{ borderTop: '1px solid rgba(255, 255, 255, 0.05)', borderBottom: '2px solid rgba(255, 255, 255, 0.15)' }}>
                       <td colSpan={4} style={{ background: 'rgba(244, 67, 54, 0.08)', padding: '0.3rem', textAlign: 'center' }}>
                         <button
+                          type="button"
                           className="editor-button small"
                           onClick={() => handleAddDistractorEntry(item.id)}
                           style={{ padding: '0.3rem 0.8rem', fontSize: '0.8rem' }}
-                          title="Add distractor entry"
+                          title="Ablenker hinzufügen"
                         >
-                          + ❌ Add Distractor
+                          + ❌ Ablenker
                         </button>
                       </td>
                     </tr>

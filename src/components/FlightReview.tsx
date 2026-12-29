@@ -26,9 +26,10 @@ interface FlightReviewProps {
   score: number;
   finished?: boolean;
   record?: FlightRecord;
+  headline?: string;
 }
 
-export function FlightReview({ actions, score, track, finished = true, record }: FlightReviewProps) {
+export function FlightReview({ actions, score, track, finished = true, record, headline }: FlightReviewProps) {
   const [detail, setDetail] = useState(false);
   const outcome = flightOutcome(actions, finished);
   const [focus, setFocus] = useState(false);
@@ -94,7 +95,7 @@ export function FlightReview({ actions, score, track, finished = true, record }:
       {[1, 2, 3].map(n => <svg key={n} className={n <= outcome.stars ? 'won' : undefined} viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 2.2l3 6.3 6.9.9-5 4.8 1.2 6.8-6.1-3.3L5.9 21l1.2-6.8-5-4.8 6.9-.9z"/></svg>)}
     </div>}
-    <p className="fr-headline">{outcome.headline}</p>
+    <p className="fr-headline">{headline ?? outcome.headline}</p>
     <div className="fr-score"><Counter value={score} /> <small>Punkte</small></div>
     {track && goal !== undefined && <div className="fr-goal">
       {speed > 0 && <>{track.points.toLocaleString('de-DE')} Basispunkte </>}von {goal.toLocaleString('de-DE')}

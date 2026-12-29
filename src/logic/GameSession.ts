@@ -13,6 +13,9 @@ import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { Starfield } from '@/effects/Starfield';
 import { paintSpace } from '@/effects/DeepSpace';
 import { WordLayer } from '@/core/WordLayer';
+import { Boss } from '@/effects/Boss';
+import { Speaker } from '@/infra/speech';
+import { bossHealth } from '@/logic/missions';
 import { recordsForRound } from '@/logic/learningRules';
 import { flightLevel, mapObjectSpeed, mapSpawnRate, getHealthForPreset } from '@/config/gameplayPresets';
 import type { Universe, Theme, Item } from '@/types/content.types';
@@ -44,6 +47,9 @@ export interface HudSnapshot {
   review?: readonly FlightAction[];
   paused: boolean;
   pausedByContext: boolean;
+  bossDefeated?: boolean;
+  /** The word is only audible right now. */
+  listening?: boolean;
 }
 
 export interface TouchPoint {
@@ -66,6 +72,10 @@ export interface GameSessionOptions {
   wholePlanet?: boolean;
   /** A training mission or a repeat of mistakes. Not a run through the chapter. */
   training?: boolean;
+  /** Fight the planet's boss: every right decision hits it. */
+  boss?: boolean;
+  /** Hide the base word and read it aloud in this language. */
+  speech?: string;
 }
 
 function emptyHud(itemCount: number, index: number): HudSnapshot {
@@ -115,6 +125,8 @@ export class GameSession {
   private noticeMs = 0;
   private sinceSlowMs = Infinity;
   private pendingRound?: number;
+  private boss?: Boss;
+  private readonly speaker?: Speaker;
   private readonly motion = new FlightMotion();
   private motionPreference?: MediaQueryList;
   private refreshMotion = (): void => {
@@ -139,6 +151,7 @@ export class GameSession {
   constructor(options: GameSessionOptions) {
     this.options = options;
     this.history = new AnswerHistory(options.userId);
+    if (options.speech) this.speaker = new Speaker(options.speech);
     const index = startIndex(options.items, options.startItemId);
     this.hud = emptyHud(options.items.length, index);
   }
@@ -172,6 +185,7 @@ export class GameSession {
         rounds, wholePlanet, origin: this.returnOrigin });
     }
     this.stopped = true;
+    this.speaker?.stop();
     this.motionPreference?.removeEventListener?.('change', this.refreshMotion);
     this.history.stop();
     this.loop?.stop();
@@ -355,12 +369,19 @@ export class GameSession {
       universeId: universe.id,
     }, this.options.mode);
 
+    if (this.options.boss) {
+      this.boss = new Boss(bossHealth(this.options.items, gameplay.maxCorrect, gameplay.maxDistractors),
+        theme.colorAccent || '#ff9fb1');
+    }
     this.goals = remainingGoals(this.options.items, this.options.mode, gameplay.maxCorrect, gameplay.maxDistractors);
     this.hud.track = { legs: [], count: this.hud.itemCount - this.hud.currentItemIndex, points: 0, speed: 0 };
     rememberFlight(undefined);
     engine.onAction = action => {
       if (!this.hud.track || this.stopped) return;
-      if (status(action.event) === 'ok') this.motion.hit();
+      if (status(action.event) === 'ok') {
+        this.motion.hit();
+        this.boss?.hit();
+      }
       this.hud.track = advance(this.hud.track, action);
       this.emit();
     };
@@ -390,6 +411,7 @@ export class GameSession {
   private update(deltaTime: number): void {
     const engine = this.engine;
     if (!engine || this.hud.paused || this.hud.pausedByContext) return;
+    this.boss?.update(deltaTime);
     if (this.pendingRound !== undefined) {
       const index = this.pendingRound;
       this.pendingRound = undefined;
@@ -470,6 +492,7 @@ export class GameSession {
       }
       ctx.restore();
     }
+    this.boss?.paint(renderer.getContext(), renderer.getWidth(), renderer.getHeight(), strength === 0);
     const words = new WordLayer();
     for (const trail of engine.getRedirectTrails()) trail.render(renderer, words);
     for (const obj of engine.getObjects()) obj.render(renderer, words);
@@ -499,7 +522,10 @@ export class GameSession {
     const engine = this.engine;
     if (!engine) return;
     const { items } = this.options;
-    if (index >= items.length) {
+    if (index >= items.length || this.boss?.defeated) {
+      this.speaker?.stop();
+      this.hud.listening = false;
+      this.hud.bossDefeated = this.boss?.defeated;
       this.hud.finalScore = engine.getSessionScore();
       this.hud.review = engine.flightActions;
       this.hud.chapterComplete = true;
@@ -513,6 +539,7 @@ export class GameSession {
     const { theme } = this.options;
     this.scene = sceneFor(item, theme.chapters?.[item.chapter], theme.particleEffect);
     engine.loadRound(item, learningState, index === items.length - 1, index, this.scene);
+    this.announce(item);
     if (this.hud.track) {
       this.hud.track = startLeg(this.hud.track, index, engine.getSpawnSchedule().length,
         engine.roundGoal, this.goals[index + 1]);
@@ -520,6 +547,26 @@ export class GameSession {
     this.hud.currentItemIndex = index;
     this.emit();
     if (item.introText) this.showContext(item.introText);
+  }
+
+  /** Repeat the word of a listening round. */
+  replayWord(): void {
+    const item = this.options.items[this.hud.currentItemIndex];
+    if (this.hud.listening && item) this.announce(item);
+  }
+
+  private announce(item: Item): void {
+    const word = item.base.word;
+    if (!this.speaker || !this.engine || !word) return;
+    this.engine.getBase().setContent({ ...item.base, word: 'Hör genau hin …', image: undefined });
+    this.hud.listening = true;
+    this.speaker.speak(word, () => {
+      // Without a voice the round stays playable: show the word.
+      if (this.stopped || this.options.items[this.hud.currentItemIndex] !== item) return;
+      this.engine?.getBase().setContent(item.base);
+      this.hud.listening = false;
+      this.emit();
+    });
   }
 
   private onRoundComplete(roundScore: number, perfect: boolean): void {
@@ -561,6 +608,7 @@ export class GameSession {
   private onGameOver(): void {
     if (this.gameOver) return;
     this.gameOver = true;
+    this.speaker?.stop();
     this.hud.finalScore = this.hud.score;
     this.hud.review = this.engine?.flightActions;
     this.hud.gameOver = true;

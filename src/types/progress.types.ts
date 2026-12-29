@@ -61,6 +61,7 @@ export interface UISettings {
   mixModeGlobal: boolean;
   itemOrder?: 'default' | 'random' | 'worst-first-unplayed' | 'newest-first';
   gameMode?: 'lernmodus' | 'shooter'; // Default: 'shooter'
+  mission?: 'standard' | 'reverse' | 'listen'; // Chosen anew for every flight
   gameplaySettings?: GameplaySettings;
 }
 

@@ -226,6 +226,11 @@ canvas.game-canvas {
 .flight-results .flight-review {font-size:14px; font-variant-numeric:tabular-nums; margin:8px 0 16px}
 .fr-score {font-size:clamp(30px,5vh,46px); font-weight:800; letter-spacing:-.03em; color:#aff4ff; text-shadow:0 0 26px #45c5ff50}
 .fr-score small {font-size:14px; letter-spacing:0}
+.game-container .listen-button {
+  position:absolute;z-index:30;left:calc(10% + 14px);bottom:calc(40px + env(safe-area-inset-bottom));
+  display:grid;place-items:center;width:44px;height:44px;min-width:0;padding:0;border-radius:12px;
+  color:#a9f0ff;background:#1c3d60e6;border:1px solid #9ac8fc54;box-shadow:none;cursor:pointer;
+}
 .flight-results h1 {font-size:15px;font-weight:600;color:#a9c8ea;margin:0}
 .fr-stars {display:flex;justify-content:center;align-items:end;gap:8px;margin:12px 0 4px}
 .fr-stars svg {width:44px;height:44px;fill:#1c2d50;stroke:#5876a6;stroke-width:1;stroke-linejoin:round}

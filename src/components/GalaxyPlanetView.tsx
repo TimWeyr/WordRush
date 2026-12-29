@@ -28,6 +28,7 @@ import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { Settings } from './Settings';
 import { GameStartScreen } from './GameStartScreen';
+import { BossButton } from './BossButton';
 import { TrainingButton, type StartTraining } from './TrainingButton';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { GameMode } from '@/types/game.types';
@@ -1054,6 +1055,9 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       <ViewSwitch toggle={() => openStats(false)}/>
       <TrainingButton universe={universe} theme={theme} progress={progress} hidden={!!origins || showLaunchScreen}
         settingsVersion={settingsClosedTrigger} onSettings={() => setSettingsOpen(true)} onStart={onTraining}/>
+      <BossButton universe={universe} theme={theme} items={allItems} counts={progress?.planets.get(theme.id)}
+        hidden={!!origins || showLaunchScreen} settingsVersion={settingsClosedTrigger}
+        onSettings={() => setSettingsOpen(true)} onStart={onTraining}/>
       {origins && <React.Suspense fallback={<div role="status" className="orbit-loading">Statistik öffnet …</div>}>
         <OrbitStats key={universe.id + (player ?? '')} world={universe}
         initial={statsRoot ? undefined : theme} origins={origins} onStart={onStart}
@@ -1109,6 +1113,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
         <GameStartScreen
           key={settingsClosedTrigger} // Force reload when settings close
           name={launchScreenData.name}
+          universeId={universe.id}
           itemCount={launchScreenData.itemCount}
           freeTierItemCount={launchScreenData.freeTierItemCount}
           colorPrimary={launchScreenData.colorPrimary}

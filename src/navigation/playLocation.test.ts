@@ -3,9 +3,9 @@ import { buildPlaySearch, historyMode, parsePlayLocation, screenOf } from '@/nav
 
 describe('play location', () => {
   it('keeps the rounds of a training mission in order', () => {
-    const link = 'universe=u&theme=p&chapter=p%3Am&chapter=q%3An&all=1&round=b&round=a';
+    const link = 'universe=u&theme=p&chapter=p%3Am&chapter=q%3An&all=1&round=b&round=a&kind=boss';
     const location = parsePlayLocation(link);
-    expect(location.play).toMatchObject({ rounds: ['b', 'a'], loadAll: true });
+    expect(location.play).toMatchObject({ rounds: ['b', 'a'], kind: 'boss', loadAll: true });
     expect(buildPlaySearch(location)).toBe(link);
     expect(historyMode(location, parsePlayLocation(link.replace('round=a', 'round=c')))).toBe('push');
   });

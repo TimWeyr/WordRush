@@ -1,7 +1,7 @@
 // Main Game Component with Canvas, HUD, and Touch Controls
 
 import React, { useRef, useEffect, useState } from 'react';
-import { gameLoginUrl } from '@/navigation/playLocation';
+import { gameLoginUrl, type MissionKind } from '@/navigation/playLocation';
 import { useAuth } from '@/infra/auth/AuthContext';
 import { LearningStateManager } from '@/logic/LearningStateManager';
 import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
@@ -10,6 +10,8 @@ import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { saveFlightRecord } from '@/infra/providers/flightRecords';
 import type { FlightRecord } from '@/logic/flightOutcome';
+import { saveBossWin } from '@/infra/providers/bossWins';
+import { reverseItem, speechLanguage, type Mission } from '@/logic/missions';
 import { repeatRounds } from '@/logic/trainingMission';
 import { sortItems } from '@/utils/ItemSorter';
 import { FlightOptions } from './FlightOptions';
@@ -32,6 +34,7 @@ interface GameProps {
   single?: boolean;
   /** Round ids of a training mission, in flight order. */
   training?: string[];
+  kind?: MissionKind;
   levelFilter?: number;
   onExit: () => void;
   onNextChapter?: () => void;
@@ -79,6 +82,7 @@ export const Game: React.FC<GameProps> = ({
   startItemId,
   single,
   training,
+  kind,
   levelFilter,
   onExit,
   onNextChapter,
@@ -108,6 +112,9 @@ export const Game: React.FC<GameProps> = ({
   const [repeat, setRepeat] = useState<Item[]>();
   const items = repeat ?? available;
   const [flight, setFlight] = useState(0);
+  const [mission, setMission] = useState<Mission>('standard');
+  const speech = mission === 'listen' ? speechLanguage(universe.id) : undefined;
+  const bossFight = kind === 'boss' && !repeat;
   const [record, setRecord] = useState<FlightRecord>();
   const trainingKey = training?.join('\n');
   const [themeNamesCache, setThemeNamesCache] = useState<Map<string, string>>(new Map());
@@ -188,6 +195,11 @@ export const Game: React.FC<GameProps> = ({
       loadedItems = sortItems(loadedItems, itemOrder, learningState);
     }
 
+    const chosen = speechLanguage(universe.id) ? settings.mission ?? 'standard' : 'standard';
+    const reversed = chosen === 'reverse' ? loadedItems.flatMap(item => reverseItem(item) ?? []) : [];
+    if (reversed.length) loadedItems = reversed;
+    setMission(chosen === 'reverse' && !reversed.length ? 'standard' : chosen);
+
     setRounds(loadedItems);
     setLoading(false);
   };
@@ -208,6 +220,8 @@ export const Game: React.FC<GameProps> = ({
       totalChapters,
       wholePlanet: loadAllItems,
       training: !!repeat || !!trainingKey,
+      boss: bossFight,
+      speech,
     });
     sessionRef.current = session;
     const unsubscribe = session.subscribe(setHud);
@@ -217,7 +231,11 @@ export const Game: React.FC<GameProps> = ({
       session.stop();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [loading, items, chapterId, mode, startItemId, learningManager, currentChapterIndex, totalChapters, userId, loadAllItems, repeat, trainingKey, flight]);
+  }, [loading, items, chapterId, mode, startItemId, learningManager, currentChapterIndex, totalChapters, userId, loadAllItems, repeat, trainingKey, flight, bossFight, speech]);
+
+  useEffect(() => {
+    if (bossFight && hud.bossDefeated) saveBossWin(userId, universe.id, theme.id);
+  }, [bossFight, hud.bossDefeated, userId, universe.id, theme.id]);
 
   // Only complete, comparable flights count. A repeat or an old link into the middle does not.
   const comparable = !repeat && !trainingKey && (!startItemId || !!single);
@@ -229,6 +247,7 @@ export const Game: React.FC<GameProps> = ({
     const setup = hud.gameplay;
     setRecord(saveFlightRecord([userId, universe.id, theme.id, loadAllItems ? chapterIds?.join() : chapterId,
       single ? startItemId : undefined, levelFilter, mode, setup?.preset, setup?.maxCorrect, setup?.maxDistractors,
+      ...(mission === 'standard' ? [] : [mission]),
     ], hud.finalScore));
   // The final score arrives together with the end of the flight.
   }, [hud.chapterComplete, comparable]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -380,13 +399,14 @@ export const Game: React.FC<GameProps> = ({
       {!hud.gameOver && hud.chapterComplete && (
         <div className="game-over-overlay results-overlay chapter-complete">
           <div className="game-over-content flight-results">
-            <h1>{repeat || training ? 'Training abgeschlossen' : loadAllItems ? 'Thema abgeschlossen' : items.length === 1 ? 'Runde abgeschlossen' : levelFilter !== undefined ? 'Level abgeschlossen' : 'Kapitel abgeschlossen'}</h1>
+            <h1>{bossFight ? 'Endgegner' : repeat || training ? 'Training abgeschlossen' : loadAllItems ? 'Thema abgeschlossen' : items.length === 1 ? 'Runde abgeschlossen' : levelFilter !== undefined ? 'Level abgeschlossen' : 'Kapitel abgeschlossen'}</h1>
             {!loadAllItems && totalChapters > 1 && (
               <div className="chapter-progress">
                 Kapitel {currentChapterIndex + 1} / {totalChapters}
               </div>
             )}
-            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} record={record} />
+            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} record={record}
+              headline={bossFight ? (hud.bossDefeated ? 'Endgegner besiegt!' : 'Der Endgegner ist entkommen.') : undefined} />
             <div className="chapter-complete-buttons">
               {onNextChapter && !loadAllItems && (
                 <button className="restart-button next-chapter-button" onClick={() => {
@@ -454,6 +474,15 @@ export const Game: React.FC<GameProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {hud.listening && !finished && !hud.paused && !hud.pausedByContext && (
+        <button type="button" className="listen-button" aria-label="Noch einmal hören" title="Noch einmal hören"
+          onClick={() => sessionRef.current?.replayWord()}>
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor" strokeLinejoin="round"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>
+          </svg>
+        </button>
       )}
 
       {!finished && !hud.pausedByContext && (

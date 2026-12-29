@@ -22,6 +22,8 @@ import { gameLoginUrl } from '@/navigation/playLocation';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/infra/auth/AuthContext';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
+import { Speaker } from '@/infra/speech';
+import { speechLanguage, type Mission } from '@/logic/missions';
 import { FeedbackOptions } from './FeedbackOptions';
 import { GAMEPLAY_PRESETS, DEFAULT_GAMEPLAY_SETTINGS } from '@/config/gameplayPresets';
 import { useLocalToast } from './Toast/useLocalToast';
@@ -36,6 +38,8 @@ export interface GameStartScreenProps {
   details?: React.ReactNode;
   /** The selection brings its own order, so there is nothing to choose. */
   fixedOrder?: boolean;
+  /** Offers the extra missions of this universe. Leave out where only the normal flight makes sense. */
+  universeId?: string;
   /** Display name of the selection (e.g., "Psychiatrie", "ICD-10", "F32 Depression") */
   name: string;
 
@@ -86,6 +90,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   onCancel,
   details,
   fixedOrder,
+  universeId,
   additionalStats = [],
   freeTierItemCount,
   onOpenSettings
@@ -102,6 +107,8 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   const [gameMode, setGameMode] = useState<'lernmodus' | 'shooter'>('shooter');
   const [gameplay, setGameplay] = useState(DEFAULT_GAMEPLAY_SETTINGS);
   const preset = gameplay.preset;
+  const [mission, setMission] = useState<Mission>('standard');
+  const hasMissions = !!speechLanguage(universeId);
   const [itemOrder, setItemOrder] = useState<'default' | 'random' | 'worst-first-unplayed' | 'newest-first'>('default');
 
   // Load current settings on mount and when settings might have changed
@@ -180,6 +187,17 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
 
   const guestCount = !checkingAccount && !user ? freeTierItemCount : undefined;
   const needsLogin = itemCount > 0 && guestCount === 0;
+  const start = async () => {
+    // Every flight chooses its mission, so an earlier one never carries over.
+    if (mission === 'listen') Speaker.unlock();
+    try {
+      const settings = await localProgressProvider.getUISettings();
+      await localProgressProvider.saveUISettings({ ...settings, mission });
+    } catch (error) {
+      console.error('Failed to save mission:', error);
+    }
+    onConfirm(gameMode, itemOrder, preset);
+  };
   const signIn = () => navigate(gameLoginUrl());
 
   // ============================================================================
@@ -247,6 +265,19 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
                   {mode === 'lernmodus' ? 'Lernmodus' : 'Shooter'}
                 </button>)}
             </div>
+            {hasMissions && <div>
+              <div className="launch-field">Mission</div>
+              <div className="preset-buttons missions" role="group" aria-label="Mission">
+                {(['standard', 'reverse', 'listen'] as const).map(key =>
+                  <button key={key} className={'preset-button' + (key === mission ? ' active' : '')}
+                    aria-pressed={key === mission} onClick={() => setMission(key)}>
+                    {{ standard: 'Normal', reverse: 'Umkehr', listen: 'Funkstörung' }[key]}
+                  </button>)}
+              </div>
+              {mission !== 'standard' && <p className="mission-hint">{mission === 'reverse'
+                ? 'Du siehst das deutsche Wort und suchst das spanische. Zählt nicht für die Lernstatistik.'
+                : 'Das spanische Wort wird nur vorgelesen. Schalte den Ton ein.'}</p>}
+            </div>}
             <div>
               <div className="launch-field">Schwierigkeit
                 {preset === 'custom' && <span>Individuell</span>}
@@ -293,7 +324,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
             ✕
           </button>
           <button className="launch-button primary" disabled={checkingAccount || !itemCount}
-            onClick={needsLogin ? signIn : () => onConfirm(gameMode, itemOrder, preset)}>
+            onClick={needsLogin ? signIn : () => { void start(); }}>
             {checkingAccount ? 'Laden …' : !itemCount ? 'Keine Runden' : needsLogin ? 'Jetzt anmelden →' : 'Flug starten →'}
           </button>
         </div>

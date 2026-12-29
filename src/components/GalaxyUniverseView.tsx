@@ -566,6 +566,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
         <GameStartScreen
           key={settingsClosedTrigger} // Force reload when settings close
           name={selectedUniverse.name}
+          universeId={selectedUniverse.id}
           itemCount={universeStats.items}
           freeTierItemCount={universeStats.freeTierItems}
           colorPrimary={selectedUniverse.colorPrimary}

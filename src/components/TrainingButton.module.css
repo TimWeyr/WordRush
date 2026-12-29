@@ -22,3 +22,8 @@
 }
 .reasons { list-style:none;margin:12px 0;padding:0;font-size:14px;line-height:1.6;color:#dce9ff }
 @media (max-height:450px) { .place { bottom:calc(110px + env(safe-area-inset-bottom)) } }
+.above { bottom:calc(182px + env(safe-area-inset-bottom)) }
+.place .boss { color:#ffc3cf;border-color:#ff6f8a80 }
+.place .boss:hover:enabled { border-color:#ff6f8a }
+.place .boss:disabled { cursor:default;color:#a9b8d4;border-color:#7f93bb50;font-size:12px }
+@media (max-height:450px) { .above { bottom:calc(158px + env(safe-area-inset-bottom)) } }

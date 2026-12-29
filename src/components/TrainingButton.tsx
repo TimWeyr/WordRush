@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/infra/auth/AuthContext';
 import { prepareTraining } from '@/infra/providers/trainingMission';
+import { getDaily } from '@/infra/providers/dailyMissions';
 import type { MissionKind } from '@/navigation/playLocation';
 import type { Progress } from '@/logic/orbitProgress';
 import type { TrainingMission } from '@/logic/trainingMission';
@@ -16,6 +17,8 @@ interface TrainingButtonProps {
   /** Without a planet the mission mixes the whole universe. */
   theme?: Theme;
   progress?: Progress;
+  /** The mission for today: also for beginners, and once a day. */
+  daily?: boolean;
   hidden: boolean;
   settingsVersion: number;
   onSettings: () => void;
@@ -25,7 +28,7 @@ interface TrainingButtonProps {
 const rounds = (n: number) => n + (n === 1 ? ' Runde' : ' Runden');
 
 /** Opens a mission made of the rounds this player got wrong or has not seen for a while. */
-export function TrainingButton({ universe, theme, progress, hidden, settingsVersion, onSettings, onStart }: TrainingButtonProps) {
+export function TrainingButton({ universe, theme, progress, daily, hidden, settingsVersion, onSettings, onStart }: TrainingButtonProps) {
   const { user } = useAuth();
   const [mission, setMission] = useState<TrainingMission>();
   const [state, setState] = useState<'idle' | 'loading' | 'empty' | 'error'>('idle');
@@ -37,13 +40,15 @@ export function TrainingButton({ universe, theme, progress, hidden, settingsVers
     seen += count.seen;
     practice += count.practice;
   }
-  if (!onStart || hidden || !seen) return null;
+  if (!onStart || hidden || !(seen || (daily && progress))) return null;
+  const today = daily ? getDaily(user?.id) : undefined;
+  const name = daily ? 'Deine Mission für heute' : 'Training';
 
   const open = async () => {
     const current = ++request.current;
     setState('loading');
     try {
-      const next = await prepareTraining(universe.id, user?.id, theme?.id);
+      const next = await prepareTraining(universe.id, user?.id, theme?.id, daily);
       if (current !== request.current) return;
       setMission(next.items.length ? next : undefined);
       setState(next.items.length ? 'idle' : 'empty');
@@ -56,22 +61,25 @@ export function TrainingButton({ universe, theme, progress, hidden, settingsVers
 
   const look = theme ?? universe;
   return <>
-    <div className={css.place}>
-      <button className={css.button} disabled={state === 'loading'} onClick={() => { void open(); }}>
-        {state === 'loading' ? 'Training wird geplant …' : 'Training'}
-        {practice > 0 && state !== 'loading' && <span aria-label={practice + ' zum Üben'}>{practice}</span>}
+    <div className={daily ? css.place + ' ' + css.above : css.place}>
+      <button className={daily ? css.button + ' ' + css.daily : css.button} disabled={state === 'loading' || today?.done}
+        onClick={() => { void open(); }}>
+        {state === 'loading' ? 'Mission wird geplant …' : today?.done ? 'Heute geschafft ✓' : name}
+        {!!today && today.series > 1 && state !== 'loading' && <small>Serie {today.series}</small>}
+        {!daily && practice > 0 && state !== 'loading' && <span aria-label={practice + ' zum Üben'}>{practice}</span>}
       </button>
       {state === 'empty' && <p role="status">Gerade ist nichts fällig. Zeit für eine neue Runde!</p>}
-      {state === 'error' && <p role="alert">Das Training konnte nicht geladen werden. Versuche es noch einmal.</p>}
+      {state === 'error' && <p role="alert">Die Mission konnte nicht geladen werden. Versuche es noch einmal.</p>}
     </div>
-    {mission && <GameStartScreen key={settingsVersion} name="Trainingsmission" itemCount={mission.items.length}
+    {mission && <GameStartScreen key={settingsVersion} name={daily ? name : 'Trainingsmission'} itemCount={mission.items.length}
       colorPrimary={look.colorPrimary} colorAccent={look.colorAccent} fixedOrder
       details={<ul className={css.reasons}>
         {mission.mistakes > 0 && <li>{rounds(mission.mistakes)} mit offenen Fehlern</li>}
         {mission.partners > 0 && <li>{rounds(mission.partners)} mit Wörtern, die du verwechselt hast</li>}
         {mission.refresh > 0 && <li>{rounds(mission.refresh)} zum Auffrischen</li>}
+        {mission.fresh > 0 && <li>{mission.fresh} {mission.fresh === 1 ? 'neue Runde' : 'neue Runden'}</li>}
       </ul>}
       onCancel={() => setMission(undefined)} onOpenSettings={onSettings}
-      onConfirm={mode => onStart(universe, mission.items, mode)}/>}
+      onConfirm={mode => onStart(universe, mission.items, mode, daily ? 'daily' : undefined)}/>}
   </>;
 }

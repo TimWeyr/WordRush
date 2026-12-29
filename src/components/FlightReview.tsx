@@ -27,9 +27,10 @@ interface FlightReviewProps {
   finished?: boolean;
   record?: FlightRecord;
   headline?: string;
+  reward?: string;
 }
 
-export function FlightReview({ actions, score, track, finished = true, record, headline }: FlightReviewProps) {
+export function FlightReview({ actions, score, track, finished = true, record, headline, reward }: FlightReviewProps) {
   const [detail, setDetail] = useState(false);
   const outcome = flightOutcome(actions, finished);
   const [focus, setFocus] = useState(false);
@@ -102,6 +103,7 @@ export function FlightReview({ actions, score, track, finished = true, record, h
       {track.goal === undefined && ' · bis hier'}
       {done > 0 && <strong> ✦ {done} perfekt</strong>}
     </div>}
+    {reward && <p className="fr-record new">{reward}</p>}
     {record && (record.beaten
       ? <p className="fr-record new">Neuer persönlicher Rekord! <span>Bisher {record.previous?.toLocaleString('de-DE')}</span></p>
       : record.previous !== undefined && <p className="fr-record">Dein Rekord: {record.best.toLocaleString('de-DE')}</p>)}

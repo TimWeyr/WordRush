@@ -10,6 +10,8 @@ import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { saveFlightRecord } from '@/infra/providers/flightRecords';
 import type { FlightRecord } from '@/logic/flightOutcome';
+import { finishDaily } from '@/infra/providers/dailyMissions';
+import { seriesText } from '@/logic/dailyMission';
 import { saveBossWin } from '@/infra/providers/bossWins';
 import { reverseItem, speechLanguage, type Mission } from '@/logic/missions';
 import { repeatRounds } from '@/logic/trainingMission';
@@ -115,6 +117,8 @@ export const Game: React.FC<GameProps> = ({
   const [mission, setMission] = useState<Mission>('standard');
   const speech = mission === 'listen' ? speechLanguage(universe.id) : undefined;
   const bossFight = kind === 'boss' && !repeat;
+  const dailyFlight = kind === 'daily' && !repeat;
+  const [reward, setReward] = useState<string>();
   const [record, setRecord] = useState<FlightRecord>();
   const trainingKey = training?.join('\n');
   const [themeNamesCache, setThemeNamesCache] = useState<Map<string, string>>(new Map());
@@ -236,6 +240,11 @@ export const Game: React.FC<GameProps> = ({
   useEffect(() => {
     if (bossFight && hud.bossDefeated) saveBossWin(userId, universe.id, theme.id);
   }, [bossFight, hud.bossDefeated, userId, universe.id, theme.id]);
+
+  // Arriving counts, whatever the score. A mission with many mistakes was the most useful one.
+  useEffect(() => {
+    setReward(dailyFlight && hud.chapterComplete ? seriesText(finishDaily(userId)) : undefined);
+  }, [dailyFlight, hud.chapterComplete, userId]);
 
   // Only complete, comparable flights count. A repeat or an old link into the middle does not.
   const comparable = !repeat && !trainingKey && (!startItemId || !!single);
@@ -399,13 +408,13 @@ export const Game: React.FC<GameProps> = ({
       {!hud.gameOver && hud.chapterComplete && (
         <div className="game-over-overlay results-overlay chapter-complete">
           <div className="game-over-content flight-results">
-            <h1>{bossFight ? 'Endgegner' : repeat || training ? 'Training abgeschlossen' : loadAllItems ? 'Thema abgeschlossen' : items.length === 1 ? 'Runde abgeschlossen' : levelFilter !== undefined ? 'Level abgeschlossen' : 'Kapitel abgeschlossen'}</h1>
+            <h1>{bossFight ? 'Endgegner' : dailyFlight ? 'Tagesmission geschafft' : repeat || training ? 'Training abgeschlossen' : loadAllItems ? 'Thema abgeschlossen' : items.length === 1 ? 'Runde abgeschlossen' : levelFilter !== undefined ? 'Level abgeschlossen' : 'Kapitel abgeschlossen'}</h1>
             {!loadAllItems && totalChapters > 1 && (
               <div className="chapter-progress">
                 Kapitel {currentChapterIndex + 1} / {totalChapters}
               </div>
             )}
-            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} record={record}
+            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} record={record} reward={reward}
               headline={bossFight ? (hud.bossDefeated ? 'Endgegner besiegt!' : 'Der Endgegner ist entkommen.') : undefined} />
             <div className="chapter-complete-buttons">
               {onNextChapter && !loadAllItems && (

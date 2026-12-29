@@ -4,8 +4,8 @@
 import type { GameMode } from '@/types/game.types';
 import type { GameplayPreset } from '@/types/progress.types';
 
-export type MissionKind = 'boss';
-const KINDS: readonly string[] = ['boss'] satisfies MissionKind[];
+export type MissionKind = 'boss' | 'daily';
+const KINDS: readonly string[] = ['boss', 'daily'] satisfies MissionKind[];
 const isKind = (value: string | null): value is MissionKind => value !== null && KINDS.includes(value);
 
 export type PlayScreen = 'universe' | 'planet' | 'game';

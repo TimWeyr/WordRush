@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { buildPlaySearch, historyMode, parsePlayLocation, screenOf } from '@/navigation/playLocation';
 
 describe('play location', () => {
+  it('keeps the rounds of a training mission in order', () => {
+    const link = 'universe=u&theme=p&chapter=p%3Am&chapter=q%3An&all=1&round=b&round=a';
+    const location = parsePlayLocation(link);
+    expect(location.play).toMatchObject({ rounds: ['b', 'a'], loadAll: true });
+    expect(buildPlaySearch(location)).toBe(link);
+    expect(historyMode(location, parsePlayLocation(link.replace('round=a', 'round=c')))).toBe('push');
+  });
+
   it('distinguishes a one-round launch from an old link starting at the same item', () => {
     const link = '?universe=u&theme=p&chapter=m&item=r';
     const old = parsePlayLocation(link);

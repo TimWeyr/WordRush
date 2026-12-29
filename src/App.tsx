@@ -21,7 +21,7 @@ import {
   screenOf,
   type PlayLocation,
 } from '@/navigation/playLocation';
-import type { Universe, Theme } from './types/content.types';
+import type { Universe, Theme, Item } from './types/content.types';
 import type { GameMode } from './types/game.types';
 
 // Initialize SessionManager on app startup
@@ -201,11 +201,30 @@ function AppContent() {
     }));
   };
 
+  const handleTraining = (universe: Universe, items: Item[], mode: GameMode) => {
+    if (items.length === 0) return;
+    commitLocation(current => ({
+      universeFilter: current.universeFilter,
+      universeId: universe.id,
+      themeId: current.themeId ?? items[0].theme,
+      mode,
+      preset: current.preset,
+      play: {
+        chapterIds: [...new Set(items.map(item => `${item.theme}:${item.chapter}`))],
+        index: 0,
+        loadAll: true,
+        rounds: items.map(item => item.id),
+      },
+    }));
+  };
+
   const handleExitGame = () => {
     commitLocation(current => ({
       universeFilter: current.universeFilter,
       universeId: current.universeId,
-      themeId: current.themeId,
+      // A mission across several planets was started from the universe.
+      themeId: current.play?.rounds && new Set(current.play.chapterIds.map(id => id.split(':')[0])).size > 1
+        ? undefined : current.themeId,
       mode: current.mode,
       preset: current.preset,
     }));
@@ -253,6 +272,7 @@ function AppContent() {
         onPlanetSelect={handlePlanetSelect}
         onStart={handleStart}
         onUniverseStart={handleUniverseStart}
+        onTraining={handleTraining}
         onUniverseChange={handleUniverseChange}
         initialFocusedPlanetId={lastFocusedPlanetId}
         initialUniverseId={location.universeId ?? null}
@@ -277,6 +297,7 @@ function AppContent() {
         mode={location.mode ?? 'shooter'}
         onBack={handleBackToUniverse}
         onStart={handleStart}
+        onTraining={handleTraining}
       />
     );
   }
@@ -299,6 +320,7 @@ function AppContent() {
       mode={location.mode ?? 'shooter'}
       startItemId={play.itemId}
       single={play.single}
+      training={play.rounds}
       levelFilter={play.level}
       onExit={handleExitGame}
       onNextChapter={isLastChapter ? undefined : handleNextChapter}

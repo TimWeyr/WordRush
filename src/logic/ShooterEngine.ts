@@ -127,6 +127,7 @@ export interface ShooterConfig {
   isZenMode?: boolean;              // Zen mode: static objects
   userId?: string;                 // User UUID from Supabase (optional)
   history?: Pick<AnswerHistory, 'forRound' | 'record'>;
+  training?: boolean;
   // Content info for logging
   chapterId?: string;              // Current chapter ID
   themeId?: string;                 // Current theme ID
@@ -333,6 +334,7 @@ export class ShooterEngine {
     const planned = planSpawns({
       correct: item.correct,
       history: this.config.history?.forRound(item.roundUuid),
+      training: this.config.training,
       distractors: item.distractors,
       maxCorrect,
       maxDistractors,

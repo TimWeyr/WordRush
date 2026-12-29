@@ -1,0 +1,24 @@
+/* Above the planet buttons, clear of the names the canvas draws at the top. */
+.place {
+  position:absolute;z-index:9;right:var(--side);bottom:calc(134px + env(safe-area-inset-bottom));
+  display:grid;justify-items:end;gap:8px;pointer-events:none;
+}
+.place .button {
+  pointer-events:auto;display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;
+  color:#ffe2b0;background:#101e3cf0;border:1px solid #ffcf806e;border-radius:999px;
+  box-shadow:0 6px 24px #02061b40;font:620 14px system-ui,sans-serif;
+  letter-spacing:0;text-transform:none;white-space:nowrap;cursor:pointer;
+}
+.button:hover { border-color:#ffcf80 }
+.button:focus-visible { outline:2px solid #b1faff;outline-offset:3px }
+.button:disabled { cursor:progress;opacity:.8 }
+.button span {
+  min-width:12px;padding:2px 7px;border-radius:999px;text-align:center;
+  background:#ffcb80;color:#231503;font-size:12px;font-variant-numeric:tabular-nums;
+}
+.place p {
+  order:-1;margin:0;max-width:min(300px,80vw);padding:9px 14px;border-radius:14px;text-align:center;
+  background:#0b1533f2;border:1px solid #afcbff39;color:#dce9ff;font-size:13px;line-height:1.35;
+}
+.reasons { list-style:none;margin:12px 0;padding:0;font-size:14px;line-height:1.6;color:#dce9ff }
+@media (max-height:450px) { .place { bottom:calc(110px + env(safe-area-inset-bottom)) } }

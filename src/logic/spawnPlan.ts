@@ -10,6 +10,8 @@ export interface SpawnPlanInput {
   isZenMode: boolean;
   random?: () => number;
   history?: readonly AnswerEvent[];
+  /** Prefer answers with open mistakes over new ones. */
+  training?: boolean;
   universeId?: string;
   mode?: 'lernmodus' | 'shooter';
   roundIndex?: number;
@@ -48,11 +50,11 @@ export function planSpawns(input: SpawnPlanInput): PlannedSpawn[] {
   // Preserve authored sequences and their 1..n scoring rule. Distractors are independent.
   const correct = (ordered || input.correct.length <= input.maxCorrect
     ? input.correct.slice(0, input.maxCorrect)
-    : chooseAnswers(fisherYates(input.correct, random), 'correct', input.maxCorrect, history)
+    : chooseAnswers(fisherYates(input.correct, random), 'correct', input.maxCorrect, history, input.training)
   ).map(copyCorrect);
   const distractors = (input.distractors.length <= input.maxDistractors
     ? input.distractors
-    : chooseAnswers(fisherYates(input.distractors, random), 'distractor', input.maxDistractors, history)
+    : chooseAnswers(fisherYates(input.distractors, random), 'distractor', input.maxDistractors, history, input.training)
   ).map(copyDistractor);
   const mixed: PlannedItem[] = [
     ...correct.map((entry): PlannedItem => ({ type: 'correct', entry })),

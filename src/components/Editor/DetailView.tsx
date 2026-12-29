@@ -21,12 +21,14 @@ interface DetailViewProps {
   item: Item | null;
   allItems: Item[];
   onItemChange: (item: Item) => void;
+  onPersisted?: (item: Item) => void;
   onBack: () => void;
   universeId?: string;
   theme?: Theme | null;
   chapterId?: string;
   universeThemeIds?: string[];
   loadRevision?: number;
+  savedRevision?: number;
   hitFlash?: { word: string; kind: 'correct' | 'distractor' } | null;
 }
 
@@ -688,6 +690,8 @@ function WysiwygContextEditor({
   const onDidSetInnerHTMLRef = useRef(onDidSetInnerHTML);
   useLayoutEffect(() => { onDidSetInnerHTMLRef.current = onDidSetInnerHTML; });
 
+  const prevCollapsedRef = useRef<boolean>(collapsed);
+
   useLayoutEffect(() => {
     if (itemId !== prevItemIdRef.current) {
       prevItemIdRef.current = itemId;
@@ -699,7 +703,9 @@ function WysiwygContextEditor({
     const el = rootRef.current;
     if (!el) return;
     const normalized = (value || '').replace(/\\n/g, '\n');
-    if (normalized !== lastEmittedRef.current) {
+    const collapsedChanged = collapsed !== prevCollapsedRef.current;
+    prevCollapsedRef.current = collapsed;
+    if (normalized !== lastEmittedRef.current || collapsedChanged) {
       lastEmittedRef.current = normalized;
       const html = renderContextPreviewHtml(normalized, collapsed, keyPrefix);
       el.innerHTML = html || `<br />`;
@@ -715,6 +721,7 @@ function WysiwygContextEditor({
   }, [value, collapsed, keyPrefix, placeholder, itemId]);
 
   const handleInput = () => {
+    if (collapsed) return;
     const el = rootRef.current;
     if (!el) return;
     el.removeAttribute('data-placeholder');
@@ -734,6 +741,24 @@ function WysiwygContextEditor({
     }
   };
 
+  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    if (collapsed) return;
+    e.preventDefault();
+    const plain = e.clipboardData.getData('text/plain');
+    if (!plain) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    range.deleteContents();
+    const textNode = document.createTextNode(plain);
+    range.insertNode(textNode);
+    range.setStartAfter(textNode);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    handleInput();
+  };
+
   const setRef = (el: HTMLDivElement | null) => {
     rootRef.current = el;
     setPreviewRef(el);
@@ -742,14 +767,19 @@ function WysiwygContextEditor({
   return (
     <div
       ref={setRef}
-      contentEditable
+      contentEditable={!collapsed}
       suppressContentEditableWarning
       spellCheck={false}
       className="editor-form-textarea editor-context-wysiwyg-root"
       onInput={handleInput}
-      onKeyDown={(e) => onWysiwygKeyDown(e, path)}
+      onPaste={handlePaste}
+      onKeyDown={(e) => {
+        if (collapsed) return;
+        onWysiwygKeyDown(e, path);
+      }}
       onFocus={() => onActivate?.()}
       onMouseUp={() => onActivate?.()}
+      title={collapsed ? 'Zum Bearbeiten im WYSIWYG zuerst auf „Ausgeklappt“ umschalten' : undefined}
       data-path={path}
       style={{
         flex: 1,
@@ -759,7 +789,7 @@ function WysiwygContextEditor({
         lineHeight: 1.45,
         overflow: collapsed ? 'hidden' : 'auto',
         overflowWrap: 'anywhere',
-        cursor: 'text',
+        cursor: collapsed ? 'default' : 'text',
         outline: 'none',
       }}
     />
@@ -770,15 +800,20 @@ export function DetailView({
   item,
   allItems,
   onItemChange,
+  onPersisted,
   onBack,
   universeId,
   theme,
   chapterId,
   universeThemeIds,
   loadRevision = 0,
+  savedRevision = 0,
   hitFlash,
 }: DetailViewProps) {
   const [localItem, setLocalItem] = useState<Item | null>(item);
+  const localItemRef = useRef<Item | null>(item);
+  const baselineItemRef = useRef<Item | null>(item);
+  const savingRef = useRef(false);
   const [dirty, setDirty] = useState(false);
   const [pickedKey, setPickedKey] = useState('');
   const [cardShake, setCardShake] = useState<string | null>(null);
@@ -855,28 +890,46 @@ export function DetailView({
   const [moveAvailableChapters, setMoveAvailableChapters] = useState<string[]>([]);
   const [moveInProgress, setMoveInProgress] = useState(false);
 
-  // Update local item when prop changes
-  if (item && localItem?.id !== item.id) {
+  // Update local item when prop changes (including transition to null)
+  if (item === null && localItem !== null) {
+    setLocalItem(null);
+    setDirty(false);
+  } else if (item && localItem?.id !== item.id) {
     setLocalItem(item);
     setDirty(false);
   }
 
+  useEffect(() => {
+    localItemRef.current = localItem;
+  }, [localItem]);
+
+  const syncBaselineOnItemId = useEffectEvent(() => {
+    baselineItemRef.current = item;
+  });
+  useEffect(() => {
+    syncBaselineOnItemId();
+  }, [item?.id]);
+
   const commitItem = (next: Item) => {
+    localItemRef.current = next;
     setLocalItem(next);
     setDirty(true);
     onItemChange(next);
   };
 
   const handleFieldChange = (path: string, value: unknown) => {
-    if (!localItem) return;
-    commitItem(setByPath(localItem, path, value));
+    const current = localItemRef.current;
+    if (!current) return;
+    commitItem(setByPath(current, path, value));
   };
 
   /** Storage-Pfad = Editor-URL: /editor/{universe}/{theme}/{chapter}/{itemId} → media-Bucket gleiche Segmente */
   const [uploadingMediaField, setUploadingMediaField] = useState<string | null>(null);
 
   const uploadMediaForCurrentItem = async (file: File, applyPath: string) => {
-    if (!localItem) return;
+    const startItem = localItemRef.current;
+    if (!startItem) return;
+    const startItemId = startItem.id;
     if (!universeId || !chapterId || !theme?.id) {
       showToast(
         '❌ Universe, Theme und Chapter werden für den Storage-Pfad benötigt (URL wie /editor/…/…/…/ItemId).',
@@ -890,9 +943,11 @@ export function DetailView({
         universeId,
         themeId: theme.id,
         chapterId,
-        contentId: localItem.id,
+        contentId: startItemId,
       });
-      handleFieldChange(applyPath, publicUrl);
+      const latest = localItemRef.current;
+      if (!latest || latest.id !== startItemId) return;
+      commitItem(setByPath(latest, applyPath, publicUrl));
       showToast('✅ Hochgeladen · URL gesetzt', 'success');
     } catch (e) {
       showToast(`❌ Upload: ${e instanceof Error ? e.message : String(e)}`, 'error');
@@ -998,14 +1053,16 @@ export function DetailView({
     path: string,
     currentValue: string
   ) => {
-    if (!e.ctrlKey) return;
+    if (!e.ctrlKey && !e.metaKey) return;
     const key = e.key.toLowerCase();
-    const validKeys = ['f', 'k', 'h', 'g', 'e', 'm'];
+    // Ctrl+B / Ctrl+F = bold, Ctrl+I = italic (Ctrl+K stays reserved for CommandPalette)
+    const validKeys = ['b', 'f', 'i', 'h', 'g', 'e', 'm'];
     if (!validKeys.includes(key)) return;
     e.preventDefault();
+    e.stopPropagation();
 
     const kindMap: Record<string, InlineKind> = {
-      f: 'bold', k: 'italic', h: 'brackets', g: 'gap', e: 'highlight', m: 'code',
+      b: 'bold', f: 'bold', i: 'italic', h: 'brackets', g: 'gap', e: 'highlight', m: 'code',
     };
     const kind = kindMap[key];
 
@@ -1254,8 +1311,8 @@ export function DetailView({
     return (
       <div style={stickyContainerStyle}>
       <div style={toolbarStyle}>
-        {btn('B', 'bold', 'Fett (**...**) | Strg+F', 'Fett')}
-        {btn(<em>I</em>, 'italic', 'Kursiv (*...*) | Strg+K', 'Kursiv')}
+        {btn('B', 'bold', 'Fett (**...**) | Strg+B', 'Fett')}
+        {btn(<em>I</em>, 'italic', 'Kursiv (*...*) | Strg+I', 'Kursiv')}
         {btn('{ }', 'gap', 'Lückentext ({...}) | Strg+G', 'Lückentext')}
         {btn(<code style={{ fontSize: '0.75rem' }}>` `</code>, 'code', 'Inline-Code (`...`) | Strg+M', 'Code')}
         {btn('==', 'highlight', 'Highlight (==...==) | Strg+E', 'Highlight')}
@@ -1491,12 +1548,23 @@ export function DetailView({
   // A reload replaces the draft. Ordinary edits also update item and must stay dirty.
   const reloadDraft = useEffectEvent(() => {
     if (!item) return;
+    localItemRef.current = item;
+    baselineItemRef.current = item;
     setLocalItem(item);
     setDirty(false);
   });
   useEffect(() => {
     reloadDraft();
   }, [loadRevision]);
+
+  const syncSavedFromHeader = useEffectEvent(() => {
+    if (savedRevision === 0) return;
+    baselineItemRef.current = localItemRef.current;
+    setDirty(false);
+  });
+  useEffect(() => {
+    syncSavedFromHeader();
+  }, [savedRevision]);
 
   const currentChapterItems = useEffectEvent(() => allItems);
 
@@ -1727,21 +1795,31 @@ export function DetailView({
 
   // Save item to database
   const handleSave = async () => {
-    if (!localItem || !universeId || !theme || !chapterId) {
+    if (savingRef.current) return;
+    const itemToSave = localItemRef.current;
+    const targetChapter = itemToSave?.chapter || chapterId;
+    if (!itemToSave || !universeId || !theme || !targetChapter) {
       showToast('❌ Missing required information to save', 'error');
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
     try {
-      const result = await jsonWriter.saveItem(universeId, theme.id, chapterId, localItem);
-      
-        if (result.success) {
+      const result = await jsonWriter.saveItem(universeId, theme.id, targetChapter, itemToSave);
+
+      if (result.success) {
+        baselineItemRef.current = itemToSave;
+        onItemChange(itemToSave);
+        onPersisted?.(itemToSave);
+        const editedDuringSave = localItemRef.current !== itemToSave;
+        if (!editedDuringSave) {
           setDirty(false);
-          showToast(`✅ Item ${localItem.id} saved successfully!`, 'success');
-        // Update the original item prop by calling onItemChange
-        onItemChange(localItem);
-        onBack();
+        }
+        showToast(`✅ Item ${itemToSave.id} saved successfully!`, 'success');
+        if (!editedDuringSave) {
+          onBack();
+        }
       } else {
         showToast(`❌ Failed to save item: ${result.error || 'Unknown error'}`, 'error');
       }
@@ -1749,6 +1827,7 @@ export function DetailView({
       console.error('Error saving item:', error);
       showToast(`❌ Error saving item: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -1762,15 +1841,17 @@ export function DetailView({
     }
   };
 
-  // Handle discard - go back without saving
+  // Handle discard - restore clean baseline and go back without saving
   const handleDiscard = () => {
     if (hasUnsavedChanges) {
       const confirmed = window.confirm('Are you sure you want to discard all unsaved changes?');
       if (confirmed) {
-        // Reset to original item
-        if (item) {
-          setLocalItem(item);
+        const baseline = baselineItemRef.current;
+        if (baseline) {
+          localItemRef.current = baseline;
+          setLocalItem(baseline);
           setDirty(false);
+          onItemChange(baseline);
         }
         onBack();
       }
@@ -3642,43 +3723,111 @@ export function DetailView({
           isOpen={showTextParserModal}
           onClose={() => setShowTextParserModal(false)}
           onSave={(parsedDataArray) => {
-            if (parsedDataArray.length === 0) return;
-            const parsedData = parsedDataArray[0]; // Only use first item
-            
-            // Apply changes from parsed data to localItem
-            const updatedItem: Item = {
-              ...localItem,
-              level: parsedData.level,
-              base: {
-                ...localItem.base,
-                context: parsedData.baseContext
-              },
-              correct: parsedData.corrects.map((c, idx) => {
-                const existing = localItem.correct[idx];
-                return existing ? {
+            const current = localItemRef.current;
+            if (parsedDataArray.length === 0 || !current) return;
+            const parsedData = parsedDataArray[0];
+
+            const usedCorrectIndices = new Set<number>();
+            const nextCorrect: CorrectEntry[] = parsedData.corrects.map((c, idx) => {
+              let matchIdx = current.correct.findIndex(
+                (e, i) => !usedCorrectIndices.has(i) && (e.entry.word || '') === c.word
+              );
+              if (matchIdx < 0 && idx < current.correct.length && !usedCorrectIndices.has(idx)) {
+                matchIdx = idx;
+              }
+              if (matchIdx >= 0) {
+                usedCorrectIndices.add(matchIdx);
+                const existing = current.correct[matchIdx];
+                return {
                   ...existing,
+                  entry: { ...existing.entry, word: c.word },
                   context: c.context,
                   collectionOrder: c.order,
-                  level: c.level
-                } : existing;
-              }).filter(Boolean) as CorrectEntry[],
-              distractors: parsedData.distractors.map((d, idx) => {
-                const existing = localItem.distractors[idx];
-                return existing ? {
+                  level: c.level ?? existing.level ?? 1,
+                };
+              }
+              return {
+                entry: { word: c.word, type: 'word' },
+                spawnPosition: 0.2 + Math.random() * 0.6,
+                spawnSpread: 0.05,
+                speed: 0.9,
+                points: 200,
+                pattern: 'linear_inward',
+                hp: 1,
+                collectionOrder: c.order,
+                context: c.context,
+                level: c.level ?? 1,
+                visual: {
+                  color: '#4CAF50',
+                  variant: 'hexagon',
+                  pulsate: false,
+                  shake: false,
+                  glow: false,
+                  fontSize: 1.0,
+                },
+              };
+            });
+
+            const usedDistractorIndices = new Set<number>();
+            const nextDistractors: DistractorEntry[] = parsedData.distractors.map((d, idx) => {
+              let matchIdx = current.distractors.findIndex(
+                (e, i) => !usedDistractorIndices.has(i) && (e.entry.word || '') === d.word
+              );
+              if (matchIdx < 0 && idx < current.distractors.length && !usedDistractorIndices.has(idx)) {
+                matchIdx = idx;
+              }
+              if (matchIdx >= 0) {
+                usedDistractorIndices.add(matchIdx);
+                const existing = current.distractors[matchIdx];
+                return {
                   ...existing,
+                  entry: { ...existing.entry, word: d.word },
                   redirect: d.redirect,
                   context: d.context,
-                  level: d.level
-                } : existing;
-              }).filter(Boolean) as DistractorEntry[],
-              meta: {
-                ...localItem.meta,
-                source: parsedData.source ?? localItem.meta.source,
-                detail: parsedData.detail ?? localItem.meta.detail,
-                tags: parsedData.tags ?? localItem.meta.tags
+                  level: d.level ?? existing.level ?? 1,
+                };
               }
+              return {
+                entry: { word: d.word, type: 'word' },
+                spawnPosition: 0.2 + Math.random() * 0.6,
+                spawnSpread: 0.05,
+                speed: 1.1,
+                points: 100,
+                hp: 1,
+                damage: 1,
+                redirect: d.redirect,
+                context: d.context,
+                level: d.level ?? 1,
+                visual: {
+                  color: '#F44336',
+                  variant: 'spike',
+                  pulsate: false,
+                  shake: false,
+                  glow: false,
+                  fontSize: 1.0,
+                },
+              };
+            });
+
+            const updatedItem: Item = {
+              ...current,
+              level: parsedData.level,
+              game: parsedData.game ?? 'sw',
+              base: {
+                ...current.base,
+                word: parsedData.base,
+                context: parsedData.baseContext,
+              },
+              correct: nextCorrect,
+              distractors: nextDistractors,
+              meta: {
+                ...current.meta,
+                source: parsedData.source,
+                detail: parsedData.detail,
+                tags: parsedData.tags,
+              },
             };
-            
+
             commitItem(updatedItem);
             setShowTextParserModal(false);
             showToast('✅ Changes applied from text parser', 'success', 2000);

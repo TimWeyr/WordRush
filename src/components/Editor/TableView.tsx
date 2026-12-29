@@ -60,33 +60,64 @@ export function TableView({
   const { showToast, showConfirm } = useToast();
   const [items, setItems] = useState(loadedItems);
   const itemsRef = useRef(loadedItems);
+  const lastCommittedRef = useRef(loadedItems);
+  const dirtyDraftRef = useRef(false);
+  const parserSavingRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(640);
   const [laserId, setLaserId] = useState<string | null>(null);
+  const laserRef = useRef<string | null>(null);
   const [undoEntry, setUndoEntry] = useState<{ items: Item[]; label: string } | null>(null);
   const seenRevision = useRef(loadRevision);
 
   const commitNow = (next: Item[]) => {
     itemsRef.current = next;
+    lastCommittedRef.current = next;
+    dirtyDraftRef.current = false;
     if (draftSink) draftSink.current = next;
     setItems(next);
     onItemsChange(next);
   };
   const commitEdit = (next: Item[]) => {
     itemsRef.current = next;
+    dirtyDraftRef.current = true;
     if (draftSink) draftSink.current = next;
     setItems(next);
+    setUndoEntry(null);
     onEditing?.();
+  };
+  const flushDraft = () => {
+    if (!dirtyDraftRef.current) return;
+    dirtyDraftRef.current = false;
+    lastCommittedRef.current = itemsRef.current;
+    onItemsChange(itemsRef.current);
+  };
+  const selectItem = (itemId: string) => {
+    flushDraft();
+    onItemSelect(itemId);
   };
 
   useLayoutEffect(() => {
-    const incoming = loadedItems.map(item => item.id).join('\n');
-    const local = itemsRef.current.map(item => item.id).join('\n');
     const reloaded = seenRevision.current !== loadRevision;
     seenRevision.current = loadRevision;
-    if (reloaded || incoming !== local) {
+    if (reloaded) {
       itemsRef.current = loadedItems;
+      lastCommittedRef.current = loadedItems;
+      dirtyDraftRef.current = false;
+      setItems(loadedItems);
+      setSelectedItems(new Set());
+      setUndoEntry(null);
+      setLaserId(null);
+      laserRef.current = null;
+      setEditingItem(undefined);
+      setShowTextParserModal(false);
+      setScrollTop(0);
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    } else if (loadedItems !== lastCommittedRef.current) {
+      itemsRef.current = loadedItems;
+      lastCommittedRef.current = loadedItems;
+      dirtyDraftRef.current = false;
       setItems(loadedItems);
     }
     if (draftSink) draftSink.current = itemsRef.current;
@@ -168,8 +199,8 @@ export function TableView({
         item.id.toLowerCase().includes(query) ||
         item.base.word?.toLowerCase().includes(query) ||
         item.base.context?.toLowerCase().includes(query) ||
-        item.correct.some(c => c.entry.word?.toLowerCase().includes(query) || c.context.toLowerCase().includes(query)) ||
-        item.distractors.some(d => d.entry.word?.toLowerCase().includes(query) || d.context.toLowerCase().includes(query))
+        item.correct.some(c => c.entry.word?.toLowerCase().includes(query) || (c.context ?? '').toLowerCase().includes(query)) ||
+        item.distractors.some(d => d.entry.word?.toLowerCase().includes(query) || (d.context ?? '').toLowerCase().includes(query))
       );
     }
     
@@ -258,9 +289,13 @@ export function TableView({
   };
 
   const handleBulkDelete = () => {
-    if (selectedItems.size === 0) return;
+    if (selectedItems.size === 0 || deletingItems.size > 0) return;
 
-    const itemsToDelete = items.filter(item => selectedItems.has(item.id));
+    const itemsToDelete = itemsRef.current.filter(item => selectedItems.has(item.id));
+    if (itemsToDelete.length === 0) {
+      setSelectedItems(new Set());
+      return;
+    }
     const roundCount = itemsToDelete.length;
     const entryCount = itemsToDelete.reduce(
       (sum, item) => sum + 1 + item.correct.length + item.distractors.length,
@@ -270,37 +305,51 @@ export function TableView({
     showConfirm(
       `Delete ${roundCount} round(s)?\n\nThis will permanently delete:\n• ${roundCount} round(s)\n• ${entryCount} item entries in total\n\nContinue?`,
       async () => {
-        const idsToDelete = [...selectedItems];
-        setDeletingItems(new Set(idsToDelete));
+        const idsToDelete = itemsToDelete.map(item => item.id);
+        setDeletingItems(prev => {
+          const next = new Set(prev);
+          idsToDelete.forEach(id => next.add(id));
+          return next;
+        });
 
         let successCount = 0;
         let failId: string | null = null;
         let failError: string | null = null;
 
-        for (const id of idsToDelete) {
-          const result = await jsonWriter.deleteItem(id);
-          if (result.success) {
-            successCount++;
-          } else {
-            failId = id;
-            failError = result.error ?? 'Unknown error';
-            break;
+        try {
+          for (const id of idsToDelete) {
+            const result = await jsonWriter.deleteItem(id);
+            if (result.success) {
+              successCount++;
+            } else {
+              failId = id;
+              failError = result.error ?? 'Unknown error';
+              break;
+            }
           }
+        } finally {
+          setDeletingItems(prev => {
+            const next = new Set(prev);
+            idsToDelete.forEach(id => next.delete(id));
+            return next;
+          });
         }
 
-        setDeletingItems(new Set());
+        const deletedSet = new Set(idsToDelete.slice(0, successCount));
+        if (deletedSet.size > 0) {
+          const updatedItems = itemsRef.current.filter(item => !deletedSet.has(item.id));
+          setUndoEntry(null);
+          commitNow(updatedItems);
+          setSelectedItems(prev => {
+            const next = new Set(prev);
+            deletedSet.forEach(id => next.delete(id));
+            return next;
+          });
+        }
 
         if (failId) {
           showToast(`❌ Failed to delete ${failId}: ${failError}`, 'error');
-          if (successCount > 0) {
-            const updatedItems = items.filter(item => !idsToDelete.slice(0, successCount).includes(item.id));
-            commitNow(updatedItems);
-            setSelectedItems(new Set(idsToDelete.slice(successCount)));
-          }
         } else {
-          const updatedItems = items.filter(item => !selectedItems.has(item.id));
-          commitNow(updatedItems);
-          setSelectedItems(new Set());
           showToast(`🗑️ ${roundCount} round(s) deleted`, 'success', 2000);
         }
       },
@@ -357,6 +406,7 @@ export function TableView({
       const result = await jsonWriter.saveItem(universeId, themeId, targetChapter, item);
       
       if (result.success) {
+        flushDraft();
         onPersisted?.(item);
         showToast(`💾 Item ${item.id} saved!`, 'success', 2000);
       } else {
@@ -387,9 +437,16 @@ export function TableView({
           const result = await jsonWriter.deleteItem(item.id);
           
           if (result.success) {
-            // Remove from local state
-            const updatedItems = items.filter(i => i.id !== item.id);
+            // Remove from local state using latest ref
+            const updatedItems = itemsRef.current.filter(i => i.id !== item.id);
+            setUndoEntry(null);
             commitNow(updatedItems);
+            setSelectedItems(prev => {
+              if (!prev.has(item.id)) return prev;
+              const next = new Set(prev);
+              next.delete(item.id);
+              return next;
+            });
             showToast(`🗑️ Item ${item.id} deleted`, 'success', 2000);
           } else {
             showToast(`❌ Failed to delete ${item.id}: ${result.error}`, 'error');
@@ -494,21 +551,24 @@ export function TableView({
   };
 
   const handleSaveParsedItem = async (parsedDataArray: ParsedItemData[]) => {
+    if (parserSavingRef.current) return;
     if (!chapterId || !themeId) {
       showToast('Cannot create items: Chapter or Theme not selected', 'error');
       return;
     }
 
+    const currentItems = itemsRef.current;
+    const existingById = new Map(currentItems.map(item => [item.id, item]));
     const itemsToProcess: Item[] = [];
     const idsToProcess: string[] = [];
     
     const randomSpawn = () => 0.1 + Math.random() * 0.8;
 
     // Extract max ID from items (for new items)
-    let currentMaxId = items.reduce((max, item) => {
+    let currentMaxId = currentItems.reduce((max, item) => {
       const match = item.id.match(/\d+$/);
       if (match) {
-        const num = parseInt(match[0]);
+        const num = parseInt(match[0], 10);
         return Math.max(max, num);
       }
       return max;
@@ -528,7 +588,7 @@ export function TableView({
       // Check if this is an UPDATE (rid provided) or CREATE (no rid)
       if (roundId) {
         // UPDATE EXISTING ITEM
-        const existingItem = items.find(i => i.id === roundId);
+        const existingItem = existingById.get(roundId);
         
         if (!existingItem) {
           showToast(`⚠️ Item ${roundId} not found, skipping update`, 'warning', 3000);
@@ -694,91 +754,112 @@ export function TableView({
       }
     }
 
-    // Update items list
-    const updatedItems = items.map(item => {
-      const updated = itemsToProcess.find(i => i.id === item.id);
-      return updated || item;
-    });
-    
-    // Add new items (those not already in list)
-    const newItems = itemsToProcess.filter(i => !items.some(existing => existing.id === i.id));
+    if (itemsToProcess.length === 0) {
+      return;
+    }
+
+    const processedById = new Map(itemsToProcess.map(item => [item.id, item]));
+    const updatedItems = currentItems.map(item => processedById.get(item.id) || item);
+    const newItems = itemsToProcess.filter(item => !existingById.has(item.id));
+    const updateCount = itemsToProcess.length - newItems.length;
+    const createCount = newItems.length;
+
+    setUndoEntry(null);
     commitNow([...updatedItems, ...newItems]);
 
-    // Save to database
-    const savePromises = itemsToProcess.map(item => {
-      const targetChapter = item.chapter;
-      return jsonWriter.saveItem(universeId || '', themeId, targetChapter, item);
-    });
-    
+    parserSavingRef.current = true;
     try {
       setSavingItems(prev => {
         const next = new Set(prev);
         idsToProcess.forEach(id => next.add(id));
         return next;
       });
-      
-      const results = await Promise.all(savePromises);
-      const failed = results.filter(r => !r.success);
-      
-      const updateCount = itemsToProcess.filter(i => items.some(existing => existing.id === i.id)).length;
-      const createCount = newItems.length;
-      
-      if (failed.length === 0) {
+
+      const results = await Promise.all(
+        itemsToProcess.map(item => jsonWriter.saveItem(universeId || '', themeId, item.chapter, item))
+      );
+
+      let failedCount = 0;
+      results.forEach((result, idx) => {
+        if (result.success) {
+          onPersisted?.(itemsToProcess[idx]);
+        } else {
+          failedCount += 1;
+        }
+      });
+
+      if (failedCount === 0) {
         const message = [
           updateCount > 0 ? `${updateCount} updated` : '',
           createCount > 0 ? `${createCount} created` : ''
         ].filter(Boolean).join(', ');
         showToast(`✅ ${message} successfully!`, 'success', 3000);
         setShowTextParserModal(false);
-        
-        // Scroll zum letzten neuen Item
-        setTimeout(() => {
-          const lastItemId = newItems[newItems.length - 1].id;
-          const lastItemElement = document.querySelector(`[data-item-id="${lastItemId}"]`);
-          if (lastItemElement) {
-            lastItemElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-        }, 100);
+        setEditingItem(undefined);
+
+        const targetItemId = (newItems[newItems.length - 1] ?? itemsToProcess[itemsToProcess.length - 1])?.id;
+        if (targetItemId) {
+          setTimeout(() => {
+            const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+              ? CSS.escape(targetItemId)
+              : targetItemId.replace(/"/g, '\\"');
+            const lastItemElement = document.querySelector(`[data-item-id="${escaped}"]`);
+            if (lastItemElement) {
+              lastItemElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          }, 100);
+        }
       } else {
-        showToast(`⚠️ ${failed.length} of ${newItems.length} item${newItems.length > 1 ? 's' : ''} failed to save`, 'error');
+        showToast(
+          `⚠️ ${failedCount} of ${itemsToProcess.length} item${itemsToProcess.length > 1 ? 's' : ''} failed to save`,
+          'error'
+        );
       }
     } catch (error) {
       console.error('Failed to save parsed items:', error);
       showToast(`❌ Failed to save items: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
     } finally {
+      parserSavingRef.current = false;
       setSavingItems(prev => {
         const next = new Set(prev);
-        newItems.forEach(item => next.delete(item.id));
+        idsToProcess.forEach(id => next.delete(id));
         return next;
       });
     }
   };
 
   const handleQuickClone = (item: Item) => {
-    // Generate new ID
-    const maxId = items.reduce((max, i) => {
+    const currentItems = itemsRef.current;
+    // Generate new ID using full chapter ID to prevent cross-chapter collisions
+    const maxId = currentItems.reduce((max, i) => {
       const match = i.id.match(/\d+$/);
       if (match) {
-        const num = parseInt(match[0]);
+        const num = parseInt(match[0], 10);
         return Math.max(max, num);
       }
       return max;
     }, 0);
 
-    const newId = `${item.chapter.substring(0, 3).toUpperCase()}_${String(maxId + 1).padStart(3, '0')}`;
+    const chapterPrefix = item.chapter || chapterId || 'ITEM';
+    const newId = `${chapterPrefix}_${String(maxId + 1).padStart(3, '0')}`;
 
-    // Clone item with randomized spawn configs
+    // Deep clone and strip DB UUIDs/timestamps so saving creates a new round instead of overwriting the original
+    const baseClone = structuredClone(item);
+    delete baseClone.roundUuid;
+    delete baseClone.loadedUpdatedAt;
+    delete baseClone.base.uuid;
+
     const clonedItem: Item = {
-      ...item,
+      ...baseClone,
       id: newId,
       published: true,
-      correct: item.correct.map(c => ({
+      correct: baseClone.correct.map(({ uuid: _uuid, ...c }) => ({
         ...c,
         spawnPosition: 0.2 + Math.random() * 0.6,
         spawnSpread: 0.03 + Math.random() * 0.07,
         speed: 0.8 + Math.random() * 0.5,
       })),
-      distractors: item.distractors.map(d => ({
+      distractors: baseClone.distractors.map(({ uuid: _uuid, ...d }) => ({
         ...d,
         spawnPosition: 0.2 + Math.random() * 0.6,
         spawnSpread: 0.03 + Math.random() * 0.07,
@@ -786,7 +867,8 @@ export function TableView({
       })),
     };
 
-    const updatedItems = [...items, clonedItem];
+    const updatedItems = [...currentItems, clonedItem];
+    setUndoEntry(null);
     commitNow(updatedItems);
     onItemSelect(newId); // Jump to detail view
   };
@@ -887,8 +969,6 @@ export function TableView({
   const metrics = useMemo(() => prefixHeights(heights), [heights]);
   const windowed = visibleRange(metrics.starts, metrics.total, scrollTop, viewport, 360);
   const visibleItems = filteredItems.slice(windowed.start, windowed.end);
-  const laserRef = useRef<string | null>(null);
-
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -907,8 +987,9 @@ export function TableView({
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     // Enter may have closed the command palette before the event reaches window.
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (document.querySelector('[data-editor-palette]')) return;
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (showTextParserModal) return;
+    if (document.querySelector('[data-editor-palette], [role="dialog"], [aria-modal="true"], .confirm-dialog-overlay, .modal-overlay')) return;
     const active = document.activeElement;
     if (active instanceof HTMLElement) {
       if (active.closest('input, textarea, select, button, a, [contenteditable="true"]')) return;
@@ -922,9 +1003,12 @@ export function TableView({
     if (!navigates && !acts) return;
     event.preventDefault();
     let index = list.findIndex(item => item.id === laserRef.current);
-    if (index < 0) index = 0;
-    if (key === 'j' || key === 'arrowdown') index = Math.min(list.length - 1, index + 1);
-    if (key === 'k' || key === 'arrowup') index = Math.max(0, index - 1);
+    if (index < 0) {
+      index = 0;
+    } else {
+      if (key === 'j' || key === 'arrowdown') index = Math.min(list.length - 1, index + 1);
+      if (key === 'k' || key === 'arrowup') index = Math.max(0, index - 1);
+    }
     const item = list[index];
     if (!item) return;
     laserRef.current = item.id;
@@ -935,7 +1019,7 @@ export function TableView({
     if (el && (top < el.scrollTop || top > el.scrollTop + el.clientHeight - 80)) {
       el.scrollTop = Math.max(0, top - 48);
     }
-    if (key === 'enter') onItemSelect(item.id);
+    if (key === 'enter') selectItem(item.id);
     if (key === ' ') handleToggleSelect(item.id);
     if (key === 'p' || (key >= '1' && key <= '9')) {
       commitNow(itemsRef.current.map(entry => {
@@ -1067,7 +1151,7 @@ export function TableView({
         onBlur={event => {
           const next = event.relatedTarget;
           if (next instanceof Node && event.currentTarget.contains(next)) return;
-          onItemsChange(itemsRef.current);
+          flushDraft();
         }}
       >
         <table 
@@ -1202,13 +1286,13 @@ export function TableView({
                           <button
                             className="editor-button small"
                             onClick={() => handleSaveItem(item)}
-                            disabled={savingItems.has(item.id)}
+                            disabled={savingItems.has(item.id) || deletingItems.has(item.id)}
                             style={{ 
                               padding: '0.3rem 0.4rem', 
                               fontSize: '0.7rem',
                               width: '100%',
-                              background: savingItems.has(item.id) ? 'rgba(100, 100, 100, 0.5)' : 'rgba(33, 150, 243, 0.3)',
-                              cursor: savingItems.has(item.id) ? 'not-allowed' : 'pointer'
+                              background: (savingItems.has(item.id) || deletingItems.has(item.id)) ? 'rgba(100, 100, 100, 0.5)' : 'rgba(33, 150, 243, 0.3)',
+                              cursor: (savingItems.has(item.id) || deletingItems.has(item.id)) ? 'not-allowed' : 'pointer'
                             }}
                             title="Save this item to database"
                           >
@@ -1217,12 +1301,12 @@ export function TableView({
                           <button
                             className="editor-button small danger"
                             onClick={() => handleDeleteItem(item)}
-                            disabled={deletingItems.has(item.id)}
+                            disabled={deletingItems.has(item.id) || savingItems.has(item.id)}
                             style={{ 
                               padding: '0.3rem 0.4rem', 
                               fontSize: '0.7rem',
                               width: '100%',
-                              cursor: deletingItems.has(item.id) ? 'not-allowed' : 'pointer'
+                              cursor: (deletingItems.has(item.id) || savingItems.has(item.id)) ? 'not-allowed' : 'pointer'
                             }}
                             title="Delete this item from database"
                           >
@@ -1230,7 +1314,7 @@ export function TableView({
                           </button>
                           <button
                             className="editor-button small primary"
-                            onClick={() => onItemSelect(item.id)}
+                            onClick={() => selectItem(item.id)}
                             style={{ padding: '0.3rem 0.4rem', fontSize: '0.7rem', width: '100%' }}
                             title="Edit item in detail view"
                           >
@@ -1501,13 +1585,13 @@ export function TableView({
                           <button
                             className="editor-button small"
                             onClick={() => handleSaveItem(item)}
-                            disabled={savingItems.has(item.id)}
+                            disabled={savingItems.has(item.id) || deletingItems.has(item.id)}
                             style={{ 
                               padding: '0.3rem 0.4rem', 
                               fontSize: '0.7rem',
                               width: '100%',
-                              background: savingItems.has(item.id) ? 'rgba(100, 100, 100, 0.5)' : 'rgba(33, 150, 243, 0.3)',
-                              cursor: savingItems.has(item.id) ? 'not-allowed' : 'pointer'
+                              background: (savingItems.has(item.id) || deletingItems.has(item.id)) ? 'rgba(100, 100, 100, 0.5)' : 'rgba(33, 150, 243, 0.3)',
+                              cursor: (savingItems.has(item.id) || deletingItems.has(item.id)) ? 'not-allowed' : 'pointer'
                             }}
                             title="Save this item to database"
                           >
@@ -1516,12 +1600,12 @@ export function TableView({
                           <button
                             className="editor-button small danger"
                             onClick={() => handleDeleteItem(item)}
-                            disabled={deletingItems.has(item.id)}
+                            disabled={deletingItems.has(item.id) || savingItems.has(item.id)}
                             style={{ 
                               padding: '0.3rem 0.4rem', 
                               fontSize: '0.7rem',
                               width: '100%',
-                              cursor: deletingItems.has(item.id) ? 'not-allowed' : 'pointer'
+                              cursor: (deletingItems.has(item.id) || savingItems.has(item.id)) ? 'not-allowed' : 'pointer'
                             }}
                             title="Delete this item from database"
                           >
@@ -1529,7 +1613,7 @@ export function TableView({
                           </button>
                           <button
                             className="editor-button small primary"
-                            onClick={() => onItemSelect(item.id)}
+                            onClick={() => selectItem(item.id)}
                             style={{ padding: '0.3rem 0.4rem', fontSize: '0.7rem', width: '100%' }}
                             title="Edit item in detail view"
                           >
@@ -1812,7 +1896,7 @@ export function TableView({
           <button type="button" className="editor-button small" onClick={() => handleBulkLevelChange(1)}>Level +1</button>
           <button type="button" className="editor-button small" onClick={handleBulkPublishToggle}>Publish</button>
           <button type="button" className="editor-button small" onClick={handleRedistributeSpawns}>Spawns</button>
-          <button type="button" className="editor-button small danger" onClick={handleBulkDelete}>Löschen</button>
+          <button type="button" className="editor-button small danger" onClick={handleBulkDelete} disabled={deletingItems.size > 0}>Löschen</button>
           {undoEntry ? (
             <button type="button" className="editor-undo-chip" onClick={undoBulk}>
               {undoEntry.label} · Rückgängig

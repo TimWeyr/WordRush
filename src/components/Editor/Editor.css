@@ -693,6 +693,17 @@ input[type="color"]:hover {
   transition: all 0.2s;
 }
 
+.editor-form-select,
+.editor-layout select {
+  color-scheme: dark;
+}
+
+.editor-form-select option,
+.editor-layout select option {
+  background-color: #1a1f35;
+  color: #ffffff;
+}
+
 .editor-form-input:focus,
 .editor-form-select:focus,
 .editor-form-textarea:focus {
@@ -971,6 +982,10 @@ input[type="range"]:active::-ms-thumb {
 
   .editor-validation-panel {
     display: none;
+  }
+
+  .editor-content {
+    padding-right: 1rem;
   }
   
   /* iPad/Tablet optimizations */
@@ -1409,7 +1424,7 @@ input[type="range"]:active::-ms-thumb {
 .editor-palette-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: 2500;
   background: rgba(0, 0, 0, 0.45);
   display: flex;
   justify-content: center;

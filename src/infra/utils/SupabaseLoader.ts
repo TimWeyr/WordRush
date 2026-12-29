@@ -181,14 +181,14 @@ export class SupabaseLoader {
     meta_difficulty_scaling: any;
     chapter_id: string;
     chapter_uuid: string;
-  }>): Promise<{ success: boolean; error?: string }> {
+  }>, roundUuid?: string): Promise<{ success: boolean; error?: string }> {
     console.log(`💾 [SupabaseLoader] Updating round: ${roundId}`);
     
     try {
-      const { error } = await supabase
-        .from('rounds')
-        .update(updates)
-        .eq('id', roundId);
+      const query = supabase.from('rounds').update(updates);
+      const { error } = roundUuid
+        ? await query.eq('uuid', roundUuid)
+        : await query.eq('id', roundId);
       
       if (error) {
         console.error('❌ [SupabaseLoader] Failed to update round:', error);
@@ -235,11 +235,11 @@ export class SupabaseLoader {
         return deleteItemsResult;
       }
       
-      // 3. Delete the round
+      // 3. Delete the exact round by UUID (matches deleted items)
       const { error } = await supabase
         .from('rounds')
         .delete()
-        .eq('id', roundId);
+        .eq('uuid', round.uuid);
       
       if (error) {
         console.error('❌ [SupabaseLoader] Failed to delete round:', error);
@@ -470,10 +470,14 @@ export class SupabaseLoader {
     collectionorder?: number;
     spawn_position?: number;
     spawn_spread?: number;
+    spawn_delay?: number;
     speed?: number;
     behavior?: string;
+    pattern?: string;
     points?: number;
+    hp?: number;
     damage?: number;// Item-specific damage to ship  (1-3)
+    sound?: string;
     level?: number; // Item-specific difficulty level (1-10)
     // Visual config - individual columns (NOT JSONB)
     color?: string;
@@ -634,7 +638,7 @@ export class SupabaseLoader {
         .single();
       
       if (existingRound) {
-        // UPDATE existing round
+        // UPDATE existing round by exact UUID to prevent cross-chapter overwrites
         const updateResult = await this.updateRound(item.id, {
           level: item.level,
           published: item.published,
@@ -647,7 +651,7 @@ export class SupabaseLoader {
           meta_tags: item.meta?.tags,
           meta_related: item.meta?.related,
           meta_difficulty_scaling: item.meta?.difficultyScaling
-        });
+        }, existingRound.uuid);
         
         if (!updateResult.success) {
           console.error(`❌ [SupabaseLoader] Failed to update round ${item.id}`);
@@ -746,9 +750,13 @@ export class SupabaseLoader {
           level: correct.level ?? 1, // Item-level difficulty
           spawn_position: correct.spawnPosition,
           spawn_spread: correct.spawnSpread,
+          spawn_delay: correct.spawnDelay,
           speed: correct.speed,
           behavior: correct.behavior,
+          pattern: correct.pattern,
           points: correct.points,
+          hp: correct.hp,
+          sound: correct.sound,
           // Visual config - individual columns
           appearance: correct.visual?.appearance,
           color: correct.visual?.color,
@@ -781,10 +789,13 @@ export class SupabaseLoader {
           level: distractor.level ?? 1, // Item-level difficulty
           spawn_position: distractor.spawnPosition,
           spawn_spread: distractor.spawnSpread,
+          spawn_delay: distractor.spawnDelay,
           speed: distractor.speed,
           behavior: distractor.behavior,
           points: distractor.points,
+          hp: distractor.hp,
           damage: distractor.damage,
+          sound: distractor.sound,
           // Visual config - individual columns
           appearance: distractor.visual?.appearance,
           color: distractor.visual?.color,
@@ -803,7 +814,6 @@ export class SupabaseLoader {
         }
       }
       
-      console.timeEnd(`⏱️ Save ${item.id}`);
       console.log(`✅ [SupabaseLoader] Complete item saved: ${item.id} (1 base + ${item.correct.length} correct + ${item.distractors.length} distractors)`);
       
       // Log SQL query for verification
@@ -841,9 +851,10 @@ ORDER BY
       
       return { success: true };
     } catch (error) {
-      console.timeEnd(`⏱️ Save ${item.id}`);
       console.error('❌ [SupabaseLoader] Exception saving complete item:', error);
       return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+    } finally {
+      console.timeEnd(`⏱️ Save ${item.id}`);
     }
   }
 

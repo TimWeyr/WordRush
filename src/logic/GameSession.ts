@@ -15,6 +15,7 @@ import { Starfield } from '@/effects/Starfield';
 import { paintSpace } from '@/effects/DeepSpace';
 import { WordLayer } from '@/core/WordLayer';
 import { Boss } from '@/effects/Boss';
+import { flightLook } from '@/infra/providers/hangar';
 import { Speaker } from '@/infra/speech';
 import { bossHealth } from '@/logic/missions';
 import { recordsForRound } from '@/logic/learningRules';
@@ -343,6 +344,7 @@ export class GameSession {
 
     const { universe, theme } = this.options;
     const laserColor = theme.laserColor || universe.laserColor || '#4a90e2';
+    const look = flightLook(this.options.userId);
     const engine = new ShooterEngine({
       screenWidth: width,
       screenHeight: height,
@@ -354,10 +356,11 @@ export class GameSession {
         smoothFactor: config.gameplay.shipSmoothFactor,
         maxSpeed: config.gameplay.shipSpeed,
         shotCooldown: config.gameplay.laserCooldown,
-        shipSkin: normalizeShipSkin(theme.shipSkin || universe.shipSkin),
+        shipSkin: look.shipSkin ?? normalizeShipSkin(theme.shipSkin || universe.shipSkin),
       },
       laserSpeed: config.gameplay.laserSpeed,
       laserColor,
+      laserChoice: look.laserColor,
       objectSpeedMultiplier,
       objectsPerSecond,
       maxCorrect: gameplay.maxCorrect,

@@ -93,3 +93,5 @@
   .launch-content { animation:launchEnter .24s ease-out }
   @keyframes launchEnter { from { opacity:0; transform:translateY(12px) scale(.98) } }
 }
+
+.launch-content .mission-hint {margin:8px 0 0;font-size:13px;line-height:1.4;color:#c2d6f1;text-align:left}

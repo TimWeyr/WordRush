@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/infra/auth/AuthContext';
 import { prepareTraining } from '@/infra/providers/trainingMission';
+import type { MissionKind } from '@/navigation/playLocation';
 import type { Progress } from '@/logic/orbitProgress';
 import type { TrainingMission } from '@/logic/trainingMission';
 import type { Item, Theme, Universe } from '@/types/content.types';
@@ -8,7 +9,7 @@ import type { GameMode } from '@/types/game.types';
 import { GameStartScreen } from './GameStartScreen';
 import css from './TrainingButton.module.css';
 
-export type StartTraining = (universe: Universe, items: Item[], mode: GameMode) => void;
+export type StartTraining = (universe: Universe, items: Item[], mode: GameMode, kind?: MissionKind) => void;
 
 interface TrainingButtonProps {
   universe: Universe;

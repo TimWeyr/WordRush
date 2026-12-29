@@ -306,7 +306,7 @@ export function OrbitStats({world, initial, origins, onClose, onStart, settings,
         </>}
       </footer>
     </div>
-    {launch && <GameStartScreen key={settingsVersion} name={launch.name} itemCount={launch.rows.length}
+    {launch && <GameStartScreen key={settingsVersion} name={launch.name} universeId={world.id} itemCount={launch.rows.length}
       colorPrimary={launch.planet.colorPrimary} colorAccent={launch.planet.colorAccent}
       onCancel={() => setLaunch(undefined)} onOpenSettings={settings}
       onConfirm={mode => onStart(world,launch.planet,launch.chapter,mode,launch.round?.[8], launch.round ? undefined : launch.level)}

@@ -19,6 +19,7 @@ import {
   historyMode,
   parsePlayLocation,
   screenOf,
+  type MissionKind,
   type PlayLocation,
 } from '@/navigation/playLocation';
 import type { Universe, Theme, Item } from './types/content.types';
@@ -201,7 +202,7 @@ function AppContent() {
     }));
   };
 
-  const handleTraining = (universe: Universe, items: Item[], mode: GameMode) => {
+  const handleTraining = (universe: Universe, items: Item[], mode: GameMode, kind?: MissionKind) => {
     if (items.length === 0) return;
     commitLocation(current => ({
       universeFilter: current.universeFilter,
@@ -214,6 +215,7 @@ function AppContent() {
         index: 0,
         loadAll: true,
         rounds: items.map(item => item.id),
+        ...(kind ? { kind } : {}),
       },
     }));
   };
@@ -321,6 +323,7 @@ function AppContent() {
       startItemId={play.itemId}
       single={play.single}
       training={play.rounds}
+      kind={play.kind}
       levelFilter={play.level}
       onExit={handleExitGame}
       onNextChapter={isLastChapter ? undefined : handleNextChapter}

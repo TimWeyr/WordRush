@@ -432,7 +432,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     if (!d) {
       if (e.pointerType === 'mouse') {
         const point = clientToCanvas(e.currentTarget, e.clientX, e.clientY);
-        setHoveredSun(Math.hypot(point.x, point.y - e.currentTarget.height) < SUN_HITBOX_RADIUS);
+        setHoveredSun(Math.hypot(point.x, point.y - surfaceSize(e.currentTarget).height) < SUN_HITBOX_RADIUS);
       }
       return;
     }

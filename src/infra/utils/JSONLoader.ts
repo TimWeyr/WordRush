@@ -18,6 +18,8 @@ type GalaxyView = LoadResult<{ universe: Universe | null; themes: Theme[] }>;
 
 const fromSupabase = () => import.meta.env.VITE_USE_SUPABASE_CONTENT === 'true';
 
+const MAX_CHAPTER_CACHE_ENTRIES = 50;
+
 class JSONLoader {
   private cache: Map<string, any> = new Map();
   // Filled by the galaxy query. Rounds are looked up by chapter UUID.
@@ -25,6 +27,37 @@ class JSONLoader {
   // Requests on their way. An invalidation drops the entry, so a late answer never lands in the cache.
   private readonly galaxyLoads = new Map<string, Promise<GalaxyView>>();
   private readonly chapterLoads = new Map<string, Promise<Map<string, Item[]>>>();
+
+  private setChapterCache(key: string, items: Item[]): void {
+    // Refresh LRU order on write
+    if (this.cache.has(key)) {
+      this.cache.delete(key);
+    }
+    this.cache.set(key, items);
+
+    let chapterCount = 0;
+    for (const k of this.cache.keys()) {
+      if (k.startsWith('chapter:')) chapterCount += 1;
+    }
+    if (chapterCount <= MAX_CHAPTER_CACHE_ENTRIES) return;
+
+    let toEvict = chapterCount - MAX_CHAPTER_CACHE_ENTRIES;
+    for (const k of this.cache.keys()) {
+      if (!k.startsWith('chapter:')) continue;
+      this.cache.delete(k);
+      toEvict -= 1;
+      if (toEvict <= 0) break;
+    }
+  }
+
+  private getChapterCache(key: string): Item[] | undefined {
+    if (!this.cache.has(key)) return undefined;
+    const value = this.cache.get(key) as Item[];
+    // Refresh LRU order on read
+    this.cache.delete(key);
+    this.cache.set(key, value);
+    return value;
+  }
 
   // Fix UTF-8 encoding issues (Ã¤ → ä, Ã¶ → ö, Ã¼ → ü, etc.)
   private fixUTF8(obj: any): any {
@@ -398,7 +431,7 @@ class JSONLoader {
       
       console.log(`✅ Loaded ${items.length} total items from chapter ${chapterId} (${allItems.length - items.length} unpublished filtered out${gameFiltered > 0 ? `, ${gameFiltered} non-WordRush filtered out` : ''})`);
       
-      this.cache.set(cacheKey, items);
+      this.setChapterCache(cacheKey, items);
       return items;
     } catch (error) {
       console.error(`Failed to load chapter ${chapterId} (universe: ${universeId}, theme: ${themeId}):`, error instanceof Error ? error.message : error);
@@ -426,7 +459,7 @@ class JSONLoader {
         for (const key of missing.map(keyOf)) {
           if (this.chapterLoads.get(key) !== load) continue;
           this.chapterLoads.delete(key);
-          if (loaded) this.cache.set(key, loaded.get(key) ?? []);
+          if (loaded) this.setChapterCache(key, loaded.get(key) ?? []);
         }
       };
       void load.then(settle, () => settle());
@@ -435,7 +468,7 @@ class JSONLoader {
     const chapters = await Promise.all(refs.map(async (ref): Promise<Item[]> => {
       const key = keyOf(ref);
       const running = this.chapterLoads.get(key);
-      return running ? (await running).get(key) ?? [] : this.cache.get(key);
+      return running ? (await running).get(key) ?? [] : this.getChapterCache(key) ?? [];
     }));
     return chapters.flat();
   }
@@ -517,7 +550,7 @@ class JSONLoader {
   /** Remember the chapter the editor just saved, so the next open does not refetch it. */
   primeChapterCache(universeId: string, themeId: string, chapterId: string, items: Item[]): void {
     this.invalidateChapterCache(universeId, themeId, chapterId);
-    this.cache.set(`chapter:${universeId}:${themeId}:${chapterId}:false:${fromSupabase() ? 'supabase' : 'json'}`, items);
+    this.setChapterCache(`chapter:${universeId}:${themeId}:${chapterId}:false:${fromSupabase() ? 'supabase' : 'json'}`, items);
   }
 
   // Clear cache

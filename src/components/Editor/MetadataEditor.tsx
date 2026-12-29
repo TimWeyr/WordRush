@@ -1,20 +1,23 @@
 import { useState, useEffect } from 'react';
-import type { Universe, Theme } from '@/types/content.types';
+import type { Universe, Theme, ChapterConfig } from '@/types/content.types';
 import { GradientPicker } from './GradientPicker';
 import { ColorField } from './ColorField';
 import { ColorChainBar, type ChainLevel } from './ColorChainBar';
 import { paintPrimary, resolvedLaser, sameColor, sameGradient, LASER_FALLBACK } from './colorStudio';
+import { useToast } from '../Toast/ToastContainer';
 
 interface MetadataEditorProps {
   universe: Universe | null;
   theme: Theme | null;
   chapter: string;
-  chapterConfig: any;
+  chapterConfig?: ChapterConfig;
   objectColor?: string;
   onSaveUniverse?: (universe: Universe) => void;
   onSaveTheme?: (theme: Theme) => void;
-  onSaveChapter?: (chapterId: string, config: any) => void;
+  onSaveChapter?: (chapterId: string, config: ChapterConfig) => void;
 }
+
+const DEFAULT_GRADIENT = ['#1a237e', '#283593'];
 
 export function MetadataEditor({
   universe,
@@ -26,26 +29,32 @@ export function MetadataEditor({
   onSaveTheme,
   onSaveChapter,
 }: MetadataEditorProps) {
+  const { showToast } = useToast();
   const [activeSection, setActiveSection] = useState<'universe' | 'theme' | 'chapter' | null>(null);
   const [localUniverse, setLocalUniverse] = useState<Universe | null>(universe);
   const [localTheme, setLocalTheme] = useState<Theme | null>(theme);
-  const [localChapterConfig, setLocalChapterConfig] = useState<any>(chapterConfig);
+  const [localChapterConfig, setLocalChapterConfig] = useState<ChapterConfig | undefined>(chapterConfig);
 
-  // Sync local state when props change (e.g. different chapter/theme selected)
   useEffect(() => { setLocalUniverse(universe); }, [universe]);
-  useEffect(() => { setLocalTheme(theme); }, [theme]);
-  useEffect(() => { setLocalChapterConfig(chapterConfig); }, [chapterConfig]);
+  useEffect(() => {
+    setLocalTheme(theme);
+    if (!theme) setActiveSection(prev => (prev === 'theme' || prev === 'chapter' ? null : prev));
+  }, [theme]);
+  useEffect(() => {
+    setLocalChapterConfig(chapterConfig);
+    if (!chapter) setActiveSection(prev => (prev === 'chapter' ? null : prev));
+  }, [chapter, chapterConfig]);
 
   if (!universe && !theme && !chapter) {
     return null;
   }
 
-  const handleUniverseFieldChange = (field: string, value: string | number | undefined) => {
+  const handleUniverseFieldChange = <K extends keyof Universe>(field: K, value: Universe[K]) => {
     if (!localUniverse) return;
     setLocalUniverse({
       ...localUniverse,
       [field]: value,
-    } as Universe);
+    });
   };
 
   const handleUniversePrimary = (value: string) => {
@@ -53,12 +62,12 @@ export function MetadataEditor({
     setLocalUniverse(paintPrimary(localUniverse, value));
   };
 
-  const handleThemeFieldChange = (field: string, value: string | number | undefined) => {
+  const handleThemeFieldChange = <K extends keyof Theme>(field: K, value: Theme[K]) => {
     if (!localTheme) return;
     setLocalTheme({
       ...localTheme,
       [field]: value,
-    } as Theme);
+    });
   };
 
   const handleThemePrimary = (value: string) => {
@@ -66,36 +75,50 @@ export function MetadataEditor({
     setLocalTheme(paintPrimary(localTheme, value, localUniverse));
   };
 
-  const handleChapterFieldChange = (field: string, value: any) => {
+  const handleChapterFieldChange = <K extends keyof ChapterConfig>(field: K, value: ChapterConfig[K]) => {
+    const base: ChapterConfig = localChapterConfig ?? {
+      backgroundGradient: localTheme?.backgroundGradient?.length ? [...localTheme.backgroundGradient] : [...DEFAULT_GRADIENT],
+      spawnRate: 1.0,
+      waveDuration: 30000,
+    };
     setLocalChapterConfig({
-      ...localChapterConfig,
+      ...base,
       [field]: value,
     });
   };
 
-  return (
-    <div style={{ marginBottom: '2rem' }}>
-      <div style={{ 
-        background: 'rgba(255, 255, 255, 0.05)', 
-        borderRadius: '12px', 
-        padding: '1.5rem',
-        marginBottom: '1rem',
-      }}>
-        <div style={{ 
-          fontSize: '1.2rem', 
-          fontWeight: 600, 
-          marginBottom: '1.5rem',
-          color: 'white',
-        }}>
-          🌍 Metadata Editor
-        </div>
+  const copyChapterId = async () => {
+    const payload = `cid. ${chapter}`;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(payload);
+      showToast(`📋 "${payload}" kopiert`, 'info', 1800);
+    } catch {
+      showToast('Kopieren in Zwischenablage fehlgeschlagen', 'error', 2500);
+    }
+  };
 
+  const skyWinner: ChainLevel =
+    chapter && localChapterConfig?.backgroundGradient?.[0]
+      ? 'chapter'
+      : localTheme?.backgroundGradient?.[0]
+        ? 'theme'
+        : 'universe';
+
+  return (
+    <div style={{ marginBottom: '1.25rem' }}>
+      <div style={{
+        background: 'rgba(255, 255, 255, 0.05)',
+        borderRadius: '12px',
+        padding: '1.25rem',
+        marginBottom: '0.75rem',
+      }}>
         <ColorChainBar
           universe={localUniverse?.colorPrimary || universe?.colorPrimary}
           theme={localTheme?.colorPrimary || theme?.colorPrimary}
-          chapter={localChapterConfig?.backgroundGradient?.[0] || theme?.backgroundGradient?.[0]}
+          chapter={chapter ? (localChapterConfig?.backgroundGradient?.[0] || localTheme?.backgroundGradient?.[0]) : undefined}
           object={objectColor}
-          skyWinner={localChapterConfig?.backgroundGradient?.[0] ? 'chapter' : theme ? 'theme' : 'universe'}
+          skyWinner={skyWinner}
           onOpen={(level: ChainLevel) => {
             if (level === 'object') {
               window.dispatchEvent(new CustomEvent('editor-open-visual'));
@@ -106,50 +129,53 @@ export function MetadataEditor({
         />
 
         {/* Toggle Buttons */}
-        <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.5rem' }}>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: activeSection ? '1.25rem' : '0' }}>
           {universe && (
             <button
+              type="button"
               className={`editor-button ${activeSection === 'universe' ? 'primary' : ''}`}
               onClick={() => setActiveSection(activeSection === 'universe' ? null : 'universe')}
             >
-              🌌 Universe Settings
+              🌌 Universum-Einstellungen
             </button>
           )}
           {theme && (
             <button
+              type="button"
               className={`editor-button ${activeSection === 'theme' ? 'primary' : ''}`}
               onClick={() => setActiveSection(activeSection === 'theme' ? null : 'theme')}
             >
-              🪐 Theme Settings
+              🪐 Thema-Einstellungen
             </button>
           )}
           {chapter && (
             <button
+              type="button"
               className={`editor-button ${activeSection === 'chapter' ? 'primary' : ''}`}
               onClick={() => setActiveSection(activeSection === 'chapter' ? null : 'chapter')}
             >
-              🌙 Chapter Settings
+              🌙 Kapitel-Einstellungen
             </button>
           )}
         </div>
 
         {/* Universe Editor */}
         {activeSection === 'universe' && localUniverse && (
-          <div style={{ 
-            background: 'rgba(255, 255, 255, 0.05)', 
-            borderRadius: '8px', 
-            padding: '1.5rem',
-            marginBottom: '1rem',
+          <div style={{
+            background: 'rgba(255, 255, 255, 0.05)',
+            borderRadius: '8px',
+            padding: '1.25rem',
+            marginBottom: '0.5rem',
           }}>
-            <h3 style={{ marginTop: 0, marginBottom: '1rem' }}>Universe: {localUniverse.name}</h3>
-            
+            <h3 style={{ marginTop: 0, marginBottom: '1rem' }}>Universum: {localUniverse.name}</h3>
+
             <div className="editor-form-row">
               <div className="editor-form-group">
                 <label className="editor-form-label">Name</label>
                 <input
                   type="text"
                   className="editor-form-input"
-                  value={localUniverse.name}
+                  value={localUniverse.name ?? ''}
                   onChange={(e) => handleUniverseFieldChange('name', e.target.value)}
                 />
               </div>
@@ -158,7 +184,7 @@ export function MetadataEditor({
                 <input
                   type="text"
                   className="editor-form-input"
-                  value={localUniverse.icon}
+                  value={localUniverse.icon ?? ''}
                   onChange={(e) => handleUniverseFieldChange('icon', e.target.value)}
                   placeholder="🌌"
                 />
@@ -166,10 +192,10 @@ export function MetadataEditor({
             </div>
 
             <div className="editor-form-group">
-              <label className="editor-form-label">Description</label>
+              <label className="editor-form-label">Beschreibung</label>
               <textarea
                 className="editor-form-textarea"
-                value={localUniverse.description}
+                value={localUniverse.description ?? ''}
                 onChange={(e) => handleUniverseFieldChange('description', e.target.value)}
                 rows={3}
               />
@@ -192,7 +218,7 @@ export function MetadataEditor({
               />
             </div>
             <GradientPicker
-              colors={localUniverse.backgroundGradient?.length ? localUniverse.backgroundGradient : ['#1a237e', '#283593']}
+              colors={localUniverse.backgroundGradient?.length ? localUniverse.backgroundGradient : DEFAULT_GRADIENT}
               onChange={colors => setLocalUniverse({ ...localUniverse, backgroundGradient: colors })}
               label="Himmel"
               laser={localUniverse.laserColor || LASER_FALLBACK}
@@ -200,24 +226,24 @@ export function MetadataEditor({
             />
 
             <div className="editor-form-group">
-              <label className="editor-form-label">Ship Skin (Optional)</label>
+              <label className="editor-form-label">Schiff-Skin (optional)</label>
               <input
                 type="text"
                 className="editor-form-input"
                 value={localUniverse.shipSkin || ''}
-                onChange={(e) => handleUniverseFieldChange('shipSkin', e.target.value)}
+                onChange={(e) => handleUniverseFieldChange('shipSkin', e.target.value || undefined)}
                 placeholder="default, medical_ship, etc."
               />
             </div>
 
             <div className="editor-form-group">
-              <label className="editor-form-label">AI Model (Optional)</label>
+              <label className="editor-form-label">KI-Modell (optional)</label>
               <select
                 className="editor-form-select"
                 value={localUniverse.aiModel || ''}
-                onChange={(e) => handleUniverseFieldChange('aiModel', e.target.value)}
+                onChange={(e) => handleUniverseFieldChange('aiModel', e.target.value || undefined)}
               >
-                <option value="">No AI Model</option>
+                <option value="">Kein KI-Modell</option>
                 <option value="gpt-4">GPT-4</option>
                 <option value="gpt-3.5-turbo">GPT-3.5 Turbo</option>
                 <option value="claude-sonnet">Claude Sonnet</option>
@@ -227,11 +253,12 @@ export function MetadataEditor({
 
             {onSaveUniverse && (
               <button
+                type="button"
                 className="editor-button primary"
                 onClick={() => onSaveUniverse(localUniverse)}
                 style={{ marginTop: '1rem' }}
               >
-                💾 Save Universe Settings
+                💾 Universum speichern
               </button>
             )}
           </div>
@@ -239,21 +266,21 @@ export function MetadataEditor({
 
         {/* Theme Editor */}
         {activeSection === 'theme' && localTheme && (
-          <div style={{ 
-            background: 'rgba(255, 255, 255, 0.05)', 
-            borderRadius: '8px', 
-            padding: '1.5rem',
-            marginBottom: '1rem',
+          <div style={{
+            background: 'rgba(255, 255, 255, 0.05)',
+            borderRadius: '8px',
+            padding: '1.25rem',
+            marginBottom: '0.5rem',
           }}>
-            <h3 style={{ marginTop: 0, marginBottom: '1rem' }}>Theme: {localTheme.name}</h3>
-            
+            <h3 style={{ marginTop: 0, marginBottom: '1rem' }}>Thema: {localTheme.name}</h3>
+
             <div className="editor-form-row">
               <div className="editor-form-group">
                 <label className="editor-form-label">Name</label>
                 <input
                   type="text"
                   className="editor-form-input"
-                  value={localTheme.name}
+                  value={localTheme.name ?? ''}
                   onChange={(e) => handleThemeFieldChange('name', e.target.value)}
                 />
               </div>
@@ -262,7 +289,7 @@ export function MetadataEditor({
                 <input
                   type="text"
                   className="editor-form-input"
-                  value={localTheme.icon}
+                  value={localTheme.icon ?? ''}
                   onChange={(e) => handleThemeFieldChange('icon', e.target.value)}
                   placeholder="🪐"
                 />
@@ -270,10 +297,10 @@ export function MetadataEditor({
             </div>
 
             <div className="editor-form-group">
-              <label className="editor-form-label">Description</label>
+              <label className="editor-form-label">Beschreibung</label>
               <textarea
                 className="editor-form-textarea"
-                value={localTheme.description}
+                value={localTheme.description ?? ''}
                 onChange={(e) => handleThemeFieldChange('description', e.target.value)}
                 rows={3}
               />
@@ -303,22 +330,23 @@ export function MetadataEditor({
               />
             </div>
             <GradientPicker
-              colors={localTheme.backgroundGradient?.length ? localTheme.backgroundGradient : ['#1a237e', '#283593']}
+              colors={localTheme.backgroundGradient?.length ? localTheme.backgroundGradient : DEFAULT_GRADIENT}
               onChange={colors => setLocalTheme({ ...localTheme, backgroundGradient: colors })}
               label="Himmel"
               laser={resolvedLaser(localTheme.laserColor, localUniverse?.laserColor)}
               objectColor={objectColor}
               origin={localUniverse && sameGradient(localTheme.backgroundGradient, localUniverse.backgroundGradient) ? 'Universum' : 'eigen'}
-              onReset={localUniverse ? () => setLocalTheme({ ...localTheme, backgroundGradient: [...localUniverse.backgroundGradient] }) : undefined}
+              onReset={localUniverse ? () => setLocalTheme({ ...localTheme, backgroundGradient: [...(localUniverse.backgroundGradient ?? DEFAULT_GRADIENT)] }) : undefined}
             />
 
             {onSaveTheme && (
               <button
+                type="button"
                 className="editor-button primary"
                 onClick={() => onSaveTheme(localTheme)}
                 style={{ marginTop: '1rem' }}
               >
-                💾 Save Theme Settings
+                💾 Thema speichern
               </button>
             )}
           </div>
@@ -326,16 +354,16 @@ export function MetadataEditor({
 
         {/* Chapter Editor */}
         {activeSection === 'chapter' && chapter && (
-          <div style={{ 
-            background: 'rgba(255, 255, 255, 0.05)', 
-            borderRadius: '8px', 
-            padding: '1.5rem',
-            marginBottom: '1rem',
+          <div style={{
+            background: 'rgba(255, 255, 255, 0.05)',
+            borderRadius: '8px',
+            padding: '1.25rem',
+            marginBottom: '0.5rem',
           }}>
-            <h3 style={{ marginTop: 0, marginBottom: '1rem' }}>Chapter: {chapter}</h3>
-            
+            <h3 style={{ marginTop: 0, marginBottom: '1rem' }}>Kapitel: {chapter}</h3>
+
             <div className="editor-form-group">
-              <label className="editor-form-label">Title (Display Name)</label>
+              <label className="editor-form-label">Titel (Anzeigename)</label>
               <input
                 type="text"
                 className="editor-form-input"
@@ -344,13 +372,13 @@ export function MetadataEditor({
                 placeholder={chapter}
               />
               <span className="editor-form-hint">
-                If empty, the chapter ID will be used as title
+                Wenn leer, wird die Kapitel-ID als Titel verwendet.
               </span>
             </div>
 
             <div className="editor-form-row">
               <div className="editor-form-group">
-                <label className="editor-form-label">Chapter ID</label>
+                <label className="editor-form-label">Kapitel-ID</label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                   <div style={{
                     fontFamily: 'monospace',
@@ -359,74 +387,81 @@ export function MetadataEditor({
                     background: 'rgba(255,255,255,0.04)',
                     border: '1px solid rgba(255,255,255,0.1)',
                     borderRadius: '4px',
-                    color: 'rgba(255,255,255,0.5)',
+                    color: 'rgba(255,255,255,0.65)',
                     userSelect: 'text',
                     flex: 1,
                   }}>
                     {chapter}
                   </div>
                   <button
-                    onClick={() => navigator.clipboard.writeText(`cid. ${chapter}`)}
+                    type="button"
+                    onClick={() => { void copyChapterId(); }}
                     title={`Kopiere "cid. ${chapter}"`}
+                    aria-label={`Kapitel-ID ${chapter} kopieren`}
                     style={{
                       background: 'rgba(255,255,255,0.06)',
                       border: '1px solid rgba(255,255,255,0.12)',
                       borderRadius: '4px',
                       padding: '0.35rem 0.5rem',
                       cursor: 'pointer',
-                      color: 'rgba(255,255,255,0.45)',
+                      color: 'rgba(255,255,255,0.75)',
                       fontSize: '0.8rem',
                       lineHeight: 1,
                       flexShrink: 0,
                     }}
-                    onMouseEnter={e => (e.currentTarget.style.color = 'rgba(255,255,255,0.9)')}
-                    onMouseLeave={e => (e.currentTarget.style.color = 'rgba(255,255,255,0.45)')}
                   >
                     📋
                   </button>
                 </div>
               </div>
               <div className="editor-form-group">
-                <label className="editor-form-label">Spawn Rate</label>
+                <label className="editor-form-label">Spawn-Rate (Objekte/s)</label>
                 <input
                   type="number"
                   className="editor-form-input"
-                  value={localChapterConfig?.spawnRate || 1.0}
-                  onChange={(e) => handleChapterFieldChange('spawnRate', parseFloat(e.target.value))}
+                  value={localChapterConfig?.spawnRate ?? 1.0}
+                  onChange={(e) => {
+                    const parsed = Number.parseFloat(e.target.value);
+                    if (Number.isFinite(parsed)) handleChapterFieldChange('spawnRate', parsed);
+                  }}
                   step="0.1"
                   min="0.1"
                   max="5"
                 />
               </div>
               <div className="editor-form-group">
-                <label className="editor-form-label">Wave Duration (ms)</label>
+                <label className="editor-form-label">Wellendauer (ms)</label>
                 <input
                   type="number"
                   className="editor-form-input"
-                  value={localChapterConfig?.waveDuration || 30000}
-                  onChange={(e) => handleChapterFieldChange('waveDuration', parseInt(e.target.value))}
+                  value={localChapterConfig?.waveDuration ?? 30000}
+                  onChange={(e) => {
+                    const parsed = Number.parseInt(e.target.value, 10);
+                    if (Number.isFinite(parsed)) handleChapterFieldChange('waveDuration', parsed);
+                  }}
                   step="1000"
                 />
               </div>
             </div>
 
             <GradientPicker
-              colors={localChapterConfig?.backgroundGradient || theme?.backgroundGradient || ['#1a237e', '#283593']}
+              colors={localChapterConfig?.backgroundGradient?.length ? localChapterConfig.backgroundGradient : (localTheme?.backgroundGradient?.length ? localTheme.backgroundGradient : DEFAULT_GRADIENT)}
               onChange={(colors) => handleChapterFieldChange('backgroundGradient', colors)}
               label="Himmel"
-              laser={resolvedLaser(theme?.laserColor, universe?.laserColor)}
+              laser={resolvedLaser(localTheme?.laserColor, localUniverse?.laserColor)}
               objectColor={objectColor}
-              origin={theme && sameGradient(localChapterConfig?.backgroundGradient, theme.backgroundGradient) ? 'Thema' : 'eigen'}
-              onReset={theme ? () => handleChapterFieldChange('backgroundGradient', [...theme.backgroundGradient]) : undefined}
+              origin={localTheme && sameGradient(localChapterConfig?.backgroundGradient, localTheme.backgroundGradient) ? 'Thema' : 'eigen'}
+              onReset={localTheme ? () => handleChapterFieldChange('backgroundGradient', [...(localTheme.backgroundGradient ?? DEFAULT_GRADIENT)]) : undefined}
             />
 
-            {onSaveChapter && (
+            {onSaveChapter && localChapterConfig && (
               <button
+                type="button"
                 className="editor-button primary"
                 onClick={() => onSaveChapter(chapter, localChapterConfig)}
                 style={{ marginTop: '1rem' }}
               >
-                💾 Save Chapter Settings
+                💾 Kapitel speichern
               </button>
             )}
           </div>
@@ -435,4 +470,3 @@ export function MetadataEditor({
     </div>
   );
 }
-

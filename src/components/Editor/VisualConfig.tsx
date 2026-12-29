@@ -1,7 +1,7 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import type { VisualConfig as VisualConfigType } from '@/types/content.types';
 import { feedbackColor } from '@/core/feedbackPaint';
-import { contrastRatio } from './colorStudio';
+import { colorInputValue, contrastRatio } from './colorStudio';
 
 interface VisualConfigProps {
   config: VisualConfigType;
@@ -18,23 +18,77 @@ interface VisualConfigProps {
 
 const SHAPE_VARIANTS = [
   { id: 'hexagon', label: '⬡ Hexagon' },
-  { id: 'star', label: '⭐ Star' },
-  { id: 'bubble', label: '○ Bubble' },
-  { id: 'spike', label: '▲ Spike' },
-  { id: 'square', label: '■ Square' },
-  { id: 'diamond', label: '◆ Diamond' },
+  { id: 'star', label: '⭐ Stern' },
+  { id: 'bubble', label: '○ Kreis' },
+  { id: 'spike', label: '▲ Dreieck' },
+  { id: 'square', label: '■ Quadrat' },
+  { id: 'diamond', label: '◆ Raute' },
 ];
 
 const THEME_COLORS = [
-  '#2196F3', // Blue
-  '#4CAF50', // Green
-  '#f44336', // Red
-  '#FFC107', // Yellow
-  '#9C27B0', // Purple
-  '#00BCD4', // Cyan
-  '#FF5722', // Deep Orange
-  '#795548', // Brown
+  '#2196F3',
+  '#4CAF50',
+  '#f44336',
+  '#FFC107',
+  '#9C27B0',
+  '#00BCD4',
+  '#FF5722',
+  '#795548',
 ];
+
+function drawHexagon(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 3) * i;
+    const px = x + size * Math.cos(angle);
+    const py = y + size * Math.sin(angle);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+function drawStar(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 5; i++) {
+    const angle = (Math.PI * 2 * i) / 5 - Math.PI / 2;
+    const px = x + size * Math.cos(angle);
+    const py = y + size * Math.sin(angle);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+
+    const innerAngle = angle + Math.PI / 5;
+    const innerPx = x + size * 0.5 * Math.cos(innerAngle);
+    const innerPy = y + size * 0.5 * Math.sin(innerAngle);
+    ctx.lineTo(innerPx, innerPy);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+function drawTriangle(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - size);
+  ctx.lineTo(x + size, y + size);
+  ctx.lineTo(x - size, y + size);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+function drawDiamond(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - size);
+  ctx.lineTo(x + size, y);
+  ctx.lineTo(x, y + size);
+  ctx.lineTo(x - size, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
 
 export function VisualConfig({
   config,
@@ -49,46 +103,52 @@ export function VisualConfig({
   picked = false,
 }: VisualConfigProps) {
   const [showColorPicker, setShowColorPicker] = useState(false);
-  const [customColor, setCustomColor] = useState(config.color || '#2196F3');
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (showPreview && canvasRef.current) {
-      drawPreview();
-    }
-  }, [config, showPreview]);
+    if (!showColorPicker) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(event.target as Node)) {
+        setShowColorPicker(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setShowColorPicker(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showColorPicker]);
 
-  const swatches = palette && palette.length > 0 ? palette : THEME_COLORS;
-  const paintResult = role === 'distractor' ? 'incorrect' : 'correct';
-  const learningBody = feedbackColor({ result: paintResult, surface: 'body', mode: 'lernmodus', contentColor: config.color });
-  const shooterBody = role === 'base'
-    ? (config.color || '#2196F3')
-    : feedbackColor({ result: paintResult, surface: 'body', mode: 'shooter', contentColor: config.color });
-  const skyContrast = sky ? contrastRatio(config.color || '#2196F3', sky) : null;
-
-  const handleChange = (field: keyof VisualConfigType, value: VisualConfigType[keyof VisualConfigType]) => {
-    onChange({ ...config, [field]: value } as VisualConfigType);
-  };
-
-  const drawPreview = () => {
+  const drawPreview = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     const centerX = canvas.width / 2;
     const centerY = canvas.height / 2;
     const size = 40;
+    const fillColor = config.color || '#2196F3';
 
-    // Clear canvas
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Draw shape
+    // Draw shape with glow applied BEFORE stroking/filling and cleanly restored
     ctx.save();
-    ctx.fillStyle = config.color || '#2196F3';
+    ctx.fillStyle = fillColor;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
     ctx.lineWidth = 2;
+    if (config.glow) {
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = fillColor;
+    }
 
     switch (config.variant) {
       case 'hexagon':
@@ -119,109 +179,71 @@ export function VisualConfig({
         ctx.fill();
         ctx.stroke();
     }
-
     ctx.restore();
 
-    // Add glow effect if enabled
-    if (config.glow) {
-      ctx.shadowBlur = 20;
-      ctx.shadowColor = config.color || '#2196F3';
-    }
-
-    // Add pulsate animation hint
     if (config.pulsate) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(centerX, centerY, size + 10, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
     }
 
-    // Draw text
+    // Draw actual word (clipped to canvas width)
+    const previewText = (word || 'Wort').replace(/<\/?u>/g, '');
+    ctx.save();
     ctx.fillStyle = 'white';
     ctx.font = `${14 * (config.fontSize || 1)}px Arial`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Word', centerX, centerY);
-  };
+    ctx.fillText(previewText, centerX, centerY, canvas.width - 16);
+    ctx.restore();
+  }, [config, word]);
 
-  const drawHexagon = (ctx: CanvasRenderingContext2D, x: number, y: number, size: number) => {
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const angle = (Math.PI / 3) * i;
-      const px = x + size * Math.cos(angle);
-      const py = y + size * Math.sin(angle);
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+  useEffect(() => {
+    if (showPreview && canvasRef.current) {
+      drawPreview();
     }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  };
+  }, [drawPreview, showPreview]);
 
-  const drawStar = (ctx: CanvasRenderingContext2D, x: number, y: number, size: number) => {
-    ctx.beginPath();
-    for (let i = 0; i < 5; i++) {
-      const angle = (Math.PI * 2 * i) / 5 - Math.PI / 2;
-      const px = x + size * Math.cos(angle);
-      const py = y + size * Math.sin(angle);
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-      
-      const innerAngle = angle + Math.PI / 5;
-      const innerPx = x + (size * 0.5) * Math.cos(innerAngle);
-      const innerPy = y + (size * 0.5) * Math.sin(innerAngle);
-      ctx.lineTo(innerPx, innerPy);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  };
+  const swatches = palette && palette.length > 0 ? palette : THEME_COLORS;
+  const paintResult = role === 'distractor' ? 'incorrect' : 'correct';
+  const learningBody = feedbackColor({ result: paintResult, surface: 'body', mode: 'lernmodus', contentColor: config.color });
+  const shooterBody = role === 'base'
+    ? (config.color || '#2196F3')
+    : feedbackColor({ result: paintResult, surface: 'body', mode: 'shooter', contentColor: config.color });
+  const skyContrast = sky ? contrastRatio(config.color || '#2196F3', sky) : null;
 
-  const drawTriangle = (ctx: CanvasRenderingContext2D, x: number, y: number, size: number) => {
-    ctx.beginPath();
-    ctx.moveTo(x, y - size);
-    ctx.lineTo(x + size, y + size);
-    ctx.lineTo(x - size, y + size);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  };
-
-  const drawDiamond = (ctx: CanvasRenderingContext2D, x: number, y: number, size: number) => {
-    ctx.beginPath();
-    ctx.moveTo(x, y - size);
-    ctx.lineTo(x + size, y);
-    ctx.lineTo(x, y + size);
-    ctx.lineTo(x - size, y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+  const handleChange = <K extends keyof VisualConfigType>(field: K, value: VisualConfigType[K]) => {
+    onChange({ ...config, [field]: value });
   };
 
   return (
-    <div style={{ 
-      background: 'rgba(255, 255, 255, 0.05)', 
-      borderRadius: '8px', 
+    <div style={{
+      background: 'rgba(255, 255, 255, 0.05)',
+      borderRadius: '8px',
       padding: '0.75rem',
       marginBottom: '0.75rem',
     }}>
       {label && (
-        <div style={{ 
-          fontSize: '0.9rem', 
-          fontWeight: 600, 
+        <div style={{
+          fontSize: '0.9rem',
+          fontWeight: 600,
           marginBottom: '0.75rem',
-          opacity: 0.8,
+          opacity: 0.85,
         }}>
           {label}
         </div>
       )}
 
       <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-start', position: 'relative' }}>
-        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flex: '1 1 auto' }}>
+        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flex: '1 1 auto', flexWrap: 'wrap' }}>
           {/* Color Picker Button */}
-          <div style={{ position: 'relative' }}>
-            <div
+          <div ref={pickerRef} style={{ position: 'relative' }}>
+            <button
+              type="button"
               className={`${picked ? 'editor-color-picked' : ''}${warm && role === 'correct' ? ' editor-warm-dot' : ''}`}
               style={{
                 width: '50px',
@@ -231,22 +253,22 @@ export function VisualConfig({
                 border: '2px solid rgba(255, 255, 255, 0.4)',
                 cursor: 'pointer',
                 flexShrink: 0,
-                transition: 'transform 0.2s',
+                padding: 0,
               }}
-              onClick={() => setShowColorPicker(!showColorPicker)}
-              onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.05)'}
-              onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
-              title="Click to change color"
+              onClick={() => setShowColorPicker(open => !open)}
+              title="Farbe wählen"
+              aria-label="Objektfarbe wählen"
+              aria-expanded={showColorPicker}
             />
 
             {showColorPicker && (
-              <div style={{ 
+              <div style={{
                 position: 'absolute',
                 top: '55px',
                 left: 0,
                 zIndex: 1000,
-                background: 'rgba(26, 31, 53, 0.98)', 
-                borderRadius: '8px', 
+                background: 'rgba(26, 31, 53, 0.98)',
+                borderRadius: '8px',
                 padding: '1rem',
                 border: '1px solid rgba(255, 255, 255, 0.1)',
                 boxShadow: '0 4px 12px rgba(0, 0, 0, 0.5)',
@@ -255,51 +277,51 @@ export function VisualConfig({
                 <div style={{ fontSize: '0.85rem', marginBottom: '0.5rem', opacity: 0.7 }}>{palette ? 'Thema' : 'Palette'}</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.5rem', marginBottom: '1rem' }}>
                   {swatches.map((color, index) => (
-                    <div
+                    <button
                       key={`${color}-${index}`}
+                      type="button"
+                      aria-label={`Farbe ${color}`}
                       style={{
                         width: '40px',
                         height: '40px',
                         borderRadius: '6px',
                         background: color,
                         cursor: 'pointer',
+                        padding: 0,
                         border: config.color === color ? '3px solid white' : '1px solid rgba(255, 255, 255, 0.2)',
-                        transition: 'transform 0.2s',
                       }}
                       onClick={() => {
                         handleChange('color', color);
                         setShowColorPicker(false);
                       }}
-                      onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.1)'}
-                      onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
                     />
                   ))}
                 </div>
-                <div style={{ fontSize: '0.85rem', marginBottom: '0.5rem', opacity: 0.7 }}>Custom</div>
+                <div style={{ fontSize: '0.85rem', marginBottom: '0.5rem', opacity: 0.7 }}>Eigene Farbe</div>
                 <input
                   type="color"
-                  value={customColor}
-                  onChange={(e) => {
-                    setCustomColor(e.target.value);
-                    handleChange('color', e.target.value);
-                  }}
+                  aria-label="Eigene Objektfarbe"
+                  value={colorInputValue(config.color, '#2196f3')}
+                  onChange={(e) => handleChange('color', e.target.value)}
                   style={{ width: '100%', height: '40px', cursor: 'pointer', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.2)' }}
                 />
               </div>
             )}
           </div>
 
-          {/* Shape Variants - Horizontal */}
-          <div style={{ display: 'flex', gap: '0.4rem' }}>
+          {/* Shape Variants */}
+          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
             {SHAPE_VARIANTS.map(variant => (
               <button
                 key={variant.id}
+                type="button"
+                aria-pressed={config.variant === variant.id}
                 className={`editor-button small ${config.variant === variant.id ? 'primary' : ''}`}
                 onClick={() => handleChange('variant', variant.id)}
-                style={{ 
-                  padding: '0.5rem', 
+                style={{
+                  padding: '0.45rem 0.55rem',
                   fontSize: '0.85rem',
-                  minWidth: '50px',
+                  minWidth: '42px',
                 }}
                 title={variant.label}
               >
@@ -308,21 +330,18 @@ export function VisualConfig({
             ))}
           </div>
 
-          {/* Effects - Horizontal with Hover Titles */}
-          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-            <label 
-              style={{ 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.4rem', 
+          {/* Effects with visible labels */}
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.35rem',
                 cursor: 'pointer',
-                padding: '0.25rem 0.5rem',
+                padding: '0.25rem 0.45rem',
                 borderRadius: '4px',
-                transition: 'background 0.2s',
               }}
-              title="Pulsate: Breathing animation effect"
-              onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)'}
-              onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+              title="Pulsieren: Sanftes Atmen des Objekts"
             >
               <input
                 type="checkbox"
@@ -330,21 +349,18 @@ export function VisualConfig({
                 onChange={(e) => handleChange('pulsate', e.target.checked)}
                 style={{ width: '16px', height: '16px', cursor: 'pointer' }}
               />
-              <span style={{ fontSize: '0.85rem' }}>💫</span>
+              <span style={{ fontSize: '0.82rem' }}>💫 Puls</span>
             </label>
-            <label 
-              style={{ 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.4rem', 
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.35rem',
                 cursor: 'pointer',
-                padding: '0.25rem 0.5rem',
+                padding: '0.25rem 0.45rem',
                 borderRadius: '4px',
-                transition: 'background 0.2s',
               }}
-              title="Shake: Vibration effect"
-              onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)'}
-              onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+              title="Wackeln: Vibrations-Effekt"
             >
               <input
                 type="checkbox"
@@ -352,21 +368,18 @@ export function VisualConfig({
                 onChange={(e) => handleChange('shake', e.target.checked)}
                 style={{ width: '16px', height: '16px', cursor: 'pointer' }}
               />
-              <span style={{ fontSize: '0.85rem' }}>📳</span>
+              <span style={{ fontSize: '0.82rem' }}>📳 Wackeln</span>
             </label>
-            <label 
-              style={{ 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.4rem', 
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.35rem',
                 cursor: 'pointer',
-                padding: '0.25rem 0.5rem',
+                padding: '0.25rem 0.45rem',
                 borderRadius: '4px',
-                transition: 'background 0.2s',
               }}
-              title="Glow: Shadow effect around object"
-              onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)'}
-              onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+              title="Leuchten: Glüh-Schatten um das Objekt"
             >
               <input
                 type="checkbox"
@@ -374,13 +387,15 @@ export function VisualConfig({
                 onChange={(e) => handleChange('glow', e.target.checked)}
                 style={{ width: '16px', height: '16px', cursor: 'pointer' }}
               />
-              <span style={{ fontSize: '0.85rem' }}>✨</span>
+              <span style={{ fontSize: '0.82rem' }}>✨ Glow</span>
             </label>
           </div>
 
-          {/* Font Size Slider */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: '150px' }}>
-            <span style={{ fontSize: '0.75rem', opacity: 0.6 }}>0.8x</span>
+          {/* Font Size Slider with live readout */}
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: '175px' }}>
+            <span style={{ fontSize: '0.75rem', opacity: 0.78, whiteSpace: 'nowrap' }}>
+              Schrift: {(config.fontSize || 1.0).toFixed(1)}×
+            </span>
             <input
               type="range"
               min="0.8"
@@ -390,8 +405,7 @@ export function VisualConfig({
               onChange={(e) => handleChange('fontSize', parseFloat(e.target.value))}
               style={{ flex: 1 }}
             />
-            <span style={{ fontSize: '0.75rem', opacity: 0.6 }}>1.5x</span>
-          </div>
+          </label>
         </div>
 
         {/* Live Preview */}
@@ -400,6 +414,7 @@ export function VisualConfig({
             ref={canvasRef}
             width={150}
             height={150}
+            aria-label="Objektvorschau"
             style={{
               border: '1px solid rgba(255, 255, 255, 0.1)',
               borderRadius: '6px',
@@ -461,9 +476,9 @@ function PaintFace({
       </div>
       {note ? <div className="editor-paint-note">{note}</div> : null}
       {warn ? <div className="editor-paint-note editor-paint-note--warn">Wärmer als ein Distraktor</div> : null}
-      {contrast != null && contrast < 2 ? <div className="editor-paint-note editor-paint-note--warn">Wenig Kontrast zur Spielfläche</div> : null}
+      {contrast != null && contrast < 3 ? (
+        <div className="editor-paint-note editor-paint-note--warn">Wenig Kontrast ({contrast.toFixed(1)}:1, Ziel ≥ 3.0:1)</div>
+      ) : null}
     </div>
   );
 }
-
-

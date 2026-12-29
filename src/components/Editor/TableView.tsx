@@ -7,9 +7,13 @@ import { TextParserModal, type ParsedItemData } from './TextParserModal';
 import { distributeCorrectAndDistractors } from '@/utils/spawnDistribution';
 import { setByPath } from './setByPath';
 import { estimateRoundHeight, prefixHeights, visibleRange } from './editorVirtual';
+import { rgbOf } from './colorStudio';
+
+const COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 interface TableViewProps {
   items: Item[];
+  dirtyIds?: Set<string>;
   onItemsChange: (items: Item[]) => void;
   onEditing?: () => void;
   onPersisted?: (item: Item) => void;
@@ -46,6 +50,7 @@ function newSpeed(kind: 'correct' | 'distractor'): number {
 
 export function TableView({
   items: loadedItems,
+  dirtyIds,
   onItemsChange,
   onEditing,
   onPersisted,
@@ -64,6 +69,7 @@ export function TableView({
   const dirtyDraftRef = useRef(false);
   const parserSavingRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollRafRef = useRef(0);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(640);
   const [laserId, setLaserId] = useState<string | null>(null);
@@ -149,40 +155,39 @@ export function TableView({
     localStorage.setItem('tableViewMode', newMode);
   };
 
-  // Helper function to get chapter color and info
-  const getChapterInfo = (item: Item): { color: string; name: string; id: string } => {
-    if (!theme || !item.chapter) {
-      return { color: 'rgba(33, 150, 243, 0.03)', name: 'Unknown Chapter', id: item.chapter || 'unknown' };
-    }
-    
-    const chapterConfig = theme.chapters[item.chapter];
-    if (!chapterConfig) {
-      return { color: 'rgba(33, 150, 243, 0.03)', name: item.chapter, id: item.chapter };
-    }
-    
-    // Get first color from backgroundGradient
-    const bgColor = chapterConfig.backgroundGradient?.[0] || '#2196F3';
-    
-    // Convert hex to rgba with low opacity
-    let rgbaColor = 'rgba(33, 150, 243, 0.08)'; // fallback
-    if (bgColor.startsWith('#')) {
-      const hex = bgColor.replace('#', '');
-      const r = parseInt(hex.substring(0, 2), 16);
-      const g = parseInt(hex.substring(2, 4), 16);
-      const b = parseInt(hex.substring(4, 6), 16);
-      rgbaColor = `rgba(${r}, ${g}, ${b}, 0.08)`;
-    } else if (bgColor.startsWith('rgb')) {
-      // Already rgb/rgba, just use it with low opacity
-      rgbaColor = bgColor.replace(/rgba?\(([^)]+)\)/, (_match, values) => {
-        const parts = values.split(',').map((v: string) => v.trim());
-        return `rgba(${parts[0]}, ${parts[1]}, ${parts[2]}, 0.08)`;
+  // Precompute chapter color/title lookup once per theme instead of 3x per visible row
+  const chapterInfoMap = useMemo(() => {
+    const map = new Map<string, { color: string; name: string; id: string }>();
+    if (!theme) return map;
+    for (const [id, chapterConfig] of Object.entries(theme.chapters)) {
+      const bgColor = chapterConfig.backgroundGradient?.[0] || '#2196F3';
+      let rgbaColor = 'rgba(33, 150, 243, 0.08)';
+      const rgb = rgbOf(bgColor);
+      if (rgb) {
+        rgbaColor = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.08)`;
+      } else if (bgColor.startsWith('rgb')) {
+        const nums = bgColor.match(/\d+/g);
+        if (nums && nums.length >= 3) {
+          rgbaColor = `rgba(${nums[0]}, ${nums[1]}, ${nums[2]}, 0.08)`;
+        }
+      }
+      map.set(id, {
+        color: rgbaColor,
+        name: chapterConfig.title || id,
+        id,
       });
     }
-    
-    return {
-      color: rgbaColor,
-      name: chapterConfig.title || item.chapter,
-      id: item.chapter
+    return map;
+  }, [theme]);
+
+  const getChapterInfo = (item: Item): { color: string; name: string; id: string } => {
+    if (!item.chapter) {
+      return { color: 'rgba(33, 150, 243, 0.03)', name: 'Unbekanntes Kapitel', id: 'unknown' };
+    }
+    return chapterInfoMap.get(item.chapter) ?? {
+      color: 'rgba(33, 150, 243, 0.03)',
+      name: item.chapter,
+      id: item.chapter,
     };
   };
   const [showTextParserModal, setShowTextParserModal] = useState(false);
@@ -200,19 +205,23 @@ export function TableView({
         item.base.word?.toLowerCase().includes(query) ||
         item.base.context?.toLowerCase().includes(query) ||
         item.correct.some(c => c.entry.word?.toLowerCase().includes(query) || (c.context ?? '').toLowerCase().includes(query)) ||
-        item.distractors.some(d => d.entry.word?.toLowerCase().includes(query) || (d.context ?? '').toLowerCase().includes(query))
+        item.distractors.some(d =>
+          d.entry.word?.toLowerCase().includes(query)
+          || (d.context ?? '').toLowerCase().includes(query)
+          || (d.redirect ?? '').toLowerCase().includes(query)
+        )
       );
     }
     
-    // Apply sorting
+    // Apply sorting using hoisted Intl.Collator
     const sorted = [...filtered].sort((a, b) => {
       switch (sortBy) {
         case 'id':
-          return a.id.localeCompare(b.id);
+          return COLLATOR.compare(a.id, b.id);
         case 'level':
-          return a.level - b.level || a.id.localeCompare(b.id);
+          return a.level - b.level || COLLATOR.compare(a.id, b.id);
         case 'word':
-          return (a.base.word || '').localeCompare(b.base.word || '') || a.id.localeCompare(b.id);
+          return COLLATOR.compare(a.base.word || '', b.base.word || '') || COLLATOR.compare(a.id, b.id);
         default:
           return 0;
       }
@@ -221,6 +230,16 @@ export function TableView({
     return sorted;
   }, [items, debouncedQuery, sortBy]);
 
+  useEffect(() => {
+    setScrollTop(0);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [debouncedQuery, sortBy, viewMode]);
+
+  useEffect(() => {
+    return () => cancelAnimationFrame(scrollRafRef.current);
+  }, []);
+
+  const allVisibleSelected = filteredItems.length > 0 && filteredItems.every(i => selectedItems.has(i.id));
 
   const handleCellChange = (itemId: string, path: string, value: unknown) => {
     const updatedItems = items.map(item => {
@@ -241,10 +260,18 @@ export function TableView({
   };
 
   const handleSelectAll = () => {
-    if (selectedItems.size === filteredItems.length) {
-      setSelectedItems(new Set());
+    if (allVisibleSelected) {
+      setSelectedItems(prev => {
+        const next = new Set(prev);
+        filteredItems.forEach(i => next.delete(i.id));
+        return next;
+      });
     } else {
-      setSelectedItems(new Set(filteredItems.map(i => i.id)));
+      setSelectedItems(prev => {
+        const next = new Set(prev);
+        filteredItems.forEach(i => next.add(i.id));
+        return next;
+      });
     }
   };
 
@@ -273,18 +300,18 @@ export function TableView({
     commitNow(updatedItems);
   };
 
-  const handleBulkPublishToggle = () => {
+  const handleBulkPublishSet = (published: boolean) => {
     if (selectedItems.size === 0) return;
 
     const updatedItems = items.map(item => {
       if (!selectedItems.has(item.id)) return item;
       return {
         ...item,
-        published: item.published === false ? true : false,
+        published,
       };
     });
 
-    remember('Veröffentlicht umgeschaltet');
+    remember(published ? `${selectedItems.size} veröffentlicht` : `${selectedItems.size} auf Entwurf`);
     commitNow(updatedItems);
   };
 
@@ -388,8 +415,9 @@ export function TableView({
       };
     });
 
+    remember(`${selectedItems.size} Runden · Spawns verteilt`);
     commitNow(updatedItems);
-    showToast(`✨ Redistributed spawn positions for ${selectedItems.size} item(s)`, 'success', 3000);
+    showToast(`✨ Spawn-Positionen für ${selectedItems.size} Runde(n) verteilt`, 'success', 3000);
   };
 
   // 💾 Save single item
@@ -775,8 +803,19 @@ export function TableView({
         return next;
       });
 
-      const results = await Promise.all(
-        itemsToProcess.map(item => jsonWriter.saveItem(universeId || '', themeId, item.chapter, item))
+      // Bounded 4-worker pool to avoid flooding Supabase on large parser batches
+      const results: Array<{ success: boolean; error?: string }> = new Array(itemsToProcess.length);
+      let cursor = 0;
+      const workerCount = Math.min(4, itemsToProcess.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < itemsToProcess.length) {
+            const idx = cursor;
+            cursor += 1;
+            const target = itemsToProcess[idx];
+            results[idx] = await jsonWriter.saveItem(universeId || '', themeId, target.chapter, target);
+          }
+        }),
       );
 
       let failedCount = 0;
@@ -963,12 +1002,13 @@ export function TableView({
   };
 
   const heights = useMemo(
-    () => filteredItems.map(item => estimateRoundHeight(item.correct.length, item.distractors.length, viewMode)),
+    () => filteredItems.map((item, index) => estimateRoundHeight(item.correct.length, item.distractors.length, viewMode, index > 0)),
     [filteredItems, viewMode],
   );
   const metrics = useMemo(() => prefixHeights(heights), [heights]);
   const windowed = visibleRange(metrics.starts, metrics.total, scrollTop, viewport, 360);
   const visibleItems = filteredItems.slice(windowed.start, windowed.end);
+  const tableColCount = viewMode === 'compact' ? 10 : 7;
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -1022,6 +1062,7 @@ export function TableView({
     if (key === 'enter') selectItem(item.id);
     if (key === ' ') handleToggleSelect(item.id);
     if (key === 'p' || (key >= '1' && key <= '9')) {
+      remember(key === 'p' ? `${item.id} · Status umgeschaltet` : `${item.id} · Level ${key}`);
       commitNow(itemsRef.current.map(entry => {
         if (entry.id !== item.id) return entry;
         return key === 'p'
@@ -1039,11 +1080,11 @@ export function TableView({
   return (
     <div className="editor-table-container">
       <div className="editor-table-header">
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+        <div className="editor-table-controls" style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <input
             type="text"
             className="editor-table-search"
-            placeholder="🔍 Search items..."
+            placeholder="🔍 Runden suchen..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -1066,12 +1107,11 @@ export function TableView({
               cursor: 'pointer',
             }}
           >
-            <option value="id">Sort by ID</option>
-            <option value="level">Sort by Level</option>
-            <option value="word">Sort by Word</option>
+            <option value="id">Sortieren: ID</option>
+            <option value="level">Sortieren: Level</option>
+            <option value="word">Sortieren: Wort</option>
           </select>
 
-          {/* View Mode Toggle - NEW VERSION v2.0 */}
           <label
             style={{
               display: 'flex',
@@ -1082,34 +1122,39 @@ export function TableView({
               borderRadius: '4px',
               border: '1px solid var(--border-color)',
               backgroundColor: 'var(--bg-secondary)',
-              fontSize: '14px',
+              fontSize: '13px',
               userSelect: 'none',
             }}
-            title={viewMode === 'compact' ? 'Switch to expanded view (one entry per row)' : 'Switch to compact view (all entries in one row)'}
+            title={viewMode === 'compact' ? 'Zur erweiterten Ansicht wechseln (ein Eintrag pro Zeile)' : 'Zur Kompaktansicht wechseln (alle Einträge in 3 Zeilen)'}
           >
-            <span style={{ opacity: 0.7 }}>{viewMode === 'compact' ? '📋' : '📑'}</span>
+            <span>{viewMode === 'compact' ? '📋 Kompakt' : '📑 Erweitert'}</span>
             <input
               type="checkbox"
               checked={viewMode === 'expanded'}
               onChange={handleViewModeToggle}
               style={{
-                width: '40px',
-                height: '20px',
+                width: '36px',
+                height: '18px',
                 cursor: 'pointer',
                 accentColor: 'var(--accent-color, #2196F3)',
               }}
             />
-            <span className="editor-key-hint">J/K · Enter · Space · 1–9 · P</span>
           </label>
+          <span
+            className="editor-key-hint"
+            title="Tastenkürzel bei markierter Zeile: J/K bewegen · Enter öffnen · Leertaste auswählen · 1–9 Level · P Status"
+          >
+            J/K · Enter · Space · 1–9 · P
+          </span>
         </div>
 
         <div className="editor-table-actions">
           <SplitDropdownButton
-            mainLabel="+ New Item"
+            mainLabel="+ Neue Runde"
             mainAction={handleAddNewItem}
             options={[
               {
-                label: 'Text Parser',
+                label: 'Text-Parser',
                 icon: '📝',
                 action: () => setShowTextParserModal(true),
               },
@@ -1138,7 +1183,14 @@ export function TableView({
         ref={scrollRef}
         className="editor-table-scroll"
         tabIndex={0}
-        onScroll={event => setScrollTop(event.currentTarget.scrollTop)}
+        onScroll={event => {
+          const nextTop = event.currentTarget.scrollTop;
+          if (scrollRafRef.current) return;
+          scrollRafRef.current = requestAnimationFrame(() => {
+            scrollRafRef.current = 0;
+            setScrollTop(nextTop);
+          });
+        }}
         onMouseDown={event => {
           const row = (event.target as HTMLElement).closest('tr[data-item-id]');
           if (row instanceof HTMLElement && row.dataset.itemId) {
@@ -1180,14 +1232,14 @@ export function TableView({
                   }}>
                     <input
                       type="checkbox"
-                      checked={selectedItems.size === filteredItems.length && filteredItems.length > 0}
+                      checked={allVisibleSelected}
                       onChange={handleSelectAll}
                       style={{ 
                         width: '18px', 
                         height: '18px',
                         cursor: 'pointer'
                       }}
-                      title="Select all"
+                      title="Alle sichtbaren auswählen"
                     />
                   </th>
                   
@@ -1234,10 +1286,10 @@ export function TableView({
                   <th style={{ width: '40px', padding: '0.5rem 0.3rem', background: 'rgba(33, 150, 243, 0.08)', borderRight: '1px solid rgba(255, 255, 255, 0.1)' }}>
                     <input
                       type="checkbox"
-                      checked={selectedItems.size === filteredItems.length && filteredItems.length > 0}
+                      checked={allVisibleSelected}
                       onChange={handleSelectAll}
                       style={{ width: '18px', height: '18px', cursor: 'pointer' }}
-                      title="Select all"
+                      title="Alle sichtbaren auswählen"
                     />
                   </th>
                   <th style={{ width: '120px', fontSize: '0.7rem', fontFamily: 'monospace', background: 'rgba(33, 150, 243, 0.05)', borderRight: '2px solid rgba(255, 255, 255, 0.15)', padding: '0.5rem 0.3rem' }}>
@@ -1258,7 +1310,7 @@ export function TableView({
           <tbody>
             {windowed.topPad > 0 ? (
               <tr>
-                <td colSpan={100} style={{ height: windowed.topPad, padding: 0, border: 'none' }} />
+                <td colSpan={tableColCount} style={{ height: windowed.topPad, padding: 0, border: 'none' }} />
               </tr>
             ) : null}
             {visibleItems.map((item, offset) => {
@@ -1266,12 +1318,13 @@ export function TableView({
               const broken = !item.base.word || item.correct.length === 0 || item.correct.some(entry => !entry.entry.word);
               const laser = item.id === laserId ? '1' : undefined;
               const health = broken ? 'bad' : 'ok';
+              const isDirtyRow = dirtyIds?.has(item.id) ?? false;
               return (
               <React.Fragment key={item.id}>
                 {/* Spacing row between rounds */}
                 {itemIndex > 0 && (
                   <tr style={{ height: '12px', background: 'transparent' }}>
-                    <td colSpan={100} style={{ padding: 0, border: 'none', background: 'transparent' }}></td>
+                    <td colSpan={tableColCount} style={{ padding: 0, border: 'none', background: 'transparent' }}></td>
                   </tr>
                 )}
                 
@@ -1279,7 +1332,7 @@ export function TableView({
                   // COMPACT VIEW: 3-line layout (original)
                   <>
                     {/* Line 1: Base Entry Row */}
-                    <tr key={`${item.id}-base`} className="editor-table-3line-row" data-item-id={item.id} data-laser={laser} data-health={health}>
+                    <tr key={`${item.id}-base`} className="editor-table-3line-row" data-item-id={item.id} data-laser={laser} data-health={health} data-dirty={isDirtyRow ? '1' : undefined}>
                       {/* Actions Column - FIRST! */}
                       <td rowSpan={3} style={{ verticalAlign: 'middle', borderRight: '2px solid rgba(255,255,255,0.2)', padding: '0.3rem' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
@@ -1492,8 +1545,8 @@ export function TableView({
                     </tr>
 
                     {/* Line 2: Correct Entries Row */}
-                    <tr key={`${item.id}-correct`} className="editor-table-3line-row" style={{ borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
-                      <td colSpan={9} style={{ background: 'rgba(76, 175, 80, 0.15)', padding: '0.5rem' }}>
+                    <tr key={`${item.id}-correct`} className="editor-table-3line-row" data-item-id={item.id} style={{ borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                      <td colSpan={7} style={{ background: 'rgba(76, 175, 80, 0.15)', padding: '0.5rem' }}>
                         <div className="editor-entry-container">
                           {item.correct.map((correct, index) => (
                             <div key={index} className="editor-entry-item">
@@ -1533,8 +1586,8 @@ export function TableView({
                     </tr>
 
                     {/* Line 3: Distractor Entries Row */}
-                    <tr key={`${item.id}-distractor`} className="editor-table-3line-row" style={{ borderTop: '1px solid rgba(255, 255, 255, 0.05)', borderBottom: '2px solid rgba(255, 255, 255, 0.15)' }}>
-                      <td colSpan={9} style={{ background: 'rgba(244, 67, 54, 0.12)', padding: '0.5rem' }}>
+                    <tr key={`${item.id}-distractor`} className="editor-table-3line-row" data-item-id={item.id} style={{ borderTop: '1px solid rgba(255, 255, 255, 0.05)', borderBottom: '2px solid rgba(255, 255, 255, 0.15)' }}>
+                      <td colSpan={7} style={{ background: 'rgba(244, 67, 54, 0.12)', padding: '0.5rem' }}>
                         <div className="editor-entry-container">
                           {item.distractors.map((distractor, index) => (
                             <div key={index} className="editor-entry-item">
@@ -1882,24 +1935,38 @@ export function TableView({
             })}
             {windowed.bottomPad > 0 ? (
               <tr>
-                <td colSpan={100} style={{ height: windowed.bottomPad, padding: 0, border: 'none' }} />
+                <td colSpan={tableColCount} style={{ height: windowed.bottomPad, padding: 0, border: 'none' }} />
               </tr>
             ) : null}
           </tbody>
         </table>
       </div>
 
-      {selectedItems.size > 0 && (
+      {(selectedItems.size > 0 || undoEntry) && (
         <div className="editor-selection-dock">
-          <strong>{selectedItems.size} ausgewählt</strong>
-          <button type="button" className="editor-button small" onClick={() => handleBulkLevelChange(-1)}>Level −1</button>
-          <button type="button" className="editor-button small" onClick={() => handleBulkLevelChange(1)}>Level +1</button>
-          <button type="button" className="editor-button small" onClick={handleBulkPublishToggle}>Publish</button>
-          <button type="button" className="editor-button small" onClick={handleRedistributeSpawns}>Spawns</button>
-          <button type="button" className="editor-button small danger" onClick={handleBulkDelete} disabled={deletingItems.size > 0}>Löschen</button>
+          {selectedItems.size > 0 && (
+            <>
+              <strong>{selectedItems.size} ausgewählt</strong>
+              <button type="button" className="editor-button small" onClick={() => handleBulkLevelChange(-1)}>Level −1</button>
+              <button type="button" className="editor-button small" onClick={() => handleBulkLevelChange(1)}>Level +1</button>
+              <button type="button" className="editor-button small" onClick={() => handleBulkPublishSet(true)}>Veröffentlichen</button>
+              <button type="button" className="editor-button small" onClick={() => handleBulkPublishSet(false)}>Entwurf</button>
+              <button type="button" className="editor-button small" onClick={handleRedistributeSpawns}>Spawns</button>
+              <button type="button" className="editor-button small danger" onClick={handleBulkDelete} disabled={deletingItems.size > 0}>Löschen</button>
+              <button
+                type="button"
+                className="editor-button small"
+                onClick={() => setSelectedItems(new Set())}
+                title="Auswahl aufheben"
+                aria-label="Auswahl aufheben"
+              >
+                ×
+              </button>
+            </>
+          )}
           {undoEntry ? (
             <button type="button" className="editor-undo-chip" onClick={undoBulk}>
-              {undoEntry.label} · Rückgängig
+              ↺ {undoEntry.label} · Rückgängig
             </button>
           ) : null}
         </div>
@@ -1911,7 +1978,7 @@ export function TableView({
           textAlign: 'center', 
           color: 'rgba(255, 255, 255, 0.5)' 
         }}>
-          {searchQuery ? 'No items match your search.' : 'No items in this chapter yet.'}
+          {debouncedQuery ? 'Keine Runden passen zur Suche.' : 'Noch keine Runden in diesem Kapitel.'}
         </div>
       )}
     </div>

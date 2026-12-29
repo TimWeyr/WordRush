@@ -1,5 +1,5 @@
-import { useState, useMemo, useEffect } from 'react';
-import type { Universe, Theme, Item } from '@/types/content.types';
+import { useState, useMemo, useEffect, useEffectEvent } from 'react';
+import type { Universe, Theme, Item, ChapterConfig } from '@/types/content.types';
 import { AddNewDialog } from './AddNewDialog';
 import { useToast } from '../Toast/ToastContainer';
 import { SearchableDropdown } from './SearchableDropdown';
@@ -18,9 +18,10 @@ interface EditorSidebarProps {
   onThemeChange: (themeId: string) => void;
   onChapterChange: (chapterId: string) => void;
   onItemSelect: (itemId: string) => void;
-  onCreateUniverse: (data: any) => void;
-  onCreateTheme: (data: any) => void;
-  onCreateChapter: (data: any) => void;
+  onJumpToItem?: (universeId: string, themeId: string, chapterId: string, itemId: string) => void;
+  onCreateUniverse: (data: Universe) => void;
+  onCreateTheme: (data: Theme) => void;
+  onCreateChapter: (data: ChapterConfig & { id: string }) => void;
   onLoadAllThemeItems?: (themeItems: Item[]) => void; // Callback to load all theme items into TableView
 }
 
@@ -34,6 +35,7 @@ export function EditorSidebar({
   onThemeChange,
   onChapterChange,
   onItemSelect,
+  onJumpToItem,
   onCreateUniverse,
   onCreateTheme,
   onCreateChapter,
@@ -51,13 +53,12 @@ export function EditorSidebar({
   }, [isMobileNav]);
 
   const [showAddDialog, setShowAddDialog] = useState<'universe' | 'theme' | 'chapter' | null>(null);
-  
-  // New state for search scope
-  // Default to 'theme' if theme is selected but no chapter, otherwise 'chapter'
-  const [searchScope, setSearchScope] = useState<SearchScope>('theme');
-  const [scopedItems, setScopedItems] = useState<Item[]>([]);
+
+  // Default to 'chapter' so selecting a theme does not eagerly fetch every chapter
+  const [searchScope, setSearchScope] = useState<SearchScope>('chapter');
+  const [remoteScopedItems, setRemoteScopedItems] = useState<Item[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
-  
+
   // Auto-load all theme items when checkbox is enabled
   const [autoLoadThemeItems, setAutoLoadThemeItems] = useState(false);
 
@@ -72,154 +73,145 @@ export function EditorSidebar({
     return Object.keys(selectedTheme.chapters);
   }, [selectedTheme]);
 
+  const chapterScopedItems = useMemo(
+    () => items.filter(item => item.chapter && item.theme),
+    [items],
+  );
+
+  const scopedItems = searchScope === 'chapter' ? chapterScopedItems : remoteScopedItems;
+
+  const notifyThemeItemsLoaded = useEffectEvent((validItems: Item[]) => {
+    onLoadAllThemeItems?.(validItems);
+    showToast(`✅ ${validItems.length} Runden aus dem Thema geladen`, 'success', 2000);
+  });
+
   // Auto-load theme items when checkbox is enabled and theme changes
   useEffect(() => {
-    const loadAllThemeItems = async () => {
-      if (!autoLoadThemeItems || !selectedTheme || !selectedUniverse || !onLoadAllThemeItems) {
-        return;
-      }
+    if (!autoLoadThemeItems || !selectedTheme || !selectedUniverse || !onLoadAllThemeItems) {
+      return;
+    }
 
-      // Switch to theme scope
-      setSearchScope('theme');
+    let cancelled = false;
+    setSearchScope('theme');
+    setLoadingItems(true);
 
-      // Load all items from all chapters in theme
-      setLoadingItems(true);
+    void (async () => {
       try {
         const allItems = await jsonLoader.loadAllThemeItems(
-          selectedUniverse.id, selectedTheme.id, Object.keys(selectedTheme.chapters));
-
-        // Filter out items with null/undefined chapter or theme
+          selectedUniverse.id,
+          selectedTheme.id,
+          Object.keys(selectedTheme.chapters),
+        );
+        if (cancelled) return;
         const validItems = allItems.filter(item => item.chapter && item.theme);
-        
-        // Pass to parent to load into TableView
-        onLoadAllThemeItems(validItems);
-        
-        showToast(`✅ Loaded ${validItems.length} items from theme into table`, 'success', 2000);
+        setRemoteScopedItems(validItems);
+        notifyThemeItemsLoaded(validItems);
       } catch (error) {
+        if (cancelled) return;
         console.error('Failed to load all theme items:', error);
-        showToast(`❌ Failed to load theme items`, 'error', 3000);
+        showToast('❌ Themen-Runden konnten nicht geladen werden', 'error', 3000);
       } finally {
-        setLoadingItems(false);
+        if (!cancelled) setLoadingItems(false);
       }
+    })();
+
+    return () => {
+      cancelled = true;
     };
+  }, [autoLoadThemeItems, selectedTheme, selectedUniverse, onLoadAllThemeItems, showToast]);
 
-    loadAllThemeItems();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoLoadThemeItems, selectedTheme?.id, selectedUniverse?.id]);
-
-  // Load items based on search scope
+  // Load items when search scope is 'theme' or 'universe'
   useEffect(() => {
-    const loadScopedItems = async () => {
-      if (searchScope === 'chapter') {
-        // Use current chapter items (no loading needed)
-        // Filter out items with null/undefined chapter or theme
-        const validItems = items.filter(item => item.chapter && item.theme);
-        setScopedItems(validItems);
-        
-        const invalidCount = items.length - validItems.length;
-        if (invalidCount > 0) {
-          console.warn(`⚠️ Filtered out ${invalidCount} items with missing chapter/theme`);
-        }
-        return;
-      }
+    if (searchScope === 'chapter') {
+      setLoadingItems(false);
+      return;
+    }
+    if (!selectedUniverse || (searchScope === 'theme' && !selectedTheme)) {
+      setRemoteScopedItems([]);
+      setLoadingItems(false);
+      return;
+    }
+    if (searchScope === 'theme' && autoLoadThemeItems) {
+      // Already handled by the autoLoadThemeItems effect above
+      return;
+    }
 
-      if (!selectedUniverse) {
-        setScopedItems([]);
-        return;
-      }
+    let cancelled = false;
+    setLoadingItems(true);
 
-      setLoadingItems(true);
+    void (async () => {
       try {
         let allItems: Item[] = [];
 
         if (searchScope === 'theme' && selectedTheme) {
           allItems = await jsonLoader.loadAllThemeItems(
-            selectedUniverse.id, selectedTheme.id, Object.keys(selectedTheme.chapters));
+            selectedUniverse.id,
+            selectedTheme.id,
+            Object.keys(selectedTheme.chapters),
+          );
         } else if (searchScope === 'universe') {
           const refs: ChapterRef[] = [];
           for (const themeId of selectedUniverse.themes) {
             const theme = await jsonLoader.loadTheme(selectedUniverse.id, themeId);
+            if (cancelled) return;
             for (const chapterId of Object.keys(theme?.chapters ?? {})) refs.push({ themeId, chapterId });
           }
           allItems = await jsonLoader.loadChapters(selectedUniverse.id, refs);
         }
 
-        // Filter out items with null/undefined chapter or theme
+        if (cancelled) return;
+
         const validItems = allItems.filter(item => item.chapter && item.theme);
-        const invalidCount = allItems.length - validItems.length;
-        
-        if (invalidCount > 0) {
-          console.warn(`⚠️ Filtered out ${invalidCount} items with missing chapter/theme from ${searchScope}`);
-          showToast(`⚠️ ${invalidCount} items skipped (missing chapter/theme)`, 'warning', 3000);
-        }
-
-        setScopedItems(validItems);
-        showToast(`✅ Loaded ${validItems.length} items from ${searchScope}`, 'success', 2000);
+        setRemoteScopedItems(validItems);
       } catch (error) {
+        if (cancelled) return;
         console.error('Failed to load scoped items:', error);
-        showToast(`❌ Failed to load items from ${searchScope}`, 'error', 3000);
-        setScopedItems([]);
+        showToast(`❌ Runden konnten nicht geladen werden (${searchScope})`, 'error', 3000);
+        setRemoteScopedItems([]);
       } finally {
-        setLoadingItems(false);
+        if (!cancelled) setLoadingItems(false);
       }
+    })();
+
+    return () => {
+      cancelled = true;
     };
+  }, [searchScope, selectedUniverse, selectedTheme, autoLoadThemeItems, showToast]);
 
-    loadScopedItems();
-  // items intentionally excluded: we don't want to reload all scoped items every time
-  // the user edits an item in DetailView (that would show a toast on every keystroke).
-  // The scoped list is rebuilt when scope/universe/theme actually changes.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchScope, selectedUniverse, selectedTheme]);
-
-  // Handle item selection with automatic navigation
-  const handleItemSelect = async (itemId: string) => {
-    const selectedItem = scopedItems.find(i => i.id === itemId);
+  // Handle item selection with direct URL navigation (no brittle setTimeout chain)
+  const handleItemSelect = (compositeKey: string) => {
+    const selectedItem = scopedItems.find(
+      i => (i.roundUuid || `${i.theme}::${i.chapter}::${i.id}`) === compositeKey || i.id === compositeKey,
+    );
     if (!selectedItem) {
-      console.warn('⚠️ Item not found:', itemId);
+      console.warn('⚠️ Item not found:', compositeKey);
       return;
     }
 
-    // Validate that item has required fields
     if (!selectedItem.chapter) {
-      console.error('❌ Item has no chapter:', selectedItem);
-      showToast(`❌ Item ${itemId} has no chapter assigned`, 'error', 3000);
+      showToast(`❌ Runde ${selectedItem.id} hat kein Kapitel`, 'error', 3000);
       return;
     }
 
     if (!selectedItem.theme) {
-      console.error('❌ Item has no theme:', selectedItem);
-      showToast(`❌ Item ${itemId} has no theme assigned`, 'error', 3000);
+      showToast(`❌ Runde ${selectedItem.id} hat kein Thema`, 'error', 3000);
       return;
     }
 
-    // Check if we need to navigate to different theme/chapter
     const needsThemeChange = selectedTheme?.id !== selectedItem.theme;
     const needsChapterChange = selectedChapter !== selectedItem.chapter;
 
+    if ((needsThemeChange || needsChapterChange) && selectedUniverse && onJumpToItem) {
+      onJumpToItem(selectedUniverse.id, selectedItem.theme, selectedItem.chapter, selectedItem.id);
+      return;
+    }
+
     if (needsThemeChange) {
-      // Navigate to different theme first
-      showToast(`🔄 Switching to theme: ${selectedItem.theme}`, 'info', 2000);
       onThemeChange(selectedItem.theme);
-      
-      // Wait a bit for theme to load, then change chapter
-      setTimeout(() => {
-        onChapterChange(selectedItem.chapter);
-        setTimeout(() => {
-          onItemSelect(itemId);
-        }, 300);
-      }, 300);
     } else if (needsChapterChange) {
-      // Just change chapter
-      showToast(`🔄 Switching to chapter: ${selectedItem.chapter}`, 'info', 2000);
       onChapterChange(selectedItem.chapter);
-      
-      // Wait for chapter to load, then select item
-      setTimeout(() => {
-        onItemSelect(itemId);
-      }, 300);
     } else {
-      // Same chapter, just select
-      onItemSelect(itemId);
+      onItemSelect(selectedItem.id);
     }
   };
 
@@ -250,22 +242,24 @@ export function EditorSidebar({
     const parts: string[] = [];
     if (selectedUniverse) parts.push(selectedUniverse.name || selectedUniverse.id);
     if (selectedTheme) parts.push(selectedTheme.name || selectedTheme.id);
-    if (selectedChapter) parts.push(getChapterTitle(selectedChapter));
+    if (selectedChapter) {
+      parts.push(selectedTheme?.chapters[selectedChapter]?.title || selectedChapter);
+    }
     return parts.length > 0 ? parts.join(' · ') : 'Zum Öffnen tippen';
   }, [selectedUniverse, selectedTheme, selectedChapter]);
 
   // Format item label with context
   const formatItemLabel = (item: Item): string => {
-    const baseLabel = `${item.id} - ${item.base.word || '(no word)'}`;
+    const baseLabel = `${item.id} - ${item.base.word || '(ohne Wort)'}`;
     
     if (searchScope === 'chapter') {
       return baseLabel;
     } else if (searchScope === 'theme') {
-      const chapterLabel = item.chapter || '(no chapter)';
+      const chapterLabel = item.chapter || '(kein Kapitel)';
       return `${baseLabel} [${chapterLabel}]`;
     } else {
-      const themeLabel = item.theme || '(no theme)';
-      const chapterLabel = item.chapter || '(no chapter)';
+      const themeLabel = item.theme || '(kein Thema)';
+      const chapterLabel = item.chapter || '(kein Kapitel)';
       return `${baseLabel} [${themeLabel} / ${chapterLabel}]`;
     }
   };
@@ -276,25 +270,24 @@ export function EditorSidebar({
           value={selectedUniverse?.id || ''}
           options={universes.map((u) => ({ value: u.id, label: u.name }))}
           onChange={(value) => value && onUniverseChange(value)}
-          placeholder="Select Universe..."
-          searchPlaceholder="🔍 Search universes..."
-          label="Universe"
+          placeholder="Universum wählen..."
+          searchPlaceholder="🔍 Universen suchen..."
+          label="Universum"
           onAdd={() => setShowAddDialog('universe')}
-          showLoadAll={true}
-          onLoadAll={() => {
-            showToast('📥 Loading all items for universe... (not yet implemented)', 'info', 3000);
-          }}
         />
 
         {selectedUniverse && (
           <>
             <SearchableDropdown
               value={selectedTheme?.id || ''}
-              options={themes.map((t) => ({ value: t, label: t }))}
+              options={themes.map((t) => ({
+                value: t,
+                label: t === selectedTheme?.id ? (selectedTheme.name || t) : t,
+              }))}
               onChange={(value) => value && onThemeChange(value)}
-              placeholder="Select Theme..."
-              searchPlaceholder="🔍 Search themes..."
-              label="Theme"
+              placeholder="Thema wählen..."
+              searchPlaceholder="🔍 Themen suchen..."
+              label="Thema"
               onAdd={() => setShowAddDialog('theme')}
             />
 
@@ -329,7 +322,7 @@ export function EditorSidebar({
                     }}
                     style={{ marginRight: '0.5rem' }}
                   />
-                  📥 Auto-load all theme items in table
+                  📥 Alle Themen-Runden in Tabelle laden
                 </label>
               </div>
             )}
@@ -344,9 +337,9 @@ export function EditorSidebar({
               label: getChapterTitle(c),
             }))}
             onChange={(value) => value && onChapterChange(value)}
-            placeholder="Select Chapter..."
-            searchPlaceholder="🔍 Search chapters..."
-            label="Chapter"
+            placeholder="Kapitel wählen..."
+            searchPlaceholder="🔍 Kapitel suchen..."
+            label="Kapitel"
             onAdd={() => setShowAddDialog('chapter')}
           />
         )}
@@ -356,23 +349,25 @@ export function EditorSidebar({
             <SearchableDropdown
               value=""
               options={scopedItems.map((item) => ({
-                value: item.id,
+                value: item.roundUuid || `${item.theme}::${item.chapter}::${item.id}`,
                 label: formatItemLabel(item),
               }))}
               onChange={(value) => value && handleItemSelect(value)}
               placeholder={
                 loadingItems
-                  ? 'Loading items...'
+                  ? 'Lade Runden...'
                   : scopedItems.length === 0
-                    ? 'No items found...'
-                    : 'Jump to Item...'
+                    ? 'Keine Runden gefunden...'
+                    : 'Zu Runde springen...'
               }
-              searchPlaceholder="🔍 Search items..."
-              label="Jump to Item"
+              searchPlaceholder="🔍 Runden suchen..."
+              label="Zu Runde springen"
               disabled={loadingItems || scopedItems.length === 0}
             />
 
             <div
+              role="radiogroup"
+              aria-label="Suchbereich"
               style={{
                 marginTop: '0.5rem',
                 padding: '0.5rem',
@@ -389,7 +384,7 @@ export function EditorSidebar({
                   fontWeight: 500,
                 }}
               >
-                Search Scope:
+                Suchbereich:
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                 <label
@@ -404,14 +399,15 @@ export function EditorSidebar({
                 >
                   <input
                     type="radio"
+                    name="editor-search-scope"
                     value="chapter"
                     checked={searchScope === 'chapter'}
                     onChange={(e) => setSearchScope(e.target.value as SearchScope)}
                     disabled={!selectedChapter}
                     style={{ marginRight: '0.5rem' }}
                   />
-                  🔹 Current Chapter
-                  {searchScope === 'chapter' && !loadingItems && ` (${scopedItems.length} items)`}
+                  🔹 Aktuelles Kapitel
+                  {searchScope === 'chapter' && !loadingItems && ` (${scopedItems.length})`}
                 </label>
 
                 <label
@@ -426,14 +422,15 @@ export function EditorSidebar({
                 >
                   <input
                     type="radio"
+                    name="editor-search-scope"
                     value="theme"
                     checked={searchScope === 'theme'}
                     onChange={(e) => setSearchScope(e.target.value as SearchScope)}
                     disabled={!selectedTheme}
                     style={{ marginRight: '0.5rem' }}
                   />
-                  🔸 Current Theme
-                  {searchScope === 'theme' && !loadingItems && ` (${scopedItems.length} items)`}
+                  🔸 Aktuelles Thema
+                  {searchScope === 'theme' && !loadingItems && ` (${scopedItems.length})`}
                 </label>
 
                 <label
@@ -448,14 +445,15 @@ export function EditorSidebar({
                 >
                   <input
                     type="radio"
+                    name="editor-search-scope"
                     value="universe"
                     checked={searchScope === 'universe'}
                     onChange={(e) => setSearchScope(e.target.value as SearchScope)}
                     disabled={!selectedUniverse}
                     style={{ marginRight: '0.5rem' }}
                   />
-                  🌌 Current Universe
-                  {searchScope === 'universe' && !loadingItems && ` (${scopedItems.length} items)`}
+                  🌌 Aktuelles Universum
+                  {searchScope === 'universe' && !loadingItems && ` (${scopedItems.length})`}
                 </label>
               </div>
 
@@ -468,7 +466,7 @@ export function EditorSidebar({
                     fontStyle: 'italic',
                   }}
                 >
-                  ⏳ Loading items...
+                  ⏳ Lade Runden...
                 </div>
               )}
             </div>
@@ -515,9 +513,9 @@ export function EditorSidebar({
                 onClick={() => setStatsOpen((o) => !o)}
                 aria-expanded={statsOpen}
               >
-                <span className="editor-nav-collapse-title">Chapter Stats</span>
+                <span className="editor-nav-collapse-title">Kapitel-Statistik</span>
                 <span className="editor-nav-collapse-summary">
-                  {stats.totalItems} items · {stats.publishedItems} published
+                  {stats.totalItems} Runden · {stats.publishedItems} veröffentlicht
                 </span>
                 <span className="editor-nav-collapse-chevron">{statsOpen ? '▲' : '▼'}</span>
               </button>
@@ -525,25 +523,25 @@ export function EditorSidebar({
                 <div className="editor-nav-collapse-body">
                   <div className="editor-stats">
                     <div className="editor-stat-item">
-                      <span className="editor-stat-label">Total Items</span>
+                      <span className="editor-stat-label">Runden gesamt</span>
                       <span className="editor-stat-value">{stats.totalItems}</span>
                     </div>
                     <div className="editor-stat-item">
-                      <span className="editor-stat-label">Published</span>
+                      <span className="editor-stat-label">Veröffentlicht</span>
                       <span className="editor-stat-value" style={{ color: '#4CAF50' }}>
                         {stats.publishedItems}
                       </span>
                     </div>
                     {stats.unpublishedItems > 0 && (
                       <div className="editor-stat-item">
-                        <span className="editor-stat-label">Unpublished</span>
+                        <span className="editor-stat-label">Entwürfe</span>
                         <span className="editor-stat-value" style={{ color: '#FFC107' }}>
                           {stats.unpublishedItems}
                         </span>
                       </div>
                     )}
                     <div className="editor-stat-item">
-                      <span className="editor-stat-label">Levels</span>
+                      <span className="editor-stat-label">Level</span>
                       <span className="editor-stat-value">{stats.levelCount}</span>
                     </div>
                   </div>
@@ -552,28 +550,28 @@ export function EditorSidebar({
             </>
           ) : (
             <>
-              <div className="editor-sidebar-title">Chapter Stats</div>
+              <div className="editor-sidebar-title">Kapitel-Statistik</div>
               <div className="editor-stats">
                 <div className="editor-stat-item">
-                  <span className="editor-stat-label">Total Items</span>
+                  <span className="editor-stat-label">Runden gesamt</span>
                   <span className="editor-stat-value">{stats.totalItems}</span>
                 </div>
                 <div className="editor-stat-item">
-                  <span className="editor-stat-label">Published</span>
+                  <span className="editor-stat-label">Veröffentlicht</span>
                   <span className="editor-stat-value" style={{ color: '#4CAF50' }}>
                     {stats.publishedItems}
                   </span>
                 </div>
                 {stats.unpublishedItems > 0 && (
                   <div className="editor-stat-item">
-                    <span className="editor-stat-label">Unpublished</span>
+                    <span className="editor-stat-label">Entwürfe</span>
                     <span className="editor-stat-value" style={{ color: '#FFC107' }}>
                       {stats.unpublishedItems}
                     </span>
                   </div>
                 )}
                 <div className="editor-stat-item">
-                  <span className="editor-stat-label">Levels</span>
+                  <span className="editor-stat-label">Level</span>
                   <span className="editor-stat-value">{stats.levelCount}</span>
                 </div>
               </div>

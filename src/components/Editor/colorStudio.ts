@@ -46,9 +46,9 @@ export function sameColor(a: string | undefined, b: string | undefined): boolean
 
 export function sameGradient(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   if (!a || !b || a.length === 0 || b.length === 0) return false;
-  const length = Math.max(a.length, b.length);
-  for (let index = 0; index < length; index += 1) {
-    if (!sameColor(a[index] || a[a.length - 1], b[index] || b[b.length - 1])) return false;
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    if (!sameColor(a[index], b[index])) return false;
   }
   return true;
 }
@@ -89,7 +89,7 @@ export function toHsl(input: string): Hsl | null {
   if (max === min) return { h: 0, s: 0, l };
   const delta = max - min;
   const s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min);
-  let hue = 0;
+  let hue: number;
   if (max === r) hue = (g - b) / delta + (g < b ? 6 : 0);
   else if (max === g) hue = (b - r) / delta + 2;
   else hue = (r - g) / delta + 4;
@@ -97,20 +97,23 @@ export function toHsl(input: string): Hsl | null {
 }
 
 export function fromHsl(h: number, s: number, l: number): string {
-  const hue = ((h % 360) + 360) % 360;
-  const chroma = (1 - Math.abs(2 * l - 1)) * clamp01(s);
+  const safeH = Number.isFinite(h) ? h : 0;
+  const sat = clamp01(Number.isFinite(s) ? s : 0);
+  const light = clamp01(Number.isFinite(l) ? l : 0);
+  const hue = ((safeH % 360) + 360) % 360;
+  const chroma = (1 - Math.abs(2 * light - 1)) * sat;
   const x = chroma * (1 - Math.abs(((hue / 60) % 2) - 1));
-  const match = clamp01(l) - chroma / 2;
-  let r = 0;
-  let g = 0;
-  let b = 0;
+  const match = light - chroma / 2;
+  let r: number;
+  let g: number;
+  let b: number;
   if (hue < 60) [r, g, b] = [chroma, x, 0];
   else if (hue < 120) [r, g, b] = [x, chroma, 0];
   else if (hue < 180) [r, g, b] = [0, chroma, x];
   else if (hue < 240) [r, g, b] = [0, x, chroma];
   else if (hue < 300) [r, g, b] = [x, 0, chroma];
   else [r, g, b] = [chroma, 0, x];
-  const byte = (channel: number) => Math.round((channel + match) * 255).toString(16).padStart(2, '0');
+  const byte = (channel: number) => Math.round(clamp01(channel + match) * 255).toString(16).padStart(2, '0');
   return `#${byte(r)}${byte(g)}${byte(b)}`;
 }
 
@@ -153,6 +156,8 @@ export function resolvedLaser(themeLaser?: string, universeLaser?: string): stri
 export function warmth(input: string): number | null {
   const hsl = toHsl(input);
   if (!hsl) return null;
+  // Achromatic colors (white, black, neutral gray) have no hue warmth
+  if (hsl.s < 0.1 || hsl.l < 0.05 || hsl.l > 0.95) return null;
   const delta = Math.abs(((hsl.h - 25) % 360 + 360) % 360);
   return 180 - Math.min(delta, 360 - delta);
 }
@@ -165,9 +170,12 @@ export function isWarmer(a: string, b: string): boolean {
 }
 
 export function paintPrimary<T extends PaintSource>(current: T, primary: string, parent?: PaintSource | null): T {
+  const next: T = { ...current, colorPrimary: primary };
+  // Do not clobber sibling colors while the user is mid-typing an incomplete hex string
+  if (!toHsl(primary)) return next;
+
   const before = familyFrom(current.colorPrimary);
   const after = familyFrom(primary);
-  const next: T = { ...current, colorPrimary: primary };
   if (follows(current.colorAccent, before.accent, parent?.colorAccent)) next.colorAccent = after.accent;
   if (
     sameGradient(current.backgroundGradient, before.sky)
@@ -175,7 +183,10 @@ export function paintPrimary<T extends PaintSource>(current: T, primary: string,
   ) {
     next.backgroundGradient = [after.sky[0], after.sky[1]];
   }
-  if (follows(current.laserColor, before.laser, parent?.laserColor)) next.laserColor = after.laser;
+  // Preserve laserColor inheritance (undefined) when a parent level exists
+  if (!(parent && !current.laserColor) && follows(current.laserColor, before.laser, parent?.laserColor)) {
+    next.laserColor = after.laser;
+  }
   return next;
 }
 

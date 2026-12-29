@@ -17,11 +17,17 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const matches = useMemo(() => {
+  const allMatches = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return commands.slice(0, 12);
-    return commands.filter(command => command.label.toLowerCase().includes(needle)).slice(0, 12);
+    if (!needle) return commands;
+    return commands.filter(
+      command =>
+        command.label.toLowerCase().includes(needle)
+        || (command.hint ? command.hint.toLowerCase().includes(needle) : false),
+    );
   }, [commands, query]);
+
+  const matches = useMemo(() => allMatches.slice(0, 12), [allMatches]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -29,7 +35,7 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
 
   useEffect(() => {
     setCursor(0);
-  }, [query]);
+  }, [query, matches.length]);
 
   const run = (command: PaletteCommand | undefined) => {
     if (!command) return;
@@ -42,6 +48,7 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
       <div
         className="editor-palette"
         role="dialog"
+        aria-modal="true"
         aria-label="Befehlspalette"
         onMouseDown={event => event.stopPropagation()}
       >
@@ -54,10 +61,11 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
           onKeyDown={event => {
             if (event.key === 'Escape') {
               event.preventDefault();
+              event.stopPropagation();
               onClose();
             } else if (event.key === 'ArrowDown') {
               event.preventDefault();
-              setCursor(index => Math.min(matches.length - 1, index + 1));
+              setCursor(index => (matches.length === 0 ? 0 : Math.min(matches.length - 1, index + 1)));
             } else if (event.key === 'ArrowUp') {
               event.preventDefault();
               setCursor(index => Math.max(0, index - 1));
@@ -67,9 +75,9 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
             }
           }}
         />
-        <ul className="editor-palette-list">
+        <ul className="editor-palette-list" role="listbox">
           {matches.map((command, index) => (
-            <li key={command.id}>
+            <li key={command.id} role="option" aria-selected={index === cursor}>
               <button
                 type="button"
                 className={`editor-palette-item${index === cursor ? ' editor-palette-item--active' : ''}`}
@@ -82,6 +90,11 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
             </li>
           ))}
           {matches.length === 0 ? <li className="editor-palette-empty">Nichts gefunden</li> : null}
+          {allMatches.length > matches.length ? (
+            <li className="editor-palette-empty" style={{ padding: '0.4rem 0.9rem', fontSize: '0.75rem' }}>
+              Zeige {matches.length} von {allMatches.length} Treffern – weiter tippen zum Filtern
+            </li>
+          ) : null}
         </ul>
       </div>
     </div>

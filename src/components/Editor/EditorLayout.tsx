@@ -1,6 +1,6 @@
 import { forWordEditor, forWordGame } from '@/core/wordFocus';
-import { useState, useEffect, useEffectEvent, useRef, useCallback, type CSSProperties } from 'react';
-import { useEditorMobile, useEditorMobileSectionInitiallyOpen } from '@/hooks/useEditorMobile';
+import { useState, useMemo, useEffect, useEffectEvent, useRef, useCallback, type CSSProperties } from 'react';
+import { useEditorMobile } from '@/hooks/useEditorMobile';
 import { useNavigate, useParams } from 'react-router-dom';
 import { EditorHeader } from './EditorHeader';
 import { EditorSidebar } from './EditorSidebar';
@@ -64,27 +64,66 @@ function EditorLayoutContent() {
   const [loadingProgress, setLoadingProgress] = useState<{ current: number; total: number; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [dirtyIds, setDirtyIds] = useState<Set<string>>(() => new Set());
   const [loadRevision, setLoadRevision] = useState(0);
   const [savedRevision, setSavedRevision] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [playUrl, setPlayUrl] = useState<string | null>(null);
+  const [playReloadKey, setPlayReloadKey] = useState(0);
   const [hitFlash, setHitFlash] = useState<{ word: string; kind: 'correct' | 'distractor' } | null>(null);
   const [pickedHit, setPickedHit] = useState<{ word: string; kind: 'correct' | 'distractor' } | null>(null);
-  const [colorSuit, setColorSuit] = useState<'author' | 'play'>(() => (
-    localStorage.getItem('editorColorSuit') === 'play' ? 'play' : 'author'
-  ));
+  const [colorSuit, setColorSuit] = useState<'author' | 'play'>(() => {
+    try {
+      return localStorage.getItem('editorColorSuit') === 'play' ? 'play' : 'author';
+    } catch {
+      return 'author';
+    }
+  });
   const baselineRef = useRef<Map<string, Item>>(new Map());
   const draftSink = useRef<Item[]>([]);
   const savingRef = useRef(false);
   const chapterLoadSeqRef = useRef(0);
 
   const isEditorMobile = useEditorMobile();
-  const metadataInitiallyOpen = useEditorMobileSectionInitiallyOpen();
-  const [metadataEditorOpen, setMetadataEditorOpen] = useState(metadataInitiallyOpen);
+  // Collapsed by default on desktop too so authors immediately see TableView/DetailView
+  const [metadataEditorOpen, setMetadataEditorOpen] = useState(false);
+  const [validationOpen, setValidationOpen] = useState(false);
 
-  useEffect(() => {
-    setMetadataEditorOpen(!isEditorMobile);
-  }, [isEditorMobile]);
+  const syncDirtyState = useCallback((source: readonly Item[]) => {
+    const dirty = dirtyItemIds(baselineRef.current, source);
+    setHasUnsavedChanges(dirty.length > 0);
+    setDirtyIds(new Set(dirty.map(item => item.id)));
+  }, []);
+
+  const validationSummary = useMemo(() => {
+    if (!selectedChapter || items.length === 0) return { errors: 0, warnings: 0 };
+    let errors = 0;
+    let warnings = 0;
+    const idCounts = new Map<string, number>();
+    for (const item of items) {
+      idCounts.set(item.id, (idCounts.get(item.id) ?? 0) + 1);
+    }
+    idCounts.forEach(count => {
+      if (count > 1) errors += 1;
+    });
+    for (const item of items) {
+      if (!item.id?.trim()) errors += 1;
+      if (!item.base?.word?.trim()) errors += 1;
+      if ((item.base?.context ?? '').length > 60) warnings += 1;
+      if ((item.correct?.length ?? 0) === 0) errors += 1;
+      for (const c of item.correct ?? []) {
+        if (!c.entry?.word?.trim()) errors += 1;
+        if ((c.context ?? '').length > 60) warnings += 1;
+      }
+      if ((item.distractors?.length ?? 0) < 2) warnings += 1;
+      for (const d of item.distractors ?? []) {
+        if (!d.entry?.word?.trim()) errors += 1;
+        if ((d.context ?? '').length > 60) warnings += 1;
+      }
+      if (!item.base?.visual?.color) warnings += 1;
+    }
+    return { errors, warnings };
+  }, [selectedChapter, items]);
 
   /** Mobile: hide header + sidebar while scrolling down in the main editor for more vertical space */
   const editorContentRef = useRef<HTMLDivElement>(null);
@@ -503,6 +542,7 @@ function EditorLayoutContent() {
             jsonLoader.primeChapterCache(selectedUniverse.id, selectedTheme.id, itemChapter, chapterItems.map(forWordGame));
           }
           setHasUnsavedChanges(dirtyItemIds(baselineRef.current, source).length > 0);
+          setDirtyIds(new Set(dirtyItemIds(baselineRef.current, source).map(i => i.id)));
           setSavedRevision(revision => revision + 1);
           showToast(`Item ${currentItem.id} gespeichert`, 'success');
         } else {
@@ -530,6 +570,7 @@ function EditorLayoutContent() {
         }
         setItems(source.slice());
         setHasUnsavedChanges(false);
+        setDirtyIds(new Set());
         setSavedRevision(revision => revision + 1);
         showToast(`${dirty.length} ${dirty.length === 1 ? 'Runde' : 'Runden'} gespeichert`, 'success');
       } else {
@@ -555,26 +596,43 @@ function EditorLayoutContent() {
     if (!selectedUniverse || !selectedTheme || !selectedChapter) return;
 
     showConfirm(
-      'Are you sure you want to discard all unsaved changes?',
+      'Alle ungespeicherten Änderungen in diesem Kapitel verwerfen?',
       () => {
-        // Reload data from Supabase (discard local changes)
         loadChapterData(selectedUniverse.id, selectedTheme.id, selectedChapter);
-        showToast('Changes discarded - reloaded from database', 'info');
+        setDirtyIds(new Set());
+        showToast('Änderungen verworfen – aus Datenbank neu geladen', 'info');
       },
-      'Discard',
-      'Cancel'
+      'Verwerfen',
+      'Abbrechen'
     );
   };
 
   const handleItemsChange = (updatedItems: Item[]) => {
     draftSink.current = updatedItems;
     setItems(updatedItems);
-    setHasUnsavedChanges(dirtyItemIds(baselineRef.current, updatedItems).length > 0);
+    syncDirtyState(updatedItems);
   };
 
-  const openPlay = (itemId?: string) => {
+  const openPlay = (targetItemId?: string) => {
     if (!selectedUniverse || !selectedTheme || !selectedChapter) return;
-    setPlayUrl(playSearch(selectedUniverse.id, selectedTheme.id, selectedChapter, itemId));
+    const nextUrl = playSearch(selectedUniverse.id, selectedTheme.id, selectedChapter, targetItemId);
+    if (hasUnsavedChanges) {
+      showConfirm(
+        'Es gibt ungespeicherte Änderungen. Die Vorschau lädt immer den gespeicherten Datenbank-Stand. Jetzt speichern und Vorschau starten?',
+        () => {
+          void (async () => {
+            await handleSave();
+            setPlayUrl(nextUrl);
+            setPlayReloadKey(key => key + 1);
+          })();
+        },
+        'Speichern & Spielen',
+        'Abbrechen',
+      );
+      return;
+    }
+    setPlayUrl(nextUrl);
+    setPlayReloadKey(key => key + 1);
   };
 
   const handlePlayChapter = () => openPlay();
@@ -766,10 +824,18 @@ function EditorLayoutContent() {
             }
           }}
           onOpenChapter={handleBackToTable}
+          onOpenPalette={() => setPaletteOpen(true)}
+          validationOpen={validationOpen}
+          onToggleValidation={() => setValidationOpen(open => !open)}
+          validationSummary={validationSummary}
           colorSuit={colorSuit}
           onColorSuit={(suit) => {
             setColorSuit(suit);
-            localStorage.setItem('editorColorSuit', suit);
+            try {
+              localStorage.setItem('editorColorSuit', suit);
+            } catch {
+              /* ignore restricted storage */
+            }
           }}
         />
 
@@ -784,6 +850,14 @@ function EditorLayoutContent() {
           onThemeChange={handleThemeChange}
           onChapterChange={handleChapterChange}
           onItemSelect={handleItemSelect}
+          onJumpToItem={(uId, tId, cId, targetItemId) => {
+            confirmIfUnsaved(() => {
+              setSelectedChapter(cId);
+              setSelectedItemId(targetItemId);
+              setViewMode('detail');
+              navigate(`/editor/${uId}/${tId}/${cId}/${targetItemId}`);
+            });
+          }}
           onCreateUniverse={handleCreateUniverse}
           onCreateTheme={handleCreateTheme}
           onCreateChapter={handleCreateChapter}
@@ -793,15 +867,16 @@ function EditorLayoutContent() {
             draftSink.current = themeItems;
             setItems(themeItems);
             setHasUnsavedChanges(false);
+            setDirtyIds(new Set());
             setLoadRevision(revision => revision + 1);
             setSelectedChapter('');
-            showToast(`📊 Showing ${themeItems.length} items from entire theme`, 'info', 2000);
+            showToast(`📊 ${themeItems.length} Runden aus dem gesamten Thema geladen`, 'info', 2000);
           }}
         />
 
         <div className="editor-main">
           <div
-            className="editor-content"
+            className={`editor-content${validationOpen && selectedChapter && items.length > 0 ? ' editor-content--with-validation' : ''}`}
             ref={editorContentRef}
             onScroll={handleEditorContentScroll}
           >
@@ -811,29 +886,27 @@ function EditorLayoutContent() {
                 padding: '4rem', 
                 color: 'rgba(255, 255, 255, 0.5)' 
               }}>
-                <h2>Welcome to WordRush Editor</h2>
-                <p>Select a Universe from the sidebar to get started.</p>
+                <h2>Willkommen im WordRush Editor</h2>
+                <p>Wähle links ein Universum aus, um zu starten.</p>
               </div>
             ) : (
               <>
-                {/* Metadata Editor — toggle row on mobile */}
-                {isEditorMobile && (
-                  <button
-                    type="button"
-                    className="editor-metadata-collapse-toggle"
-                    onClick={() => setMetadataEditorOpen((o) => !o)}
-                    aria-expanded={metadataEditorOpen}
-                  >
-                    <span className="editor-metadata-collapse-title">Metadata Editor</span>
-                    <span className="editor-metadata-collapse-summary">
-                      {[selectedUniverse?.name, selectedTheme?.name || selectedTheme?.id, selectedChapter]
-                        .filter(Boolean)
-                        .join(' · ') || 'Universe, Theme, Chapter'}
-                    </span>
-                    <span className="editor-metadata-collapse-chevron">{metadataEditorOpen ? '▲' : '▼'}</span>
-                  </button>
-                )}
-                {(!isEditorMobile || metadataEditorOpen) && (
+                {/* Metadata Editor — einklappbar auf Desktop & Mobil */}
+                <button
+                  type="button"
+                  className="editor-metadata-collapse-toggle"
+                  onClick={() => setMetadataEditorOpen((o) => !o)}
+                  aria-expanded={metadataEditorOpen}
+                >
+                  <span className="editor-metadata-collapse-title">⚙️ Metadaten & Farben</span>
+                  <span className="editor-metadata-collapse-summary">
+                    {[selectedUniverse?.name, selectedTheme?.name || selectedTheme?.id, selectedChapter]
+                      .filter(Boolean)
+                      .join(' · ') || 'Universum, Thema, Kapitel'}
+                  </span>
+                  <span className="editor-metadata-collapse-chevron">{metadataEditorOpen ? '▲' : '▼'}</span>
+                </button>
+                {metadataEditorOpen && (
                 <MetadataEditor
                   universe={selectedUniverse}
                   theme={selectedTheme}
@@ -924,7 +997,7 @@ function EditorLayoutContent() {
                 />
                 )}
 
-                {items.length > 0 && (
+                {viewMode === 'detail' && items.length > 0 && (
                   <ChapterFilmstrip
                     items={items}
                     activeId={selectedItemId}
@@ -938,6 +1011,7 @@ function EditorLayoutContent() {
                   viewMode === 'table' ? (
                     <TableView
                       items={items}
+                      dirtyIds={dirtyIds}
                       onItemsChange={handleItemsChange}
                       onEditing={() => setHasUnsavedChanges(true)}
                       onPersisted={item => {
@@ -946,7 +1020,7 @@ function EditorLayoutContent() {
                           jsonLoader.invalidateChapterCache(selectedUniverse.id, selectedTheme.id, item.chapter || selectedChapter);
                         }
                         const source = draftSink.current.length > 0 ? draftSink.current : items;
-                        setHasUnsavedChanges(dirtyItemIds(baselineRef.current, source).length > 0);
+                        syncDirtyState(source);
                       }}
                       loadRevision={loadRevision}
                       draftSink={draftSink}
@@ -973,7 +1047,7 @@ function EditorLayoutContent() {
                         const updatedItems = draftSink.current.map(i => i.id === savedItem.id ? savedItem : i);
                         draftSink.current = updatedItems;
                         setItems(updatedItems);
-                        setHasUnsavedChanges(dirtyItemIds(baselineRef.current, updatedItems).length > 0);
+                        syncDirtyState(updatedItems);
                       }}
                       onBack={handleBackToTable}
                       universeId={selectedUniverse?.id}
@@ -994,13 +1068,13 @@ function EditorLayoutContent() {
                     borderRadius: '12px',
                     marginTop: '2rem',
                   }}>
-                    <h3>📝 Metadata Editor Active</h3>
+                    <h3>📝 Bereit zum Bearbeiten</h3>
                     <p>
-                      {!selectedTheme && 'Select a Theme from the sidebar to continue editing.'}
-                      {selectedTheme && !selectedChapter && 'Select a Chapter from the sidebar to edit items.'}
+                      {!selectedTheme && 'Wähle links ein Thema aus, um fortzufahren.'}
+                      {selectedTheme && !selectedChapter && 'Wähle links ein Kapitel aus, um Runden zu bearbeiten.'}
                     </p>
                     <p style={{ fontSize: '0.9rem', opacity: 0.7, marginTop: '1rem' }}>
-                      Use the buttons above to edit Universe, Theme, or Chapter settings.
+                      Über „⚙️ Metadaten & Farben“ oben kannst du Universum-, Thema- oder Kapitel-Einstellungen anpassen.
                     </p>
                   </div>
                 )}
@@ -1009,8 +1083,12 @@ function EditorLayoutContent() {
           </div>
         </div>
 
-          {selectedChapter && items.length > 0 && (
-            <ValidationPanel items={items} onJumpToItem={handleItemSelect} />
+          {validationOpen && selectedChapter && items.length > 0 && (
+            <ValidationPanel
+              items={items}
+              onJumpToItem={handleItemSelect}
+              onClose={() => setValidationOpen(false)}
+            />
           )}
         </div>
       </div>
@@ -1018,8 +1096,10 @@ function EditorLayoutContent() {
       {playUrl ? (
         <PlayDock
           url={playUrl}
+          reloadKey={playReloadKey}
           hit={hitFlash}
           onClose={() => setPlayUrl(null)}
+          onReload={() => setPlayReloadKey(key => key + 1)}
           onSampleSky={pickedHit ? () => {
             const sky = selectedTheme?.chapters[selectedChapter]?.backgroundGradient?.[0]
               || selectedTheme?.backgroundGradient?.[0]

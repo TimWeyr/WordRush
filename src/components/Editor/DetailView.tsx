@@ -1,6 +1,6 @@
-import { useState, useMemo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import { renderToString } from 'react-dom/server';
+import { useState, useMemo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import type { Item, CorrectEntry, DistractorEntry, Theme } from '@/types/content.types';
+import { renderContextPreviewHtml } from './contextMarkupHtml';
 import { VisualConfig } from './VisualConfig';
 import { SpawnConfig } from './SpawnConfigCompact';
 import { randomConfigGenerator } from '@/utils/RandomConfigGenerator';
@@ -14,7 +14,7 @@ import { GameLamps } from './GameLamps';
 import { roleColors, themePalette, isWarmer } from './colorStudio';
 import { setByPath } from './setByPath';
 import { listChaptersForTheme, loadTagSuggestions, searchRelatedRounds, type RelatedHit } from '@/infra/editor/searchRelated';
-import { useEditorMobile, useEditorMobileSectionInitiallyOpen } from '@/hooks/useEditorMobile';
+import { useEditorMobile } from '@/hooks/useEditorMobile';
 import { uploadMediaFileToBucket } from '@/utils/media/uploadContentBucketMedia';
 
 interface DetailViewProps {
@@ -40,44 +40,6 @@ const STREETSMARTS_APP_ORIGIN = 'https://streetsmarts.vercel.app';
 function streetSmartsItemUrl(itemId: string): string {
   return `${STREETSMARTS_APP_ORIGIN}/?entry=${encodeURIComponent(itemId)}`;
 }
-
-const BRACKET_CHIP_STYLE: CSSProperties = {
-  padding: '0.05rem 0.35rem',
-  borderRadius: '4px',
-  border: '1px solid rgba(255,255,255,0.22)',
-  background: 'rgba(255,255,255,0.08)',
-  fontSize: '0.88em',
-};
-
-// ─── Inline markup style constants ───────────────────────────────────────────
-// Used by parseInlineContent for WYSIWYG rendering and by serializeInlineContent
-// (via data-type attribute) for round-tripping back to source markup.
-const GAP_CHIP_STYLE: CSSProperties = {
-  borderBottom: '2px dashed rgba(251,191,36,0.7)',
-  borderRadius: '2px',
-  padding: '0 0.05em',
-  background: 'rgba(251,191,36,0.1)',
-};
-const CODE_INLINE_STYLE: CSSProperties = {
-  fontFamily: 'ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace',
-  background: 'rgba(255,255,255,0.1)',
-  border: '1px solid rgba(255,255,255,0.15)',
-  borderRadius: '3px',
-  padding: '0.05em 0.3em',
-  fontSize: '0.88em',
-};
-const HIGHLIGHT_STYLE: CSSProperties = {
-  background: 'rgba(253,224,71,0.28)',
-  borderRadius: '2px',
-  padding: '0 0.15em',
-};
-const ABBR_CHIP_STYLE: CSSProperties = {
-  borderBottom: '1px dotted rgba(96,165,250,0.75)',
-  cursor: 'help',
-  borderRadius: '2px',
-  padding: '0 0.05em',
-};
-// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Place the cursor inside a WysiwygContextEditor root at a given source-string offset.
@@ -182,299 +144,6 @@ function getSourceSelectionOffsets(root: HTMLElement | null): { start: number; e
   const b = offsetFor(range.endContainer, range.endOffset);
   if (a === null || b === null) return null;
   return { start: Math.min(a, b), end: Math.max(a, b) };
-}
-
-/** Gemeinsame Markup-Regeln (WordRush + streetsmarts): *+ / *- — kein *kursiv* an dieser Stelle */
-function isSharedListMarkerAt(line: string, i: number): boolean {
-  if (line[i] !== '*') return false;
-  if (line.startsWith('**', i)) return false;
-  let j = i + 1;
-  while (j < line.length && (line[j] === '+' || line[j] === '-')) j++;
-  if (j === i + 1) return false;
-  return j < line.length && /\s/.test(line[j]);
-}
-
-/** *+ / *- / *++ … oder Legacy *␠ — gleiche Syntax in beiden Projekten */
-function isListLine(line: string): boolean {
-  return /^\s*\*(\++|-+)\s+/.test(line) || /^\s*\*\s+/.test(line);
-}
-
-function parseInlineContent(line: string, baseOffset: number, keyPrefix: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  let i = 0;
-  let k = 0;
-  while (i < line.length) {
-    // {Lückentext} — gap; inner content parsed recursively
-    if (line[i] === '{') {
-      const close = line.indexOf('}', i + 1);
-      if (close !== -1) {
-        const inner = line.slice(i + 1, close);
-        const innerStart = baseOffset + i + 1;
-        out.push(
-          <span key={`${keyPrefix}-gap-${k++}`} data-type="gap" style={GAP_CHIP_STYLE}>
-            {parseInlineContent(inner, innerStart, `${keyPrefix}-gi${k}`)}
-          </span>
-        );
-        i = close + 1;
-        continue;
-      }
-    }
-    // (term)[Expansion] — abbreviation; term parsed recursively
-    if (line[i] === '(') {
-      const closeParen = line.indexOf(')', i + 1);
-      if (closeParen !== -1 && line[closeParen + 1] === '[') {
-        const closeBracket = line.indexOf(']', closeParen + 2);
-        if (closeBracket !== -1) {
-          const term = line.slice(i + 1, closeParen);
-          const expansion = line.slice(closeParen + 2, closeBracket);
-          const termStart = baseOffset + i + 1;
-          out.push(
-            <span
-              key={`${keyPrefix}-abbr-${k++}`}
-              data-type="abbr"
-              data-expansion={expansion}
-              style={ABBR_CHIP_STYLE}
-              title={expansion}
-            >
-              {parseInlineContent(term, termStart, `${keyPrefix}-at${k}`)}
-            </span>
-          );
-          i = closeBracket + 1;
-          continue;
-        }
-      }
-    }
-    // ==Highlight==
-    if (line.startsWith('==', i)) {
-      const close = line.indexOf('==', i + 2);
-      if (close !== -1) {
-        const inner = line.slice(i + 2, close);
-        const innerStart = baseOffset + i + 2;
-        out.push(
-          <mark key={`${keyPrefix}-hl-${k++}`} data-type="highlight" style={HIGHLIGHT_STYLE} data-sstart={innerStart} data-slen={inner.length}>
-            {inner}
-          </mark>
-        );
-        i = close + 2;
-        continue;
-      }
-    }
-    // `inline code`
-    if (line[i] === '`') {
-      const close = line.indexOf('`', i + 1);
-      if (close !== -1 && close > i + 1) {
-        const inner = line.slice(i + 1, close);
-        const innerStart = baseOffset + i + 1;
-        out.push(
-          <code key={`${keyPrefix}-cd-${k++}`} data-type="code" style={CODE_INLINE_STYLE} data-sstart={innerStart} data-slen={inner.length}>
-            {inner}
-          </code>
-        );
-        i = close + 1;
-        continue;
-      }
-    }
-    // **bold**
-    if (line.startsWith('**', i)) {
-      const close = line.indexOf('**', i + 2);
-      if (close !== -1) {
-        const inner = line.slice(i + 2, close);
-        const innerStart = baseOffset + i + 2;
-        out.push(
-          <strong key={`${keyPrefix}-b-${k++}`}>
-            <span data-sstart={innerStart} data-slen={inner.length}>{inner}</span>
-          </strong>
-        );
-        i = close + 2;
-        continue;
-      }
-    }
-    // *italic* (nicht *+ / *- Listenmarker)
-    if (line[i] === '*' && !line.startsWith('**', i) && !isSharedListMarkerAt(line, i)) {
-      const close = line.indexOf('*', i + 1);
-      if (close !== -1 && close > i + 1) {
-        const inner = line.slice(i + 1, close);
-        if (!inner.includes('*') && !inner.includes('\n')) {
-          const innerStart = baseOffset + i + 1;
-          out.push(
-            <em key={`${keyPrefix}-em-${k++}`}>
-              <span data-sstart={innerStart} data-slen={inner.length}>{inner}</span>
-            </em>
-          );
-          i = close + 1;
-          continue;
-        }
-      }
-    }
-    // [Erklär-Chip]
-    if (line[i] === '[') {
-      const close = line.indexOf(']', i + 1);
-      if (close !== -1) {
-        const inner = line.slice(i + 1, close);
-        const innerStart = baseOffset + i + 1;
-        out.push(
-          <span key={`${keyPrefix}-br-${k++}`} data-type="bracket" style={BRACKET_CHIP_STYLE} data-sstart={innerStart} data-slen={inner.length}>
-            {inner}
-          </span>
-        );
-        i = close + 1;
-        continue;
-      }
-    }
-    // Plain text run — advance until next possible markup start
-    let j = i + 1;
-    while (j < line.length) {
-      const ch = line[j];
-      if (ch === '{') break;
-      if (ch === '(') {
-        const cp = line.indexOf(')', j + 1);
-        if (cp !== -1 && line[cp + 1] === '[') break;
-      }
-      if (line.startsWith('==', j)) break;
-      if (ch === '`') break;
-      if (line.startsWith('**', j)) break;
-      if (ch === '[') break;
-      if (ch === '*' && !line.startsWith('**', j)) {
-        if (isSharedListMarkerAt(line, j)) break;
-        const close = line.indexOf('*', j + 1);
-        if (close !== -1 && close > j + 1) {
-          const inner = line.slice(j + 1, close);
-          if (!inner.includes('*') && !inner.includes('\n')) break;
-        }
-      }
-      j++;
-    }
-    const run = line.slice(i, j);
-    out.push(
-      <span key={`${keyPrefix}-pl-${k++}`} data-sstart={baseOffset + i} data-slen={run.length}>{run}</span>
-    );
-    i = j;
-  }
-  return out;
-}
-
-function renderBulletLine(line: string, lineStart: number, keyPrefix: string): ReactNode {
-  const sm = line.match(/^(\s*)(\*(\++|-+))(\s+)(.*)$/);
-  if (sm) {
-    const [, indent, marker, , sp, rest] = sm;
-    const isOrdered = /-/.test(marker);
-    const glyph = isOrdered ? '1.' : '•';
-    const indentLen = indent.length;
-    const markerStart = lineStart + indentLen;
-    const contentOffset = lineStart + indent.length + marker.length + sp.length;
-    return (
-      <span style={{ display: 'flex', gap: '0.35rem', alignItems: 'flex-start' }}>
-        {indent ? (
-          <span data-sstart={lineStart} data-slen={indent.length}>{indent}</span>
-        ) : null}
-        <span
-          data-marker={marker}
-          style={{ color: 'rgba(126,212,255,0.95)', flexShrink: 0 }}
-          data-sstart={markerStart}
-          data-slen={marker.length}
-        >
-          {glyph}
-        </span>
-        {sp ? (
-          <span data-sstart={markerStart + marker.length} data-slen={sp.length}>{sp}</span>
-        ) : null}
-        <span style={{ flex: 1, minWidth: 0 }}>{parseInlineContent(rest, contentOffset, keyPrefix)}</span>
-      </span>
-    );
-  }
-  const legacy = line.match(/^(\s*\*\s+)(.*)$/);
-  if (!legacy) {
-    return <>{parseInlineContent(line, lineStart, keyPrefix)}</>;
-  }
-  const prefix = legacy[1];
-  const rest = legacy[2];
-  const starIdxInPrefix = prefix.indexOf('*');
-  const beforeStar = prefix.slice(0, starIdxInPrefix);
-  const afterStar = prefix.slice(starIdxInPrefix + 1);
-  return (
-    <span style={{ display: 'flex', gap: '0.35rem', alignItems: 'flex-start' }}>
-      {beforeStar ? (
-        <span data-sstart={lineStart} data-slen={beforeStar.length}>{beforeStar}</span>
-      ) : null}
-      <span
-        data-marker="*"
-        style={{ color: 'rgba(126,212,255,0.95)', flexShrink: 0 }}
-        data-sstart={lineStart + starIdxInPrefix}
-        data-slen={1}
-      >
-        •
-      </span>
-      {afterStar ? (
-        <span data-sstart={lineStart + starIdxInPrefix + 1} data-slen={afterStar.length}>{afterStar}</span>
-      ) : null}
-      <span style={{ flex: 1, minWidth: 0 }}>{parseInlineContent(rest, lineStart + prefix.length, keyPrefix)}</span>
-    </span>
-  );
-}
-
-function buildContextPreviewRich(text: string, collapsed: boolean, keyPrefix: string): ReactNode {
-  const normalized = text.replace(/\\n/g, '\n');
-  const lines: { line: string; start: number }[] = [];
-  let pos = 0;
-  const parts = normalized.split('\n');
-  for (let i = 0; i < parts.length; i++) {
-    lines.push({ line: parts[i], start: pos });
-    pos += parts[i].length + (i < parts.length - 1 ? 1 : 0);
-  }
-
-  if (collapsed) {
-    const first = lines[0]?.line ?? '';
-    const firstStart = lines[0]?.start ?? 0;
-    const isBullet = isListLine(first);
-    const isH2c = first.startsWith('## ');
-    const isH1c = !isH2c && first.startsWith('# ');
-    const displayLine = isH2c ? first.slice(3) : isH1c ? first.slice(2) : first;
-    const displayStart = isH2c ? firstStart + 3 : isH1c ? firstStart + 2 : firstStart;
-    return (
-      <div
-        data-block-type={isH2c ? 'h2' : isH1c ? 'h1' : undefined}
-        style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-      >
-        {isBullet && !isH1c && !isH2c
-          ? renderBulletLine(first, firstStart, `${keyPrefix}-c`)
-          : <>{parseInlineContent(displayLine, displayStart, `${keyPrefix}-c`)}</>}
-      </div>
-    );
-  }
-
-  const blocks: ReactNode[] = [];
-  for (let idx = 0; idx < lines.length; idx++) {
-    const { line, start } = lines[idx];
-    if (idx > 0) {
-      const nlAt = lines[idx - 1].start + lines[idx - 1].line.length;
-      blocks.push(
-        <span key={`${keyPrefix}-nl-${idx}`} data-sstart={nlAt} data-slen={1}>{'\n'}</span>
-      );
-    }
-    const isH2 = line.startsWith('## ');
-    const isH1 = !isH2 && line.startsWith('# ');
-    const isBullet = !isH1 && !isH2 && isListLine(line);
-    if (isH2) {
-      blocks.push(
-        <div key={`${keyPrefix}-ln-${idx}`} data-block-type="h2" className="ctx-h2">
-          {parseInlineContent(line.slice(3), start + 3, `${keyPrefix}-l${idx}`)}
-        </div>
-      );
-    } else if (isH1) {
-      blocks.push(
-        <div key={`${keyPrefix}-ln-${idx}`} data-block-type="h1" className="ctx-h1">
-          {parseInlineContent(line.slice(2), start + 2, `${keyPrefix}-l${idx}`)}
-        </div>
-      );
-    } else {
-      blocks.push(
-        <div key={`${keyPrefix}-ln-${idx}`}>
-          {isBullet ? renderBulletLine(line, start, `${keyPrefix}-l${idx}`) : parseInlineContent(line, start, `${keyPrefix}-l${idx}`)}
-        </div>
-      );
-    }
-  }
-  return <div style={{ whiteSpace: 'pre-wrap' }}>{blocks}</div>;
 }
 
 /** True if value looks like a web URL (http(s) or www…) — „URL öffnen“ anzeigen */
@@ -641,14 +310,6 @@ function serializeWysiwygDomToSource(root: HTMLElement): string {
   return serializeInlineContent(root);
 }
 
-function renderContextPreviewHtml(text: string, collapsed: boolean, keyPrefix: string): string {
-  const normalized = (text || '').replace(/\\n/g, '\n');
-  if (!normalized.length) {
-    return '';
-  }
-  return renderToString(<>{buildContextPreviewRich(normalized, collapsed, keyPrefix)}</>);
-}
-
 interface WysiwygContextEditorProps {
   value: string;
   path: string;
@@ -707,7 +368,7 @@ function WysiwygContextEditor({
     prevCollapsedRef.current = collapsed;
     if (normalized !== lastEmittedRef.current || collapsedChanged) {
       lastEmittedRef.current = normalized;
-      const html = renderContextPreviewHtml(normalized, collapsed, keyPrefix);
+      const html = renderContextPreviewHtml(normalized, collapsed);
       el.innerHTML = html || `<br />`;
       if (!normalized.length) {
         el.setAttribute('data-placeholder', placeholder);
@@ -828,7 +489,7 @@ export function DetailView({
   const [showTextParserModal, setShowTextParserModal] = useState(false);
   const tagInputRef = useRef<HTMLInputElement>(null);
   const tagSuggestionsRef = useRef<HTMLDivElement>(null);
-  const { showToast } = useToast();
+  const { showToast, showConfirm } = useToast();
 
   // Filter states for Related Items
   const [selectedFilterTheme, setSelectedFilterTheme] = useState<string>(theme?.id || '');
@@ -842,15 +503,14 @@ export function DetailView({
   const contextPreviewRefs = useRef<Record<string, HTMLDivElement | null>>({});
   /** Pending cursor restore after innerHTML reset triggered by Enter key. */
   const wysiwygPendingCursorRef = useRef<{ path: string; offset: number } | null>(null);
-  const [activeContextRefKey, setActiveContextRefKey] = useState<string>('baseContext');
+  const [activeContextRefKey, setActiveContextRefKey] = useState<string>('');
 
   const isMobileDetail = useEditorMobile();
-  const sectionInitiallyOpen = useEditorMobileSectionInitiallyOpen();
-  const [mediaSectionOpen, setMediaSectionOpen] = useState(sectionInitiallyOpen);
-  const [moveSectionOpen, setMoveSectionOpen] = useState(sectionInitiallyOpen);
-  const [relatedSectionOpen, setRelatedSectionOpen] = useState(sectionInitiallyOpen);
-  const [metaSectionOpen, setMetaSectionOpen] = useState(sectionInitiallyOpen);
-  /** Desktop: Visual/Spawn standard eingeklappt; Mobil unverändert per Toggle. */
+  const [mediaSectionOpen, setMediaSectionOpen] = useState(false);
+  const [moveSectionOpen, setMoveSectionOpen] = useState(false);
+  const [relatedSectionOpen, setRelatedSectionOpen] = useState(false);
+  const [metaSectionOpen, setMetaSectionOpen] = useState(false);
+  /** Visual/Spawn sowie Sekundär-Sektionen standardmäßig eingeklappt (Desktop + Mobil). */
   const [visualSectionOpen, setVisualSectionOpen] = useState(false);
 
   const [mobileSourceModal, setMobileSourceModal] = useState<{
@@ -868,13 +528,7 @@ export function DetailView({
   /** Mehrere Quellen für `meta.source` (Pipe-getrennt), Desktop + Mobil */
   const [metaSourcesModal, setMetaSourcesModal] = useState<string[] | null>(null);
 
-  useEffect(() => {
-    const expanded = !isMobileDetail;
-    setMediaSectionOpen(expanded);
-    setMoveSectionOpen(expanded);
-    setRelatedSectionOpen(expanded);
-    setMetaSectionOpen(expanded);
-  }, [isMobileDetail]);
+  const moveThemeSeqRef = useRef(0);
 
   const autoResizeTextarea = useCallback((textarea: HTMLTextAreaElement) => {
     if (!contextsExpanded) {
@@ -1267,7 +921,7 @@ export function DetailView({
 
     const toolbarStyle: CSSProperties = {
       position: 'absolute',
-      bottom: '0',     // sits just above the sticky anchor line
+      bottom: '4px',   // sits cleanly right above the sticky anchor without double-shifting offscreen
       right: '0',
       display: 'flex',
       flexWrap: 'wrap',
@@ -1280,7 +934,6 @@ export function DetailView({
       backdropFilter: 'blur(6px)',
       boxShadow: '0 4px 18px rgba(0,0,0,0.3)',
       maxWidth: '480px',
-      transform: 'translateY(-100%)',  // shift the toolbar upward by its own height
     };
 
     const btn = (label: React.ReactNode, k: ToolbarKind, title: string, ariaLabel: string) => (
@@ -1391,14 +1044,23 @@ export function DetailView({
   };
 
   const handleRemoveCorrect = (index: number) => {
-    if (!localItem) return;
-
-    const newItem = {
-      ...localItem,
-      correct: localItem.correct.filter((_, i) => i !== index),
-    };
-
-    commitItem(newItem);
+    const current = localItemRef.current;
+    if (!current) return;
+    const entry = current.correct[index];
+    const wordLabel = entry?.entry.word ? `„${entry.entry.word}“` : `Eintrag #${index + 1}`;
+    showConfirm(
+      `Richtige Antwort ${wordLabel} wirklich entfernen?`,
+      () => {
+        const latest = localItemRef.current;
+        if (!latest) return;
+        commitItem({
+          ...latest,
+          correct: latest.correct.filter((_, i) => i !== index),
+        });
+      },
+      'Entfernen',
+      'Abbrechen',
+    );
   };
 
   const handleAddDistractor = () => {
@@ -1434,14 +1096,23 @@ export function DetailView({
   };
 
   const handleRemoveDistractor = (index: number) => {
-    if (!localItem) return;
-
-    const newItem = {
-      ...localItem,
-      distractors: localItem.distractors.filter((_, i) => i !== index),
-    };
-
-    commitItem(newItem);
+    const current = localItemRef.current;
+    if (!current) return;
+    const entry = current.distractors[index];
+    const wordLabel = entry?.entry.word ? `„${entry.entry.word}“` : `Ablenker #${index + 1}`;
+    showConfirm(
+      `Ablenker ${wordLabel} wirklich entfernen?`,
+      () => {
+        const latest = localItemRef.current;
+        if (!latest) return;
+        commitItem({
+          ...latest,
+          distractors: latest.distractors.filter((_, i) => i !== index),
+        });
+      },
+      'Entfernen',
+      'Abbrechen',
+    );
   };
 
   const shakeCard = (key: string) => {
@@ -1643,7 +1314,8 @@ export function DetailView({
     let cancelled = false;
     const timer = window.setTimeout(() => {
       const query = relatedSearch.trim();
-      const sameChapter = !selectedFilterChapter || selectedFilterChapter === chapterId;
+      const sameTheme = !selectedFilterTheme || selectedFilterTheme === theme?.id;
+      const sameChapter = sameTheme && (!selectedFilterChapter || selectedFilterChapter === chapterId);
       if (query.length < 2 && sameChapter) {
         const currentId = localItem?.id;
         setRelatedHits(
@@ -1671,7 +1343,7 @@ export function DetailView({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [relatedSearch, selectedFilterChapter, selectedFilterTheme, chapterId, localItem?.id]);
+  }, [relatedSearch, selectedFilterChapter, selectedFilterTheme, theme?.id, chapterId, localItem?.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1788,18 +1460,18 @@ export function DetailView({
     Object.values(contextTextareaRefs.current).forEach((textarea) => {
       if (textarea) autoResizeTextarea(textarea);
     });
-  }, [autoResizeTextarea]);
+  }, [autoResizeTextarea, contextViewMode, localItem?.id, localItem?.correct.length, localItem?.distractors.length]);
 
   // Check if there are unsaved changes
   const hasUnsavedChanges = dirty;
 
-  // Save item to database
-  const handleSave = async () => {
+  // Save item to database (optionally stay in DetailView or return to TableView)
+  const handleSave = async (backAfterSave = true) => {
     if (savingRef.current) return;
     const itemToSave = localItemRef.current;
     const targetChapter = itemToSave?.chapter || chapterId;
     if (!itemToSave || !universeId || !theme || !targetChapter) {
-      showToast('❌ Missing required information to save', 'error');
+      showToast('❌ Pflichtangaben zum Speichern fehlen', 'error');
       return;
     }
 
@@ -1816,16 +1488,16 @@ export function DetailView({
         if (!editedDuringSave) {
           setDirty(false);
         }
-        showToast(`✅ Item ${itemToSave.id} saved successfully!`, 'success');
-        if (!editedDuringSave) {
+        showToast(`✅ Runde ${itemToSave.id} gespeichert`, 'success');
+        if (backAfterSave && !editedDuringSave) {
           onBack();
         }
       } else {
-        showToast(`❌ Failed to save item: ${result.error || 'Unknown error'}`, 'error');
+        showToast(`❌ Speichern fehlgeschlagen: ${result.error || 'Unbekannter Fehler'}`, 'error');
       }
     } catch (error) {
       console.error('Error saving item:', error);
-      showToast(`❌ Error saving item: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
+      showToast(`❌ Fehler beim Speichern: ${error instanceof Error ? error.message : 'Unbekannter Fehler'}`, 'error');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -1835,7 +1507,7 @@ export function DetailView({
   // Handle back button - save if there are changes
   const handleBack = async () => {
     if (hasUnsavedChanges) {
-      await handleSave();
+      await handleSave(true);
     } else {
       onBack();
     }
@@ -1844,35 +1516,40 @@ export function DetailView({
   // Handle discard - restore clean baseline and go back without saving
   const handleDiscard = () => {
     if (hasUnsavedChanges) {
-      const confirmed = window.confirm('Are you sure you want to discard all unsaved changes?');
-      if (confirmed) {
-        const baseline = baselineItemRef.current;
-        if (baseline) {
-          localItemRef.current = baseline;
-          setLocalItem(baseline);
-          setDirty(false);
-          onItemChange(baseline);
-        }
-        onBack();
-      }
+      showConfirm(
+        'Alle ungespeicherten Änderungen an dieser Runde verwerfen?',
+        () => {
+          const baseline = baselineItemRef.current;
+          if (baseline) {
+            localItemRef.current = baseline;
+            setLocalItem(baseline);
+            setDirty(false);
+            onItemChange(baseline);
+          }
+          onBack();
+        },
+        'Verwerfen',
+        'Abbrechen',
+      );
     } else {
       onBack();
     }
   };
 
-  // Handle move target theme change
+  // Handle move target theme change (with request-sequence cancellation)
   const handleMoveThemeChange = async (themeId: string) => {
     if (!universeId) return;
-    
+    const seq = ++moveThemeSeqRef.current;
     try {
       const themeObj = await jsonLoader.loadTheme(universeId, themeId);
+      if (seq !== moveThemeSeqRef.current) return;
       if (themeObj) {
         setMoveTargetTheme(themeId);
         setMoveTargetThemeObj(themeObj);
-        // Clear chapter selection when theme changes
         setMoveTargetChapter('');
       }
     } catch (error) {
+      if (seq !== moveThemeSeqRef.current) return;
       console.error('Failed to load theme:', error);
       showToast('Failed to load theme', 'error');
     }
@@ -1995,30 +1672,41 @@ export function DetailView({
 
   return (
     <div className="editor-detail-container">
-      <div style={{ marginBottom: '2rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-        <button 
-          className="editor-button primary" 
-          onClick={handleBack}
+      <div className="editor-detail-sticky-bar">
+        <button
+          type="button"
+          className="editor-button primary"
+          onClick={() => { void handleSave(false); }}
+          disabled={saving || !hasUnsavedChanges}
+          title="Runde speichern und in der Detailansicht bleiben (Strg+S)"
+        >
+          {saving ? '⏳ Speichert…' : hasUnsavedChanges ? '💾 Speichern' : '✅ Gespeichert'}
+        </button>
+        <button
+          type="button"
+          className="editor-button"
+          onClick={() => { void handleBack(); }}
           disabled={saving}
         >
-          {saving ? '💾 Saving...' : hasUnsavedChanges ? '💾 Save & Back' : '← Back to Table View'}
+          {hasUnsavedChanges ? '💾 Speichern & Zurück' : '← Zur Tabelle'}
         </button>
-        <button 
-          className="editor-button" 
+        <button
+          type="button"
+          className="editor-button"
           onClick={() => setShowTextParserModal(true)}
           disabled={saving}
-          title="Edit this item in text parser"
+          title="Diese Runde im Text-Parser bearbeiten"
         >
-          📝 Edit in Text Parser
+          📝 Text-Parser
         </button>
         {hasUnsavedChanges && (
-          <button 
-            className="editor-button" 
+          <button
+            type="button"
+            className="editor-button danger"
             onClick={handleDiscard}
             disabled={saving}
-            style={{ opacity: 0.8 }}
           >
-            Discard Changes
+            Verwerfen
           </button>
         )}
       </div>
@@ -2136,8 +1824,8 @@ export function DetailView({
                 onKeyDown={(e) => handleContextKeyDown(e, 'base.context', localItem.base.context || '')}
                 onInput={(e) => autoResizeTextarea(e.currentTarget)}
                 ref={(el) => {
-                  contextTextareaRefs.current.baseContext = el;
-                  if (el) autoResizeTextarea(el);
+                  if (el) contextTextareaRefs.current.baseContext = el;
+                  else delete contextTextareaRefs.current.baseContext;
                 }}
                 placeholder="Base Context (optional)"
                 rows={contextsExpanded ? 3 : 1}
@@ -2214,6 +1902,44 @@ export function DetailView({
               dropEntry('correct', index, event.dataTransfer.getData('text/plain'));
             }}
           >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.5rem' }}>
+              <span
+                style={{
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  fontFamily: 'monospace',
+                  padding: '0.15rem 0.45rem',
+                  borderRadius: '4px',
+                  background: 'rgba(76, 175, 80, 0.22)',
+                  color: '#a5f3c0',
+                }}
+                title="Reihenfolge (Collection Order)"
+              >
+                #{index + 1}
+              </span>
+              <button
+                type="button"
+                className="editor-button small"
+                disabled={index === 0}
+                onClick={() => reorderCorrect(index, index - 1)}
+                title="Nach oben verschieben"
+                aria-label={`Antwort #${index + 1} nach oben`}
+                style={{ padding: '0.15rem 0.4rem', fontSize: '0.75rem' }}
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                className="editor-button small"
+                disabled={index === localItem.correct.length - 1}
+                onClick={() => reorderCorrect(index, index + 1)}
+                title="Nach unten verschieben"
+                aria-label={`Antwort #${index + 1} nach unten`}
+                style={{ padding: '0.15rem 0.4rem', fontSize: '0.75rem' }}
+              >
+                ↓
+              </button>
+            </div>
             <button
               type="button"
               className="editor-card-grip"
@@ -2255,8 +1981,9 @@ export function DetailView({
                         onKeyDown={(e) => handleContextKeyDown(e, `correct[${index}].context`, correct.context || '')}
                         onInput={(e) => autoResizeTextarea(e.currentTarget)}
                         ref={(el) => {
-                          contextTextareaRefs.current[`correct-${index}`] = el;
-                          if (el) autoResizeTextarea(el);
+                          const key = `correct-${index}`;
+                          if (el) contextTextareaRefs.current[key] = el;
+                          else delete contextTextareaRefs.current[key];
                         }}
                         placeholder="Context"
                         rows={contextsExpanded ? 2 : 1}
@@ -2426,8 +2153,9 @@ export function DetailView({
                           }
                           onInput={(e) => autoResizeTextarea(e.currentTarget)}
                           ref={(el) => {
-                            contextTextareaRefs.current[`correct-${index}-details`] = el;
-                            if (el) autoResizeTextarea(el);
+                            const key = `correct-${index}-details`;
+                            if (el) contextTextareaRefs.current[key] = el;
+                            else delete contextTextareaRefs.current[key];
                           }}
                           placeholder="Details (optional)"
                           rows={contextsExpanded ? 2 : 1}
@@ -2521,6 +2249,43 @@ export function DetailView({
               dropEntry('distractor', index, event.dataTransfer.getData('text/plain'));
             }}
           >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.5rem' }}>
+              <span
+                style={{
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  fontFamily: 'monospace',
+                  padding: '0.15rem 0.45rem',
+                  borderRadius: '4px',
+                  background: 'rgba(244, 67, 54, 0.22)',
+                  color: '#fca5a5',
+                }}
+              >
+                #{index + 1}
+              </span>
+              <button
+                type="button"
+                className="editor-button small"
+                disabled={index === 0}
+                onClick={() => reorderDistractors(index, index - 1)}
+                title="Nach oben verschieben"
+                aria-label={`Ablenker #${index + 1} nach oben`}
+                style={{ padding: '0.15rem 0.4rem', fontSize: '0.75rem' }}
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                className="editor-button small"
+                disabled={index === localItem.distractors.length - 1}
+                onClick={() => reorderDistractors(index, index + 1)}
+                title="Nach unten verschieben"
+                aria-label={`Ablenker #${index + 1} nach unten`}
+                style={{ padding: '0.15rem 0.4rem', fontSize: '0.75rem' }}
+              >
+                ↓
+              </button>
+            </div>
             <button
               type="button"
               className="editor-card-grip"
@@ -2570,8 +2335,9 @@ export function DetailView({
                         onKeyDown={(e) => handleContextKeyDown(e, `distractors[${index}].context`, distractor.context || '')}
                         onInput={(e) => autoResizeTextarea(e.currentTarget)}
                         ref={(el) => {
-                          contextTextareaRefs.current[`distractor-${index}`] = el;
-                          if (el) autoResizeTextarea(el);
+                          const key = `distractor-${index}`;
+                          if (el) contextTextareaRefs.current[key] = el;
+                          else delete contextTextareaRefs.current[key];
                         }}
                         placeholder="Context"
                         rows={contextsExpanded ? 2 : 1}
@@ -2699,8 +2465,9 @@ export function DetailView({
                           }
                           onInput={(e) => autoResizeTextarea(e.currentTarget)}
                           ref={(el) => {
-                            contextTextareaRefs.current[`distractor-${index}-details`] = el;
-                            if (el) autoResizeTextarea(el);
+                            const key = `distractor-${index}-details`;
+                            if (el) contextTextareaRefs.current[key] = el;
+                            else delete contextTextareaRefs.current[key];
                           }}
                           placeholder="Details (optional)"
                           rows={contextsExpanded ? 2 : 1}
@@ -2772,29 +2539,23 @@ export function DetailView({
         </button>
       </div>
 
-      {/* MEDIA STORAGE — eigener Block wie Move/Copy */}
+      {/* MEDIA STORAGE — einklappbar auf Desktop & Mobil */}
       <div className="editor-detail-section" style={{ padding: '1rem' }}>
-        {isMobileDetail ? (
-          <button
-            type="button"
-            className="editor-detail-mobile-collapse-toggle"
-            onClick={() => setMediaSectionOpen((o) => !o)}
-            aria-expanded={mediaSectionOpen}
-          >
-            <span className="editor-detail-mobile-collapse-title">📤 Media (Supabase Storage)</span>
-            <span className="editor-detail-mobile-collapse-summary">
-              {universeId && theme?.id && chapterId
-                ? `${universeId}/${theme.id}/…/${localItem.id}`
-                : '—'}
-            </span>
-            <span className="editor-detail-mobile-collapse-chevron">{mediaSectionOpen ? '▲' : '▼'}</span>
-          </button>
-        ) : (
-          <div className="editor-detail-section-title" style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>
-            📤 Media (Supabase Storage)
-          </div>
-        )}
-        {(!isMobileDetail || mediaSectionOpen) && (
+        <button
+          type="button"
+          className="editor-detail-mobile-collapse-toggle"
+          onClick={() => setMediaSectionOpen((o) => !o)}
+          aria-expanded={mediaSectionOpen}
+        >
+          <span className="editor-detail-mobile-collapse-title">📤 Medien (Supabase Storage)</span>
+          <span className="editor-detail-mobile-collapse-summary">
+            {universeId && theme?.id && chapterId
+              ? `${universeId}/${theme.id}/…/${localItem.id}`
+              : '—'}
+          </span>
+          <span className="editor-detail-mobile-collapse-chevron">{mediaSectionOpen ? '▲' : '▼'}</span>
+        </button>
+        {mediaSectionOpen && (
           <div
             style={{
               padding: '1rem',
@@ -2887,27 +2648,21 @@ export function DetailView({
         )}
       </div>
 
-      {/* MOVE/COPY ITEM SECTION — unter Distraktoren, über Related Items */}
+      {/* MOVE/COPY ITEM SECTION — einklappbar auf Desktop & Mobil */}
       <div className="editor-detail-section" style={{ padding: '1rem' }}>
-        {isMobileDetail ? (
-          <button
-            type="button"
-            className="editor-detail-mobile-collapse-toggle"
-            onClick={() => setMoveSectionOpen((o) => !o)}
-            aria-expanded={moveSectionOpen}
-          >
-            <span className="editor-detail-mobile-collapse-title">🔀 Move or Copy Item</span>
-            <span className="editor-detail-mobile-collapse-summary">
-              {[theme?.name || theme?.id, getChapterTitle(chapterId || '')].filter(Boolean).join(' · ')}
-            </span>
-            <span className="editor-detail-mobile-collapse-chevron">{moveSectionOpen ? '▲' : '▼'}</span>
-          </button>
-        ) : (
-          <div className="editor-detail-section-title" style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>
-            🔀 Move or Copy Item
-          </div>
-        )}
-        {(!isMobileDetail || moveSectionOpen) && (
+        <button
+          type="button"
+          className="editor-detail-mobile-collapse-toggle"
+          onClick={() => setMoveSectionOpen((o) => !o)}
+          aria-expanded={moveSectionOpen}
+        >
+          <span className="editor-detail-mobile-collapse-title">🔀 Runde verschieben / kopieren</span>
+          <span className="editor-detail-mobile-collapse-summary">
+            {[theme?.name || theme?.id, getChapterTitle(chapterId || '')].filter(Boolean).join(' · ')}
+          </span>
+          <span className="editor-detail-mobile-collapse-chevron">{moveSectionOpen ? '▲' : '▼'}</span>
+        </button>
+        {moveSectionOpen && (
         <div style={{ 
           padding: '1rem', 
           background: 'rgba(255, 255, 255, 0.03)', 
@@ -3001,27 +2756,21 @@ export function DetailView({
       </div>
 
       {/* RELATED ITEMS */}
-      <div className="editor-detail-section">
-        {isMobileDetail ? (
-          <button
-            type="button"
-            className="editor-detail-mobile-collapse-toggle"
-            onClick={() => setRelatedSectionOpen((o) => !o)}
-            aria-expanded={relatedSectionOpen}
-          >
-            <span className="editor-detail-mobile-collapse-title">🔗 Related Items</span>
-            <span className="editor-detail-mobile-collapse-summary">
-              {localItem.meta.related?.length ?? 0} selected
-            </span>
-            <span className="editor-detail-mobile-collapse-chevron">{relatedSectionOpen ? '▲' : '▼'}</span>
-          </button>
-        ) : (
-          <div className="editor-detail-section-title">
-            🔗 Related Items
-          </div>
-        )}
+      <div className="editor-detail-section" style={{ padding: '1rem' }}>
+        <button
+          type="button"
+          className="editor-detail-mobile-collapse-toggle"
+          onClick={() => setRelatedSectionOpen((o) => !o)}
+          aria-expanded={relatedSectionOpen}
+        >
+          <span className="editor-detail-mobile-collapse-title">🔗 Verwandte Runden</span>
+          <span className="editor-detail-mobile-collapse-summary">
+            {localItem.meta.related?.length ?? 0} verknüpft
+          </span>
+          <span className="editor-detail-mobile-collapse-chevron">{relatedSectionOpen ? '▲' : '▼'}</span>
+        </button>
 
-        {(!isMobileDetail || relatedSectionOpen) && (
+        {relatedSectionOpen && (
         <>
         {/* Theme and Chapter Filter Dropdowns */}
         {universeId && (
@@ -3158,29 +2907,23 @@ export function DetailView({
       </div>
 
       {/* META INFORMATION */}
-      <div className="editor-detail-section">
-        {isMobileDetail ? (
-          <button
-            type="button"
-            className="editor-detail-mobile-collapse-toggle"
-            onClick={() => setMetaSectionOpen((o) => !o)}
-            aria-expanded={metaSectionOpen}
-          >
-            <span className="editor-detail-mobile-collapse-title">📝 Meta Information</span>
-            <span className="editor-detail-mobile-collapse-summary">
-              {[
-                localItem.meta.tags?.length ? `${localItem.meta.tags.length} tags` : null,
-                metaSourceCount > 0 ? `${metaSourceCount} Quelle${metaSourceCount === 1 ? '' : 'n'}` : null,
-              ].filter(Boolean).join(' · ') || 'Source, tags, detail'}
-            </span>
-            <span className="editor-detail-mobile-collapse-chevron">{metaSectionOpen ? '▲' : '▼'}</span>
-          </button>
-        ) : (
-          <div className="editor-detail-section-title">
-            📝 Meta Information
-          </div>
-        )}
-        {(!isMobileDetail || metaSectionOpen) && (
+      <div className="editor-detail-section" style={{ padding: '1rem' }}>
+        <button
+          type="button"
+          className="editor-detail-mobile-collapse-toggle"
+          onClick={() => setMetaSectionOpen((o) => !o)}
+          aria-expanded={metaSectionOpen}
+        >
+          <span className="editor-detail-mobile-collapse-title">📝 Meta-Informationen</span>
+          <span className="editor-detail-mobile-collapse-summary">
+            {[
+              localItem.meta.tags?.length ? `${localItem.meta.tags.length} Tags` : null,
+              metaSourceCount > 0 ? `${metaSourceCount} Quelle${metaSourceCount === 1 ? '' : 'n'}` : null,
+            ].filter(Boolean).join(' · ') || 'Quelle, Tags, Detail'}
+          </span>
+          <span className="editor-detail-mobile-collapse-chevron">{metaSectionOpen ? '▲' : '▼'}</span>
+        </button>
+        {metaSectionOpen && (
         <>
         <div className="editor-form-row">
           <div className="editor-form-group">
@@ -3359,76 +3102,45 @@ export function DetailView({
       </div>
 
       {/* VISUAL & SPAWN CONFIGURATION */}
-      <div className="editor-detail-section">
-        {isMobileDetail ? (
-          <button
-            type="button"
-            className="editor-detail-mobile-collapse-toggle"
-            onClick={() => setVisualSectionOpen((o) => !o)}
-            aria-expanded={visualSectionOpen}
-          >
-            <span className="editor-detail-mobile-collapse-title">🎨 Visual & Spawn Configuration</span>
-            <span className="editor-detail-mobile-collapse-summary">
-              Base + {localItem.correct.length} correct + {localItem.distractors.length} distractors
-            </span>
-            <span className="editor-detail-mobile-collapse-chevron">{visualSectionOpen ? '▲' : '▼'}</span>
-          </button>
-        ) : (
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'stretch',
-              gap: '0.5rem',
-              marginBottom: '0.75rem',
-            }}
-          >
-            <button
-              type="button"
-              className="editor-detail-mobile-collapse-toggle"
-              onClick={() => setVisualSectionOpen((o) => !o)}
-              aria-expanded={visualSectionOpen}
-              style={{ flex: '1 1 220px', minWidth: 0, marginBottom: 0 }}
-            >
-              <span className="editor-detail-mobile-collapse-title">🎨 Visual & Spawn Configuration</span>
-              <span className="editor-detail-mobile-collapse-summary">
-                Base + {localItem.correct.length} correct + {localItem.distractors.length} distractors
-              </span>
-              <span className="editor-detail-mobile-collapse-chevron">{visualSectionOpen ? '▲' : '▼'}</span>
-            </button>
-            <button
-              type="button"
-              className="editor-button primary"
-              style={{ flex: '0 0 auto', alignSelf: 'center' }}
-              onClick={() => {
-                const randomized = randomConfigGenerator.applyRandomToItem(localItem, allItems);
-                commitItem(randomized);
-              }}
-              title="Generate random visual and spawn configs (ensures uniqueness)"
-            >
-              🎲 Randomize All
-            </button>
-          </div>
-        )}
+      <div className="editor-detail-section" style={{ padding: '1rem' }}>
+        <button
+          type="button"
+          className="editor-detail-mobile-collapse-toggle"
+          onClick={() => setVisualSectionOpen((o) => !o)}
+          aria-expanded={visualSectionOpen}
+        >
+          <span className="editor-detail-mobile-collapse-title">🎨 Visual- & Spawn-Konfiguration</span>
+          <span className="editor-detail-mobile-collapse-summary">
+            Basis + {localItem.correct.length} richtig + {localItem.distractors.length} Ablenker
+          </span>
+          <span className="editor-detail-mobile-collapse-chevron">{visualSectionOpen ? '▲' : '▼'}</span>
+        </button>
 
         {visualSectionOpen && (
         <>
-        {isMobileDetail && (
-          <div style={{ marginBottom: '0.75rem' }}>
+          <div style={{ marginBottom: '0.75rem', display: 'flex', justifyContent: 'flex-end' }}>
             <button
               type="button"
               className="editor-button primary"
-              style={{ width: '100%' }}
               onClick={() => {
-                const randomized = randomConfigGenerator.applyRandomToItem(localItem, allItems);
-                commitItem(randomized);
+                showConfirm(
+                  'Alle Farben, Formen und Spawn-Einstellungen dieser Runde zufällig neu erzeugen?',
+                  () => {
+                    const latest = localItemRef.current;
+                    if (!latest) return;
+                    const randomized = randomConfigGenerator.applyRandomToItem(latest, allItems);
+                    commitItem(randomized);
+                    showToast('🎲 Visual- & Spawn-Werte neu gewürfelt', 'info', 2000);
+                  },
+                  'Neu würfeln',
+                  'Abbrechen',
+                );
               }}
-              title="Generate random visual and spawn configs (ensures uniqueness)"
+              title="Zufällige Visual- und Spawn-Konfiguration erzeugen"
             >
-              🎲 Randomize All
+              🎲 Alles zufällig würfeln
             </button>
           </div>
-        )}
 
         {/* Base Visual Config */}
         <VisualConfig

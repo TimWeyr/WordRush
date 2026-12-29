@@ -3,13 +3,14 @@ import { useEffect, useEffectEvent, useRef } from 'react';
 interface PlayDockProps {
   url: string;
   reloadKey?: number;
+  shifted?: boolean;
   hit: { word: string; kind: 'correct' | 'distractor' } | null;
   onClose: () => void;
   onReload?: () => void;
   onSampleSky?: () => void;
 }
 
-export function PlayDock({ url, reloadKey = 0, hit, onClose, onReload, onSampleSky }: PlayDockProps) {
+export function PlayDock({ url, reloadKey = 0, shifted = false, hit, onClose, onReload, onSampleSky }: PlayDockProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   const handleClose = useEffectEvent(() => {
@@ -56,7 +57,7 @@ export function PlayDock({ url, reloadKey = 0, hit, onClose, onReload, onSampleS
   }, [reloadKey, url]);
 
   return (
-    <aside className="editor-play-dock" aria-label="Spielvorschau">
+    <aside className={`editor-play-dock${shifted ? ' editor-play-dock--shifted' : ''}`} aria-label="Spielvorschau">
       <div className="editor-play-dock-bar">
         <span>Vorschau</span>
         {hit ? (

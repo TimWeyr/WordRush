@@ -889,7 +889,7 @@ function EditorLayoutContent() {
                       setSaving(true);
                       const uuid = await jsonWriter.supabaseLoader.getUniverseUuid(updated.id);
                       if (!uuid) {
-                        showToast('❌ Failed to get universe UUID', 'error');
+                        showToast('❌ Universum-UUID konnte nicht geladen werden', 'error');
                         return;
                       }
                       const result = await jsonWriter.saveUniverse(updated, uuid);
@@ -897,13 +897,13 @@ function EditorLayoutContent() {
                         jsonLoader.invalidateUniverseCache(updated.id);
                         setSelectedUniverse(updated);
                         setUniverses(prev => prev.map(u => (u.id === updated.id ? updated : u)));
-                        showToast('✅ Universe settings saved!', 'success');
+                        showToast('✅ Universum-Einstellungen gespeichert', 'success');
                       } else {
-                        showToast(`❌ Failed to save universe: ${result.error}`, 'error');
+                        showToast(`❌ Universum konnte nicht gespeichert werden: ${result.error}`, 'error');
                       }
                     } catch (error) {
                       console.error('❌ Error saving universe:', error);
-                      showToast('❌ Error saving universe', 'error');
+                      showToast('❌ Fehler beim Speichern des Universums', 'error');
                     } finally {
                       setSaving(false);
                     }
@@ -914,7 +914,7 @@ function EditorLayoutContent() {
                       setSaving(true);
                       const uuid = await jsonWriter.supabaseLoader.getThemeUuid(updated.id);
                       if (!uuid) {
-                        showToast('❌ Failed to get theme UUID', 'error');
+                        showToast('❌ Thema-UUID konnte nicht geladen werden', 'error');
                         return;
                       }
                       const result = await jsonWriter.saveTheme(updated, uuid);
@@ -923,13 +923,13 @@ function EditorLayoutContent() {
                           jsonLoader.invalidateThemeCache(selectedUniverse.id, updated.id);
                         }
                         setSelectedTheme(updated);
-                        showToast('✅ Theme settings saved!', 'success');
+                        showToast('✅ Thema-Einstellungen gespeichert', 'success');
                       } else {
-                        showToast(`❌ Failed to save theme: ${result.error}`, 'error');
+                        showToast(`❌ Thema konnte nicht gespeichert werden: ${result.error}`, 'error');
                       }
                     } catch (error) {
                       console.error('❌ Error saving theme:', error);
-                      showToast('❌ Error saving theme', 'error');
+                      showToast('❌ Fehler beim Speichern des Themas', 'error');
                     } finally {
                       setSaving(false);
                     }
@@ -940,7 +940,7 @@ function EditorLayoutContent() {
                       setSaving(true);
                       const uuid = await jsonWriter.supabaseLoader.getChapterUuid(chapterId);
                       if (!uuid) {
-                        showToast('❌ Failed to get chapter UUID', 'error');
+                        showToast('❌ Kapitel-UUID konnte nicht geladen werden', 'error');
                         return;
                       }
                       const result = await jsonWriter.saveChapterMetadata(chapterId, uuid, config);
@@ -953,13 +953,13 @@ function EditorLayoutContent() {
                               : prev
                           );
                         }
-                        showToast('✅ Chapter settings saved!', 'success');
+                        showToast('✅ Kapitel-Einstellungen gespeichert', 'success');
                       } else {
-                        showToast(`❌ Failed to save chapter: ${result.error}`, 'error');
+                        showToast(`❌ Kapitel konnte nicht gespeichert werden: ${result.error}`, 'error');
                       }
                     } catch (error) {
                       console.error('❌ Error saving chapter:', error);
-                      showToast('❌ Error saving chapter', 'error');
+                      showToast('❌ Fehler beim Speichern des Kapitels', 'error');
                     } finally {
                       setSaving(false);
                     }
@@ -1067,6 +1067,7 @@ function EditorLayoutContent() {
         <PlayDock
           url={playUrl}
           reloadKey={playReloadKey}
+          shifted={validationOpen && Boolean(selectedChapter) && items.length > 0}
           hit={hitFlash}
           onClose={() => setPlayUrl(null)}
           onReload={() => setPlayReloadKey(key => key + 1)}

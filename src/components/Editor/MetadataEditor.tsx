@@ -34,10 +34,16 @@ export function MetadataEditor({
   const [localUniverse, setLocalUniverse] = useState<Universe | null>(universe);
   const [localTheme, setLocalTheme] = useState<Theme | null>(theme);
   const [localChapterConfig, setLocalChapterConfig] = useState<ChapterConfig | undefined>(chapterConfig);
+  const [prevUniverseBeforePaint, setPrevUniverseBeforePaint] = useState<Universe | null>(null);
+  const [prevThemeBeforePaint, setPrevThemeBeforePaint] = useState<Theme | null>(null);
 
-  useEffect(() => { setLocalUniverse(universe); }, [universe]);
+  useEffect(() => {
+    setLocalUniverse(universe);
+    setPrevUniverseBeforePaint(null);
+  }, [universe]);
   useEffect(() => {
     setLocalTheme(theme);
+    setPrevThemeBeforePaint(null);
     if (!theme) setActiveSection(prev => (prev === 'theme' || prev === 'chapter' ? null : prev));
   }, [theme]);
   useEffect(() => {
@@ -49,6 +55,12 @@ export function MetadataEditor({
     return null;
   }
 
+  const universeDirty = Boolean(localUniverse && universe && JSON.stringify(localUniverse) !== JSON.stringify(universe));
+  const themeDirty = Boolean(localTheme && theme && JSON.stringify(localTheme) !== JSON.stringify(theme));
+  const chapterDirty = Boolean(
+    localChapterConfig && JSON.stringify(localChapterConfig) !== JSON.stringify(chapterConfig),
+  );
+
   const handleUniverseFieldChange = <K extends keyof Universe>(field: K, value: Universe[K]) => {
     if (!localUniverse) return;
     setLocalUniverse({
@@ -59,6 +71,7 @@ export function MetadataEditor({
 
   const handleUniversePrimary = (value: string) => {
     if (!localUniverse) return;
+    setPrevUniverseBeforePaint((prev) => prev ?? localUniverse);
     setLocalUniverse(paintPrimary(localUniverse, value));
   };
 
@@ -72,6 +85,7 @@ export function MetadataEditor({
 
   const handleThemePrimary = (value: string) => {
     if (!localTheme) return;
+    setPrevThemeBeforePaint((prev) => prev ?? localTheme);
     setLocalTheme(paintPrimary(localTheme, value, localUniverse));
   };
 
@@ -136,7 +150,7 @@ export function MetadataEditor({
               className={`editor-button ${activeSection === 'universe' ? 'primary' : ''}`}
               onClick={() => setActiveSection(activeSection === 'universe' ? null : 'universe')}
             >
-              🌌 Universum-Einstellungen
+              🌌 Universum-Einstellungen{universeDirty ? ' ●' : ''}
             </button>
           )}
           {theme && (
@@ -145,7 +159,7 @@ export function MetadataEditor({
               className={`editor-button ${activeSection === 'theme' ? 'primary' : ''}`}
               onClick={() => setActiveSection(activeSection === 'theme' ? null : 'theme')}
             >
-              🪐 Thema-Einstellungen
+              🪐 Thema-Einstellungen{themeDirty ? ' ●' : ''}
             </button>
           )}
           {chapter && (
@@ -154,7 +168,7 @@ export function MetadataEditor({
               className={`editor-button ${activeSection === 'chapter' ? 'primary' : ''}`}
               onClick={() => setActiveSection(activeSection === 'chapter' ? null : 'chapter')}
             >
-              🌙 Kapitel-Einstellungen
+              🌙 Kapitel-Einstellungen{chapterDirty ? ' ●' : ''}
             </button>
           )}
         </div>
@@ -252,14 +266,29 @@ export function MetadataEditor({
             </div>
 
             {onSaveUniverse && (
-              <button
-                type="button"
-                className="editor-button primary"
-                onClick={() => onSaveUniverse(localUniverse)}
-                style={{ marginTop: '1rem' }}
-              >
-                💾 Universum speichern
-              </button>
+              <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginTop: '1rem' }}>
+                <button
+                  type="button"
+                  className="editor-button primary"
+                  disabled={!universeDirty}
+                  onClick={() => onSaveUniverse(localUniverse)}
+                >
+                  {universeDirty ? '💾 Universum speichern' : '✅ Universum aktuell'}
+                </button>
+                {prevUniverseBeforePaint && (
+                  <button
+                    type="button"
+                    className="editor-button small"
+                    onClick={() => {
+                      setLocalUniverse(prevUniverseBeforePaint);
+                      setPrevUniverseBeforePaint(null);
+                    }}
+                    title="Auto-Harmonisierung rückgängig machen"
+                  >
+                    ↺ Farben zurücksetzen
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -340,14 +369,29 @@ export function MetadataEditor({
             />
 
             {onSaveTheme && (
-              <button
-                type="button"
-                className="editor-button primary"
-                onClick={() => onSaveTheme(localTheme)}
-                style={{ marginTop: '1rem' }}
-              >
-                💾 Thema speichern
-              </button>
+              <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginTop: '1rem' }}>
+                <button
+                  type="button"
+                  className="editor-button primary"
+                  disabled={!themeDirty}
+                  onClick={() => onSaveTheme(localTheme)}
+                >
+                  {themeDirty ? '💾 Thema speichern' : '✅ Thema aktuell'}
+                </button>
+                {prevThemeBeforePaint && (
+                  <button
+                    type="button"
+                    className="editor-button small"
+                    onClick={() => {
+                      setLocalTheme(prevThemeBeforePaint);
+                      setPrevThemeBeforePaint(null);
+                    }}
+                    title="Auto-Harmonisierung rückgängig machen"
+                  >
+                    ↺ Farben zurücksetzen
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -458,10 +502,11 @@ export function MetadataEditor({
               <button
                 type="button"
                 className="editor-button primary"
+                disabled={!chapterDirty}
                 onClick={() => onSaveChapter(chapter, localChapterConfig)}
                 style={{ marginTop: '1rem' }}
               >
-                💾 Kapitel speichern
+                {chapterDirty ? '💾 Kapitel speichern' : '✅ Kapitel aktuell'}
               </button>
             )}
           </div>

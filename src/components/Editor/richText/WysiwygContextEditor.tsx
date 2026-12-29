@@ -119,7 +119,7 @@ export function WysiwygContextEditor({
       ref={setRef}
       contentEditable={!collapsed}
       suppressContentEditableWarning
-      spellCheck={false}
+      spellCheck={true}
       className="editor-form-textarea editor-context-wysiwyg-root"
       onInput={handleInput}
       onPaste={handlePaste}

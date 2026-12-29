@@ -104,6 +104,8 @@ export function DetailView({
   /** Pending cursor restore after innerHTML reset triggered by Enter key. */
   const wysiwygPendingCursorRef = useRef<{ path: string; offset: number } | null>(null);
   const [activeContextRefKey, setActiveContextRefKey] = useState<string>('');
+  const [showMarkupHelp, setShowMarkupHelp] = useState(false);
+  const visualSectionRef = useRef<HTMLDivElement>(null);
 
   const isMobileDetail = useEditorMobile();
   const [mediaSectionOpen, setMediaSectionOpen] = useState(false);
@@ -566,6 +568,34 @@ export function DetailView({
         >
           {contextViewMode === 'raw' ? 'Raw' : 'WYSIWYG'}
         </button>
+        <button
+          className={`editor-button small ${showMarkupHelp ? 'primary' : ''}`}
+          type="button"
+          title="Markup-Spickzettel ein-/ausblenden"
+          aria-label="Markup-Spickzettel umschalten"
+          aria-expanded={showMarkupHelp}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setShowMarkupHelp((open) => !open)}
+          style={{ minWidth: 0, padding: '0.15rem 0.4rem', fontSize: '0.75rem' }}
+        >
+          ?
+        </button>
+        {showMarkupHelp && (
+          <div
+            style={{
+              width: '100%',
+              marginTop: '0.25rem',
+              padding: '0.4rem 0.5rem',
+              borderTop: '1px solid rgba(255,255,255,0.12)',
+              fontSize: '0.7rem',
+              lineHeight: 1.5,
+              color: 'rgba(255,255,255,0.82)',
+              fontFamily: 'monospace',
+            }}
+          >
+            <strong>**fett**</strong> · <em>*kursiv*</em> · {'{Lücke}'} · `Code` · ==Mark== · (Abk)[Tooltip] · [Chip] · # H1 · ## H2 · *+ Liste · *- Num. · \n Umbruch
+          </div>
+        )}
       </div>
       </div>
     );
@@ -1173,6 +1203,17 @@ export function DetailView({
     );
   };
 
+  useEffect(() => {
+    const onOpenVisual = () => {
+      setVisualSectionOpen(true);
+      requestAnimationFrame(() => {
+        visualSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    };
+    window.addEventListener('editor-open-visual', onOpenVisual);
+    return () => window.removeEventListener('editor-open-visual', onOpenVisual);
+  }, []);
+
   const handleContextFieldBlur = (refKey: string, event: React.FocusEvent<HTMLDivElement>) => {
     if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
     setActiveContextRefKey((current) => (current === refKey ? '' : current));
@@ -1303,7 +1344,7 @@ export function DetailView({
       {/* BASE ENTRY */}
       <div className="editor-detail-section" style={{ padding: '1rem' }}>
         <div className="editor-detail-section-title" style={{ fontSize: '1rem', marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <span>🎯 Base Entry</span>
+          <span>🎯 Basis-Eintrag</span>
           <button
             className={`editor-button small ${contextsExpanded ? 'primary' : ''}`}
             onClick={() => setContextsExpanded((prev) => !prev)}
@@ -1410,7 +1451,7 @@ export function DetailView({
       {/* CORRECT ENTRIES */}
       <div className="editor-detail-section" style={{ padding: '1rem' }}>
         <div style={{ marginBottom: '0.75rem' }}>
-          <span style={{ fontSize: '1rem', fontWeight: 600 }}>✅ Correct Entries ({localItem.correct.length})</span>
+          <span style={{ fontSize: '1rem', fontWeight: 600 }}>✅ Richtige Antworten ({localItem.correct.length})</span>
         </div>
         {localItem.correct.map((correct, index) => (
           <div
@@ -1773,7 +1814,7 @@ export function DetailView({
                   onClick={() => handleRemoveCorrect(index)}
                   style={{ padding: '0.5rem', minWidth: '70px', flexShrink: 0 }}
                 >
-                  Remove
+                  Entfernen
                 </button>
               )}
               </div>
@@ -1793,7 +1834,7 @@ export function DetailView({
       {/* DISTRACTOR ENTRIES */}
       <div className="editor-detail-section" style={{ padding: '1rem' }}>
         <div style={{ marginBottom: '0.75rem' }}>
-          <span style={{ fontSize: '1rem', fontWeight: 600 }}>❌ Distractor Entries ({localItem.distractors.length})</span>
+          <span style={{ fontSize: '1rem', fontWeight: 600 }}>❌ Ablenker ({localItem.distractors.length})</span>
         </div>
         {localItem.distractors.map((distractor, index) => (
           <div
@@ -2086,7 +2127,7 @@ export function DetailView({
                   onClick={() => handleRemoveDistractor(index)}
                   style={{ padding: '0.5rem', minWidth: '70px', flexShrink: 0 }}
                 >
-                  Remove
+                  Entfernen
                 </button>
               )}
               </div>
@@ -2264,7 +2305,7 @@ export function DetailView({
       />
 
       {/* VISUAL & SPAWN CONFIGURATION */}
-      <div className="editor-detail-section" style={{ padding: '1rem' }}>
+      <div ref={visualSectionRef} className="editor-detail-section" style={{ padding: '1rem' }}>
         <button
           type="button"
           className="editor-detail-mobile-collapse-toggle"

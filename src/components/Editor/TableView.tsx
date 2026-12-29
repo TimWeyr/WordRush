@@ -180,18 +180,26 @@ export function TableView({
   const filteredItems = useMemo(() => {
     let filtered = items;
     
-    // Apply search filter
+    // Apply search filter (inkl. Redirect, Source, Detail, Tags)
     if (debouncedQuery) {
       const query = debouncedQuery.toLowerCase();
-      filtered = items.filter(item => 
+      filtered = items.filter(item =>
         item.id.toLowerCase().includes(query) ||
         item.base.word?.toLowerCase().includes(query) ||
         item.base.context?.toLowerCase().includes(query) ||
-        item.correct.some(c => c.entry.word?.toLowerCase().includes(query) || (c.context ?? '').toLowerCase().includes(query)) ||
+        item.meta?.source?.toLowerCase().includes(query) ||
+        item.meta?.detail?.toLowerCase().includes(query) ||
+        (item.meta?.tags ?? []).some(t => t.toLowerCase().includes(query)) ||
+        item.correct.some(c =>
+          c.entry.word?.toLowerCase().includes(query)
+          || (c.context ?? '').toLowerCase().includes(query)
+          || (c.source ?? '').toLowerCase().includes(query)
+        ) ||
         item.distractors.some(d =>
           d.entry.word?.toLowerCase().includes(query)
           || (d.context ?? '').toLowerCase().includes(query)
           || (d.redirect ?? '').toLowerCase().includes(query)
+          || (d.source ?? '').toLowerCase().includes(query)
         )
       );
     }
@@ -620,10 +628,10 @@ export function TableView({
 
       if (failedCount === 0) {
         const message = [
-          updateCount > 0 ? `${updateCount} updated` : '',
-          createCount > 0 ? `${createCount} created` : ''
+          updateCount > 0 ? `${updateCount} aktualisiert` : '',
+          createCount > 0 ? `${createCount} erstellt` : ''
         ].filter(Boolean).join(', ');
-        showToast(`✅ ${message} successfully!`, 'success', 3000);
+        showToast(`✅ ${message}`, 'success', 3000);
         setShowTextParserModal(false);
         setEditingItem(undefined);
 
@@ -868,17 +876,64 @@ export function TableView({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const handleRemoveEntry = (itemId: string, kind: 'correct' | 'distractors', index: number, word: string) => {
+    const label = kind === 'correct' ? 'Antwort' : 'Ablenker';
+    showConfirm(
+      `${label} „${word || `#${index + 1}`}“ aus Runde ${itemId} entfernen?`,
+      () => {
+        remember(`${itemId} · ${label} entfernt`);
+        commitNow(
+          itemsRef.current.map((item) => {
+            if (item.id !== itemId) return item;
+            if (kind === 'correct') {
+              if (item.correct.length <= 1) return item;
+              return { ...item, correct: item.correct.filter((_, i) => i !== index) };
+            }
+            if (item.distractors.length <= 1) return item;
+            return { ...item, distractors: item.distractors.filter((_, i) => i !== index) };
+          }),
+        );
+      },
+      'Entfernen',
+      'Abbrechen',
+    );
+  };
+
   return (
     <div className="editor-table-container">
       <div className="editor-table-header">
         <div className="editor-table-controls" style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <input
-            type="text"
-            className="editor-table-search"
-            placeholder="🔍 Runden suchen..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flex: '1 1 220px', maxWidth: '380px' }}>
+            <input
+              type="text"
+              className="editor-table-search"
+              placeholder="🔍 Suchen (Wort, Kontext, Tag, Quelle)..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              style={{ width: '100%', paddingRight: searchQuery ? '2rem' : undefined }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Suche zurücksetzen"
+                title="Suche leeren"
+                style={{
+                  position: 'absolute',
+                  right: '0.45rem',
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'rgba(255, 255, 255, 0.7)',
+                  cursor: 'pointer',
+                  fontSize: '1rem',
+                  lineHeight: 1,
+                  padding: '0.2rem 0.35rem',
+                }}
+              >
+                ×
+              </button>
+            )}
+          </div>
           
           <select
             className="editor-table-sort"
@@ -918,7 +973,7 @@ export function TableView({
             }}
             title={viewMode === 'compact' ? 'Zur erweiterten Ansicht wechseln (ein Eintrag pro Zeile)' : 'Zur Kompaktansicht wechseln (alle Einträge in 3 Zeilen)'}
           >
-            <span>{viewMode === 'compact' ? '📋 Kompakt' : '📑 Erweitert'}</span>
+            <span>{viewMode === 'compact' ? '▦ Kompakt' : '☰ Erweitert'}</span>
             <input
               type="checkbox"
               checked={viewMode === 'expanded'}
@@ -1160,10 +1215,10 @@ export function TableView({
                         />
                       </td>
                       <td style={{ background: 'rgba(100, 100, 255, 0.08)', maxWidth: '180px' }}>
-                        {renderTextInput(item, 'base.word', item.base.word || '', 25)}
+                        {renderTextInput(item, 'base.word', item.base.word || '', 40)}
                       </td>
                       <td style={{ background: 'rgba(100, 100, 255, 0.08)', maxWidth: '200px' }}>
-                        {renderTextInput(item, 'base.context', item.base.context || '', 30)}
+                        {renderTextInput(item, 'base.context', item.base.context || '', MAX_CONTEXT_LENGTH)}
                       </td>
                       <td style={{ background: 'rgba(100, 100, 255, 0.08)', textAlign: 'center', fontSize: '0.85rem', padding: '0.3rem' }}>
                         {item.base.visual.variant === 'hexagon' && '⬡'}
@@ -1208,9 +1263,9 @@ export function TableView({
                               <span style={{ fontSize: '0.75rem', fontWeight: 600, opacity: 0.7, flexShrink: 0 }}>
                                 #{index + 1}
                               </span>
-                              {renderTextInput(item, `correct[${index}].entry.word`, correct.entry.word || '', 20)}
+                              {renderTextInput(item, `correct[${index}].entry.word`, correct.entry.word || '', 40)}
                               <span style={{ fontSize: '0.7rem', opacity: 0.5, flexShrink: 0 }}>→</span>
-                              {renderTextInput(item, `correct[${index}].context`, correct.context || '', 35)}
+                              {renderTextInput(item, `correct[${index}].context`, correct.context || '', MAX_CONTEXT_LENGTH)}
                             </div>
                           ))}
                           <button
@@ -1250,11 +1305,11 @@ export function TableView({
                               <span style={{ fontSize: '0.75rem', fontWeight: 600, opacity: 0.7, flexShrink: 0 }}>
                                 #{index + 1}
                               </span>
-                              {renderTextInput(item, `distractors[${index}].entry.word`, distractor.entry.word || '', 20)}
+                              {renderTextInput(item, `distractors[${index}].entry.word`, distractor.entry.word || '', 40)}
                               <span style={{ fontSize: '0.7rem', opacity: 0.5, flexShrink: 0 }}>↪</span>
-                              {renderTextInput(item, `distractors[${index}].redirect`, distractor.redirect || '', 18)}
+                              {renderTextInput(item, `distractors[${index}].redirect`, distractor.redirect || '', 30)}
                               <span style={{ fontSize: '0.7rem', opacity: 0.5, flexShrink: 0 }}>→</span>
-                              {renderTextInput(item, `distractors[${index}].context`, distractor.context || '', 35)}
+                              {renderTextInput(item, `distractors[${index}].context`, distractor.context || '', MAX_CONTEXT_LENGTH)}
                             </div>
                           ))}
                           <button
@@ -1315,10 +1370,10 @@ export function TableView({
                         🎯 Base
                       </td>
                       <td style={{ background: 'rgba(100, 100, 255, 0.08)', padding: '0.5rem' }}>
-                        {renderTextInput(item, 'base.word', item.base.word || '', 50)}
+                        {renderTextInput(item, 'base.word', item.base.word || '', 40)}
                       </td>
                       <td style={{ background: 'rgba(100, 100, 255, 0.08)', padding: '0.5rem' }}>
-                        {renderTextInput(item, 'base.context', item.base.context || '', 120)}
+                        {renderTextInput(item, 'base.context', item.base.context || '', MAX_CONTEXT_LENGTH)}
                       </td>
                     </tr>
                     
@@ -1342,13 +1397,26 @@ export function TableView({
                           />
                         </td>
                         <td style={{ background: 'rgba(76, 175, 80, 0.15)', fontWeight: 600, fontSize: '0.9rem', padding: '0.5rem' }}>
-                          ✅ C{index + 1}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.25rem' }}>
+                            <span>✅ C{index + 1}</span>
+                            {item.correct.length > 1 && (
+                              <button
+                                type="button"
+                                className="editor-tag-remove"
+                                onClick={() => handleRemoveEntry(item.id, 'correct', index, correct.entry.word || '')}
+                                title={`Antwort #${index + 1} entfernen`}
+                                aria-label={`Antwort #${index + 1} entfernen`}
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
                         </td>
                         <td style={{ background: 'rgba(76, 175, 80, 0.15)', padding: '0.5rem' }}>
-                          {renderTextInput(item, `correct[${index}].entry.word`, correct.entry.word || '', 50)}
+                          {renderTextInput(item, `correct[${index}].entry.word`, correct.entry.word || '', 40)}
                         </td>
                         <td style={{ background: 'rgba(76, 175, 80, 0.15)', padding: '0.5rem' }}>
-                          {renderTextInput(item, `correct[${index}].context`, correct.context || '', 120)}
+                          {renderTextInput(item, `correct[${index}].context`, correct.context || '', MAX_CONTEXT_LENGTH)}
                         </td>
                       </tr>
                     ))}
@@ -1388,23 +1456,36 @@ export function TableView({
                           />
                         </td>
                         <td style={{ background: 'rgba(244, 67, 54, 0.12)', fontWeight: 600, fontSize: '0.9rem', padding: '0.5rem' }}>
-                          ❌ D{index + 1}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.25rem' }}>
+                            <span>❌ D{index + 1}</span>
+                            {item.distractors.length > 1 && (
+                              <button
+                                type="button"
+                                className="editor-tag-remove"
+                                onClick={() => handleRemoveEntry(item.id, 'distractors', index, distractor.entry.word || '')}
+                                title={`Ablenker #${index + 1} entfernen`}
+                                aria-label={`Ablenker #${index + 1} entfernen`}
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
                         </td>
                         <td style={{ background: 'rgba(244, 67, 54, 0.12)', padding: '0.5rem' }}>
-                          {renderTextInput(item, `distractors[${index}].entry.word`, distractor.entry.word || '', 50)}
+                          {renderTextInput(item, `distractors[${index}].entry.word`, distractor.entry.word || '', 40)}
                         </td>
                         <td style={{ background: 'rgba(244, 67, 54, 0.12)', padding: '0.5rem' }}>
                           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'stretch', width: '100%' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', width: '180px', flexShrink: 0 }}>
                               <span style={{ fontSize: '0.8rem', opacity: 0.7, flexShrink: 0 }}>↪</span>
                               <div style={{ flex: '1 1 0%', minWidth: 0 }}>
-                                {renderTextInput(item, `distractors[${index}].redirect`, distractor.redirect || '', 40)}
+                                {renderTextInput(item, `distractors[${index}].redirect`, distractor.redirect || '', 30)}
                               </div>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flex: '1 1 0%', minWidth: 0 }}>
                               <span style={{ fontSize: '0.8rem', opacity: 0.7, flexShrink: 0 }}>→</span>
                               <div style={{ flex: '1 1 0%', minWidth: 0 }}>
-                                {renderTextInput(item, `distractors[${index}].context`, distractor.context || '', 120)}
+                                {renderTextInput(item, `distractors[${index}].context`, distractor.context || '', MAX_CONTEXT_LENGTH)}
                               </div>
                             </div>
                           </div>

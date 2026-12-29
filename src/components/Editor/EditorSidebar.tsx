@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useEffectEvent } from 'react';
+import { useState, useMemo, useEffect, useEffectEvent, useRef } from 'react';
 import type { Universe, Theme, Item, ChapterConfig } from '@/types/content.types';
 import { AddNewDialog } from './AddNewDialog';
 import { useToast } from '../Toast/ToastContainer';
@@ -61,6 +61,7 @@ export function EditorSidebar({
 
   // Auto-load all theme items when checkbox is enabled
   const [autoLoadThemeItems, setAutoLoadThemeItems] = useState(false);
+  const prevChapterBeforeAutoLoadRef = useRef<string>('');
 
   // Get themes from selected universe
   const themes = useMemo(() => {
@@ -315,15 +316,28 @@ export function EditorSidebar({
                     checked={autoLoadThemeItems}
                     onChange={(e) => {
                       const isChecked = e.target.checked;
-                      setAutoLoadThemeItems(isChecked);
                       if (isChecked) {
+                        prevChapterBeforeAutoLoadRef.current = selectedChapter;
+                        setAutoLoadThemeItems(true);
                         setSearchScope('theme');
+                      } else {
+                        setAutoLoadThemeItems(false);
+                        const prevChapter = prevChapterBeforeAutoLoadRef.current;
+                        if (prevChapter) {
+                          setSearchScope('chapter');
+                          onChapterChange(prevChapter);
+                        }
                       }
                     }}
                     style={{ marginRight: '0.5rem' }}
                   />
                   📥 Alle Themen-Runden in Tabelle laden
                 </label>
+                {autoLoadThemeItems && (
+                  <div style={{ fontSize: '0.72rem', opacity: 0.72, marginTop: '0.35rem', lineHeight: 1.35 }}>
+                    Themen-Gesamtansicht aktiv. Für „+ Neue Runde“, Validierung oder Spielvorschau ein einzelnes Kapitel wählen.
+                  </div>
+                )}
               </div>
             )}
           </>

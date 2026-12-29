@@ -1487,6 +1487,13 @@
   background: #0c1018;
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  transition: right 0.2s ease;
+}
+
+@media (min-width: 1025px) {
+  .editor-play-dock--shifted {
+    right: 324px;
+  }
 }
 .editor-play-dock-bar {
   display: flex;
@@ -1833,6 +1840,15 @@
   }
   .editor-key-hint {
     display: none;
+  }
+  .editor-game-toggle--compact .editor-game-toggle__btn {
+    padding: 6px 8px;
+    font-size: 0.72rem;
+    min-height: 32px;
+  }
+  .editor-table .editor-button.small {
+    min-height: 34px;
+    font-size: 0.85rem;
   }
 }
 

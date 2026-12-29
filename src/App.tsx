@@ -2,7 +2,8 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useNavigate, useSearchParams } from 'react-router-dom';
-import { AuthProvider } from './infra/auth/AuthContext';
+import { AuthProvider, useAuth } from './infra/auth/AuthContext';
+import { useRewardSync } from './infra/providers/rewardSync';
 import { ToastProvider } from './components/Toast/ToastContainer';
 import { GalaxyUniverseView } from './components/GalaxyUniverseView';
 import { GalaxyPlanetView } from './components/GalaxyPlanetView';
@@ -38,6 +39,8 @@ interface LoadedTheme {
 }
 
 function AppContent() {
+  const { user } = useAuth();
+  useRewardSync(user?.id);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const location = useMemo(

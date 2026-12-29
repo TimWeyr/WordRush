@@ -59,3 +59,12 @@ Ausführungsplan erneut prüfen.
 
 `npm test` prüft unter anderem die Tagesgrenzen, die Zustände und Einzelstarts.
 `npm run test:visual` prüft die Navigation mit isolierten Beispieldaten.
+
+## Belohnungen am Konto
+
+Tagesmissionen, besiegte Endgegner und die Auswahl im Hangar liegen im Browser und,
+mit Anmeldung, in `wordrush_rewards` und `wordrush_loadouts`. `rewardSync.ts` gleicht
+beide nach der Anmeldung, nach jeder Belohnung und bei wiederkehrendem Netz ab.
+Tage und Siege kommen nur hinzu. Bei der Auswahl gilt die neuere. Fehlen die Tabellen
+oder das Netz, bleibt alles auf dem Gerät und wird beim nächsten Abgleich übertragen.
+Gäste behalten ihre Belohnungen nur auf dem Gerät.

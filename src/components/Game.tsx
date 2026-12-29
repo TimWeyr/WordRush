@@ -12,6 +12,7 @@ import { saveFlightRecord } from '@/infra/providers/flightRecords';
 import type { FlightRecord } from '@/logic/flightOutcome';
 import { finishDaily } from '@/infra/providers/dailyMissions';
 import { getMerits } from '@/infra/providers/hangar';
+import { syncRewards } from '@/infra/providers/rewardSync';
 import { newParts } from '@/logic/hangar';
 import { seriesText } from '@/logic/dailyMission';
 import { saveBossWin } from '@/infra/providers/bossWins';
@@ -250,6 +251,7 @@ export const Game: React.FC<GameProps> = ({
     if (bossFight) saveBossWin(userId, universe.id, theme.id);
     const series = bossFight ? [] : [seriesText(finishDaily(userId))];
     const parts = newParts(before, getMerits(userId));
+    void syncRewards(userId);
     setReward([...series, ...(parts.length ? ['Neu im Hangar: ' + parts.join(' und ')] : [])].join(' · ') || undefined);
   }, [won, bossFight, userId, universe.id, theme.id]);
 

@@ -1,27 +1,29 @@
-const KEY = 'wf_boss_wins';
+import { readStore, writeStore } from './rewardStore';
 
-function read(): Record<string, string> {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved as Record<string, string> : {};
-  } catch {
-    return {};
-  }
-}
+const KEY = 'wf_boss_wins';
 const keyOf = (player: string | undefined, universe: string, theme: string) => JSON.stringify([player ?? null, universe, theme]);
 
-/** Beaten bosses live on this device, like the records. */
-export function saveBossWin(player: string | undefined, universe: string, theme: string): void {
-  const wins = read();
-  const key = keyOf(player, universe, theme);
-  if (wins[key]) return;
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ ...wins, [key]: new Date().toISOString() }));
-  } catch {
-    // A full storage only costs the badge.
-  }
+/** Beaten planets of a player. */
+export function winsOf(player?: string): [universe: string, theme: string][] {
+  return Object.keys(readStore(KEY)).flatMap(key => {
+    try {
+      const [owner, universe, theme] = JSON.parse(key) as [string | null, string, string];
+      return owner === (player ?? null) ? [[universe, theme] as [string, string]] : [];
+    } catch {
+      return [];
+    }
+  });
 }
+
+export function addWins(player: string | undefined, wins: readonly (readonly [string, string])[]): void {
+  const saved = readStore<string>(KEY);
+  const fresh = wins.map(([universe, theme]) => keyOf(player, universe, theme)).filter(key => !saved[key]);
+  const now = new Date().toISOString();
+  if (fresh.length) writeStore(KEY, { ...saved, ...Object.fromEntries(fresh.map(key => [key, now])) });
+}
+
+export const saveBossWin = (player: string | undefined, universe: string, theme: string): void =>
+  addWins(player, [[universe, theme]]);
 export const hasBossWin = (player: string | undefined, universe: string, theme: string): boolean =>
-  !!read()[keyOf(player, universe, theme)];
-export const countBossWins = (player?: string): number =>
-  Object.keys(read()).filter(key => key.startsWith(JSON.stringify([player ?? null]).slice(0, -1) + ',')).length;
+  !!readStore(KEY)[keyOf(player, universe, theme)];
+export const countBossWins = (player?: string): number => winsOf(player).length;

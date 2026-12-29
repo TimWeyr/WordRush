@@ -1,15 +1,17 @@
-import { useState } from 'react';
 import { getLoadout, getMerits, saveLoadout, type Loadout } from '@/infra/providers/hangar';
+import { useRewards } from '@/infra/providers/rewardStore';
+import { syncRewards } from '@/infra/providers/rewardSync';
 import { isUnlocked, LASERS, needText, shipPath, SHIPS } from '@/logic/hangar';
 import css from './Hangar.module.css';
 
 /** Ships and lasers earned by missions. A tap applies from the next flight on. */
 export function Hangar({ player }: { player?: string }) {
-  const [loadout, setLoadout] = useState<Loadout>(() => getLoadout(player));
+  useRewards();
+  const loadout = getLoadout(player);
   const merits = getMerits(player);
   const choose = (next: Loadout) => {
-    setLoadout(next);
     saveLoadout(player, next);
+    void syncRewards(player);
   };
 
   return <div className="settings-content">

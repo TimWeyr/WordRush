@@ -12,7 +12,7 @@ export class Laser extends GameObject {
   age: number;
   color: string;
 
-  constructor(position: Vector2, direction: Vector2, speed: number, color: string = '#4a90e2', readonly beam?: { endY: number; strength: number }) {
+  constructor(position: Vector2, direction: Vector2, speed: number, color: string = '#4a90e2', readonly beam?: { endX?: number; endY: number; strength: number }) {
     super(position, 5); // Small radius for laser
     
     this.direction = { ...direction };
@@ -27,6 +27,13 @@ export class Laser extends GameObject {
       this.velocity.x = (direction.x / length) * speed;
       this.velocity.y = (direction.y / length) * speed;
     }
+  }
+
+  /** The near end of a beam stays on the ship. A hit keeps its far end, a miss moves along with the ship. */
+  follow(ship: Vector2): void {
+    if (!this.beam) return;
+    this.position.x = ship.x;
+    this.position.y = ship.y;
   }
 
   update(deltaTime: number): void {
@@ -57,7 +64,7 @@ export class Laser extends GameObject {
       ctx.lineWidth = 2 + 5 * strength;
       ctx.beginPath();
       ctx.moveTo(this.position.x, this.position.y);
-      ctx.lineTo(this.position.x, this.beam.endY);
+      ctx.lineTo(this.beam.endX ?? this.position.x, this.beam.endY);
       ctx.stroke();
       ctx.shadowBlur = 0;
       ctx.strokeStyle = '#eaffff';

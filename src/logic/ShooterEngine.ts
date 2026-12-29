@@ -394,6 +394,10 @@ export class ShooterEngine {
          }));
       }
 
+      // The shot that ends the level fades out on the departing ship.
+      this.updateLasers(deltaTime);
+      this.lasers = this.lasers.filter(laser => laser.active);
+
       // Check if out of screen
       if (this.ship.position.y < -100) {
         this.finishRoundTransition();
@@ -430,9 +434,7 @@ export class ShooterEngine {
     }
     
     // Update lasers
-    for (const laser of this.lasers) {
-      laser.update(deltaTime);
-    }
+    this.updateLasers(deltaTime);
     
     // Update particles
     this.updateParticles(deltaTime);
@@ -468,6 +470,14 @@ export class ShooterEngine {
     }
   }
   
+  // The hit was settled when the beam was fired. Moving it never touches another word.
+  private updateLasers(deltaTime: number): void {
+    for (const laser of this.lasers) {
+      laser.follow(this.ship.position);
+      laser.update(deltaTime);
+    }
+  }
+
   private startRoundEndSequence(): void {
     this.roundCompleted = true;
     this.levelEndFlying = true;
@@ -1301,7 +1311,7 @@ export class ShooterEngine {
         obj.active && !this.isSettled(obj) && (!(obj instanceof DistractorObject) || !obj.isRedirected)));
       const strength = this.laserUpgrade.charge / LASER_THRESHOLD;
       this.lasers.push(new Laser(origin, { x: 0, y: -1 }, 0, beamColor(this.scene) ?? this.config.laserColor,
-        { endY: target?.y ?? 0, strength }));
+        { endX: target && origin.x, endY: target?.y ?? 0, strength }));
       this.ship.shoot();
       if (target?.target instanceof CorrectObject) this.handleCorrectShot(target.target);
       else if (target?.target instanceof DistractorObject) this.handleDistractorShot(target.target);

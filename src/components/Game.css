@@ -226,6 +226,17 @@ canvas.game-canvas {
 .flight-results .flight-review {font-size:14px; font-variant-numeric:tabular-nums; margin:8px 0 16px}
 .fr-score {font-size:clamp(30px,5vh,46px); font-weight:800; letter-spacing:-.03em; color:#aff4ff; text-shadow:0 0 26px #45c5ff50}
 .fr-score small {font-size:14px; letter-spacing:0}
+.flight-results h1 {font-size:15px;font-weight:600;color:#a9c8ea;margin:0}
+.fr-stars {display:flex;justify-content:center;align-items:end;gap:8px;margin:12px 0 4px}
+.fr-stars svg {width:44px;height:44px;fill:#1c2d50;stroke:#5876a6;stroke-width:1;stroke-linejoin:round}
+.fr-stars svg:nth-child(2) {width:56px;height:56px;margin-bottom:6px}
+.fr-stars .won {fill:#ffcf66;stroke:#ffe7ae;filter:drop-shadow(0 0 10px #ffc24d80)}
+.fr-headline {font-size:clamp(20px,3.2vh,26px);font-weight:750;color:#f3f8ff;margin:4px 0}
+.fr-record {margin:6px 0;font-size:13px;color:#b5cbe8}
+.fr-record.new {display:inline-block;padding:6px 14px;border-radius:20px;font-weight:700;color:#ffe3a6;background:#ffc24d1f;border:1px solid #ffcf6680}
+.fr-record span {font-weight:500;color:#cbb98f;margin-left:4px}
+.fr-words {display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;margin:10px 0;font-weight:650}
+.game-container .fr-toggle {border:0;background:none;box-shadow:none;color:#a9d8f5;padding:8px 12px;min-height:40px;font:600 13px system-ui,sans-serif;letter-spacing:0;text-transform:none;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
 .fr-parts,.fr-stats,.fr-tools {display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 14px}
 .fr-parts {color:#bacde9; font-size:12px; margin:4px 0 12px}
 .fr-stats {font-size:13px;font-weight:650;padding:9px 0;border-block:1px solid #cfe7ff21}
@@ -350,7 +361,7 @@ canvas.game-canvas {
 .fr-marks button.ok {font-size:13px}
 .fr-zoom button:enabled:hover,.fr-action.inspect {background:#68c3ff25}
 .fr-action.inspect {box-shadow:inset 3px 0 #92ddff}
-.fr-rail ~ .fr-scroll {max-height:clamp(112px,calc(100dvh - 505px),360px)}
+.fr-rail ~ .fr-scroll {max-height:clamp(112px,calc(100dvh - 620px),360px)}
 @media (max-width:440px),(max-height:700px) {
   .fr-zoom {gap:4px;font-size:11px}
   .fr-zoom button {flex-basis:26px;width:26px;min-height:31px}
@@ -362,6 +373,11 @@ canvas.game-canvas {
   .fr-stats {padding:6px 0}
 }
 @media (prefers-reduced-motion:no-preference) {
+  .fr-stars .won {animation:star-in .45s cubic-bezier(.2,1.5,.4,1) backwards}
+  .fr-stars .won:nth-child(1) {animation-delay:.3s}
+  .fr-stars .won:nth-child(2) {animation-delay:.5s}
+  .fr-stars .won:nth-child(3) {animation-delay:.7s}
+  @keyframes star-in {from {opacity:0;transform:scale(.2) rotate(-40deg)}}
   .live-track .complete {animation:round-lit .72s ease-out}
   .leg-dots i[class] {animation:mark-lit .28s ease-out}
   .leg-readout.full .leg-dots {animation:round-lit .7s ease-out}

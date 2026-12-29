@@ -102,7 +102,7 @@ if (scene === 'review') setTimeout(() => { document.body.dataset.ready = 'yes'; 
 const view = scene === 'review' ? <div className="game-container">
   <div className="game-over-overlay chapter-complete"><div className="game-over-content flight-results">
     <h1>Level abgeschlossen</h1>
-    <FlightReview score={1060} actions={[
+    <FlightReview score={1060} record={{ best:1060, previous:940, beaten:true }} actions={[
       { round:0, base:'burro', word:'Esel', event:'correct_shot', points:-200, context:'El burro no cabe en la nevera. – Der Esel passt nicht in den Kühlschrank.' },
       { round:0, base:'burro', word:'Butter', redirect:'mantequilla', event:'distractor_shot', points:100 },
       { round:0, base:'burro', word:'Pferd', redirect:'caballo', event:'distractor_hit_shield', points:0 },
@@ -111,7 +111,10 @@ const view = scene === 'review' ? <div className="game-container">
         event:'correct_collected' as const, points:290, speedBonus:90,
       })),
     ]} />
-    <button className="restart-button">Zur Übersicht</button>
+    <div className="chapter-complete-buttons">
+      {['Nächstes Kapitel →', 'Fehler trainieren · 1 Runde', 'Erneut spielen', 'Zur Übersicht'].map(label =>
+        <button key={label} className="restart-button">{label}</button>)}
+    </div>
   </div></div></div> : ['galaxy','settings','sliders','export','toasts'].includes(scene)
   ? <GalaxyUniverseView initialFocusedPlanetId="topic0" onStart={(_,theme,chapter,_mode,round,level) => {
     document.body.dataset.launch = JSON.stringify([theme.id, chapter, round, level]);

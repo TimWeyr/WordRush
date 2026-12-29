@@ -8,6 +8,8 @@ import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
 import { GameSession, type HudSnapshot, type TouchPoint } from '@/logic/GameSession';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
+import { saveFlightRecord } from '@/infra/providers/flightRecords';
+import type { FlightRecord } from '@/logic/flightOutcome';
 import { repeatRounds } from '@/logic/trainingMission';
 import { sortItems } from '@/utils/ItemSorter';
 import { FlightOptions } from './FlightOptions';
@@ -105,6 +107,8 @@ export const Game: React.FC<GameProps> = ({
     [rounds, userId]);
   const [repeat, setRepeat] = useState<Item[]>();
   const items = repeat ?? available;
+  const [flight, setFlight] = useState(0);
+  const [record, setRecord] = useState<FlightRecord>();
   const trainingKey = training?.join('\n');
   const [themeNamesCache, setThemeNamesCache] = useState<Map<string, string>>(new Map());
   const [chapterTitlesCache, setChapterTitlesCache] = useState<Map<string, string>>(new Map());
@@ -213,7 +217,21 @@ export const Game: React.FC<GameProps> = ({
       session.stop();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [loading, items, chapterId, mode, startItemId, learningManager, currentChapterIndex, totalChapters, userId, loadAllItems, repeat, trainingKey]);
+  }, [loading, items, chapterId, mode, startItemId, learningManager, currentChapterIndex, totalChapters, userId, loadAllItems, repeat, trainingKey, flight]);
+
+  // Only complete, comparable flights count. A repeat or an old link into the middle does not.
+  const comparable = !repeat && !trainingKey && (!startItemId || !!single);
+  useEffect(() => {
+    if (!hud.chapterComplete || !comparable) {
+      setRecord(undefined);
+      return;
+    }
+    const setup = hud.gameplay;
+    setRecord(saveFlightRecord([userId, universe.id, theme.id, loadAllItems ? chapterIds?.join() : chapterId,
+      single ? startItemId : undefined, levelFilter, mode, setup?.preset, setup?.maxCorrect, setup?.maxDistractors,
+    ], hud.finalScore));
+  // The final score arrives together with the end of the flight.
+  }, [hud.chapterComplete, comparable]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const setVH = () => {
@@ -314,6 +332,10 @@ export const Game: React.FC<GameProps> = ({
     <button className="restart-button" onClick={() => setRepeat(mistakes)}>
       Fehler trainieren · {mistakes.length} {mistakes.length === 1 ? 'Runde' : 'Runden'}
     </button>;
+  const againButton = <button className="restart-button" onClick={() => {
+    setRepeat(undefined);
+    setFlight(count => count + 1);
+  }}>Erneut spielen</button>;
 
   return (
     <div ref={gameRef} className={hud.contextEvent && !hud.paused && !hud.pausedByContext && !finished
@@ -340,9 +362,10 @@ export const Game: React.FC<GameProps> = ({
         <div className="game-over-overlay results-overlay">
           <div className="game-over-content flight-results">
             <h1>Flug beendet</h1>
-            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} />
+            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} finished={false} />
             <div className="chapter-complete-buttons">
               {repeatButton}
+              {againButton}
               <button className="restart-button" onClick={() => {
                 rememberSelection();
                 onExit();
@@ -363,7 +386,7 @@ export const Game: React.FC<GameProps> = ({
                 Kapitel {currentChapterIndex + 1} / {totalChapters}
               </div>
             )}
-            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} />
+            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} record={record} />
             <div className="chapter-complete-buttons">
               {onNextChapter && !loadAllItems && (
                 <button className="restart-button next-chapter-button" onClick={() => {
@@ -374,6 +397,7 @@ export const Game: React.FC<GameProps> = ({
                 </button>
               )}
               {repeatButton}
+              {againButton}
               <button className="restart-button" onClick={() => {
                 rememberSelection();
                 onExit();

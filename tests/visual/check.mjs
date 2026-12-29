@@ -107,7 +107,7 @@ try {
       const result = await send('Runtime.evaluate',{expression:"document.body?.dataset.ready === 'yes'"}).catch(()=>null);
       if (result?.result?.value === true) {ok=true;break;}
     }
-    const selector = ({review:'.flight-results .restart-button',galaxy:'.orbit-select',planet:'.galaxy-planet-canvas',dense:'.galaxy-planet-canvas',
+    const selector = ({review:'.flight-results .restart-button:last-child',galaxy:'.orbit-select',planet:'.galaxy-planet-canvas',dense:'.galaxy-planet-canvas',
       settings:'dialog[open] .settings-save',sliders:'.gameplay-settings .preset-buttons',export:'.export-info',
       launch:'.launch-button.primary',pause:'.pause-overlay .restart-button',
       toasts:'.toast-error',context:'.context-pause-content'})[view] ?? '.game-canvas';
@@ -129,6 +129,16 @@ try {
     await writeFile(join(dir,view+width+'.jpg'),data,'base64');
     const evaluate = async expression => (await send('Runtime.evaluate',{expression})).result.value;
     if (view === 'review') {
+      await evaluate("document.querySelector('.fr-toggle').click()");
+      await sleep(100);
+      const open = await evaluate(`(() => {
+        const list = document.querySelector('.fr-scroll').getBoundingClientRect();
+        return list.height > 60 && document.documentElement.scrollWidth <= innerWidth;
+      })()`);
+      console.log('VISUAL review details',width,open);
+      if (!open) failures++;
+      const shot = await send('Page.captureScreenshot',{format:'jpeg',quality:81});
+      await writeFile(join(dir,'details'+width+'.jpg'),shot.data,'base64');
       const filtered = await evaluate(`(() => {
         document.querySelector('.fr-tools button').click();
         return document.querySelectorAll('.fr-scroll details').length;

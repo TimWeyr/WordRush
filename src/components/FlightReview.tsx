@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { perfect, status, type Track } from '@/logic/flightTrack';
 import { Counter, Rail } from './FlightTrack';
 import type { FlightAction } from '@/logic/ShooterEngine';
+import { flightOutcome, type FlightRecord } from '@/logic/flightOutcome';
 
 const labels = {
   correct_collected: 'Eingesammelt',
@@ -19,7 +20,17 @@ const labels = {
 const signed = new Intl.NumberFormat('de-DE', { signDisplay: 'exceptZero' });
 const sum = (list: readonly FlightAction[]) => list.reduce((n, a) => n + a.points, 0);
 
-export function FlightReview({ actions, score, track }: { track?: Track; actions: readonly FlightAction[]; score: number }) {
+interface FlightReviewProps {
+  track?: Track;
+  actions: readonly FlightAction[];
+  score: number;
+  finished?: boolean;
+  record?: FlightRecord;
+}
+
+export function FlightReview({ actions, score, track, finished = true, record }: FlightReviewProps) {
+  const [detail, setDetail] = useState(false);
+  const outcome = flightOutcome(actions, finished);
   const [focus, setFocus] = useState(false);
   const [picked, setPicked] = useState<number>();
   const pending = useRef(0);
@@ -62,6 +73,7 @@ export function FlightReview({ actions, score, track }: { track?: Track; actions
     const group = groups.find(g => g.index === index);
     if (!group) return;
     if (focus && !group.revisit) setFocus(false);
+    setDetail(true);
     setPicked(index);
     cancelAnimationFrame(pending.current);
     pending.current = requestAnimationFrame(() => {
@@ -78,14 +90,31 @@ export function FlightReview({ actions, score, track }: { track?: Track; actions
   }
 
   return <section className="flight-review" aria-label="Flugauswertung">
+    {finished && <div className="fr-stars" role="img" aria-label={outcome.stars + ' von 3 Sternen'}>
+      {[1, 2, 3].map(n => <svg key={n} className={n <= outcome.stars ? 'won' : undefined} viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2.2l3 6.3 6.9.9-5 4.8 1.2 6.8-6.1-3.3L5.9 21l1.2-6.8-5-4.8 6.9-.9z"/></svg>)}
+    </div>}
+    <p className="fr-headline">{outcome.headline}</p>
     <div className="fr-score"><Counter value={score} /> <small>Punkte</small></div>
     {track && goal !== undefined && <div className="fr-goal">
       {speed > 0 && <>{track.points.toLocaleString('de-DE')} Basispunkte </>}von {goal.toLocaleString('de-DE')}
       {track.goal === undefined && ' · bis hier'}
       {done > 0 && <strong> ✦ {done} perfekt</strong>}
     </div>}
+    {record && (record.beaten
+      ? <p className="fr-record new">Neuer persönlicher Rekord! <span>Bisher {record.previous?.toLocaleString('de-DE')}</span></p>
+      : record.previous !== undefined && <p className="fr-record">Dein Rekord: {record.best.toLocaleString('de-DE')}</p>)}
+    {!!groups.length && <p className="fr-words">
+      <span className="ok">{outcome.perfect} {outcome.perfect === 1 ? 'Runde' : 'Runden'} fehlerfrei</span>
+      {outcome.repeat > 0 && <span className="miss">{outcome.repeat} zum Wiederholen</span>}
+    </p>}
     {track && leg && <div className="fr-rail">
       <Rail track={track} selected={leg.index} select={(i, step) => select(track.legs[i].index, step)} />
+    </div>}
+    {!!groups.length && <button className="fr-toggle" aria-expanded={detail} onClick={() => setDetail(!detail)}>
+      {detail ? 'Details ausblenden' : 'Details ansehen'}</button>}
+    <div className="fr-detail" hidden={!detail}>
+    {track && leg && <div className="fr-rail">
       <div className="fr-zoom">
         <button aria-label="Vorige Runde" disabled={leg === track.legs[0]}
           onClick={() => select(leg.index - 1)}>‹</button>
@@ -137,6 +166,7 @@ export function FlightReview({ actions, score, track }: { track?: Track; actions
           </div>)}
         </details>;
       })}
+    </div>
     </div>
   </section>;
 }

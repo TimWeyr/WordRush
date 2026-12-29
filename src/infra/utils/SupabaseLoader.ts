@@ -12,11 +12,16 @@ import type {
 } from '@/types/database.types';
 import { rowOrMissing, rowsOrError, type LoadResult } from '@/infra/content/loadResult';
 
-export type RoundWithItems = RoundRow & { chapters: { id: string } | null; items: ItemRow[] };
+export type RoundWithItems = RoundRow & { chapters: { id: string }; items: ItemRow[] };
 
-/** Chapters per request, and rounds per page. Keeps each query far below the 3 s limit for guests. */
-const CHAPTERS_PER_REQUEST = 15;
-const FREE_CHAPTERS_PER_REQUEST = 100;
+export interface ChapterKey { id: string; uuid: string }
+
+/**
+ * Chapters per request, and rounds per page. Guests get 3 s per query, and the database can be slow,
+ * so keep one request at roughly 200 rounds.
+ */
+const CHAPTERS_PER_REQUEST = 5;
+const FREE_CHAPTERS_PER_REQUEST = 20;
 const ROUNDS_PER_PAGE = 500;
 
 export class SupabaseLoader {
@@ -909,30 +914,35 @@ ORDER BY
    * Load rounds together with their items, many chapters per request.
    * Runs one request at a time and throws at the first error, so an overloaded database
    * sees one failing request (plus the retries of supabase-js) and not hundreds.
+   *
+   * Filter on rounds.chapter_uuid, never on the embedded chapter: PostgREST puts a LIMIT inside the
+   * embed, and Postgres then collects the items of every round in the table before it filters.
    */
-  async loadRoundsWithItems(chapterIds: string[], freeOnly = false): Promise<RoundWithItems[]> {
+  async loadRoundsWithItems(chapters: ChapterKey[], freeOnly = false): Promise<RoundWithItems[]> {
     const rounds: RoundWithItems[] = [];
     const size = freeOnly ? FREE_CHAPTERS_PER_REQUEST : CHAPTERS_PER_REQUEST;
-    for (let i = 0; i < chapterIds.length; i += size) {
-      const ids = chapterIds.slice(i, i + size);
+    for (let i = 0; i < chapters.length; i += size) {
+      const ids = new Map(chapters.slice(i, i + size).map(chapter => [chapter.uuid, chapter.id]));
       let after: string | undefined;
       do {
         let query = supabase
           .from('rounds')
-          .select('*, chapters!chapter_uuid!inner(id), items!items_round_uuid_fkey(*)')
-          .in('chapters.id', ids);
+          .select('*, items!items_round_uuid_fkey(*)')
+          .in('chapter_uuid', [...ids.keys()]);
         if (freeOnly) query = query.eq('free_tier', true);
         if (after) query = query.gt('uuid', after);
         const { data, error } = await query
           .order('uuid', { ascending: true })
           .order('collectionorder', { referencedTable: 'items', ascending: true })
           .limit(ROUNDS_PER_PAGE)
-          .returns<RoundWithItems[]>();
+          .returns<Omit<RoundWithItems, 'chapters'>[]>();
         if (error) {
           console.error('❌ [SupabaseLoader] Failed to load rounds:', error);
           throw new Error(error.message);
         }
-        rounds.push(...data);
+        for (const round of data) {
+          rounds.push({ ...round, chapters: { id: ids.get(round.chapter_uuid ?? '') ?? '' } });
+        }
         after = data.length === ROUNDS_PER_PAGE ? data[data.length - 1].uuid : undefined;
       } while (after);
     }

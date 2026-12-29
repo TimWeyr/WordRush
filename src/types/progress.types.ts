@@ -75,7 +75,8 @@ export interface GameplaySettings {
   spawnRate: number;          // 0-100 → maps to objects/second (0-5)
   maxCorrect: number;         // 1-10
   maxDistractors: number;     // 1-10
-  animationIntensity: number; // 0-10
+  animationIntensity: number; // Preset or legacy slider, 0-10
+  flightIntensity?: Partial<Record<'lernmodus' | 'shooter', number>>;
   
   // Context message settings (Master + Sub-toggles)
   feedbackMode?: 'flow' | 'slow' | 'pause';

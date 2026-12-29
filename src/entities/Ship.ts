@@ -2,6 +2,7 @@
 
 import { GameObject } from './GameObject';
 import type { Vector2, ShipConfig } from '@/types/game.types';
+import type { FlightMotion } from '@/effects/FlightMotion';
 import type { Renderer } from '@/core/Renderer';
 
 const DEFAULT_SHIP_SKIN = '/assets/ships/default_ship.svg';
@@ -175,7 +176,7 @@ export class Ship extends GameObject {
     }
   }
 
-  render(renderer: Renderer): void {
+  render(renderer: Renderer, motion?: FlightMotion): void {
     // Blink effect when damaged
     const isBlinking = this.damageBlink > 0 && Math.floor(this.damageBlink * 10) % 2 === 0;
     
@@ -197,6 +198,12 @@ export class Ship extends GameObject {
     // Get current sprite based on state, fallback to idle, then fallback to undefined
     const currentSprite = this.sprites[this.currentState] || this.sprites['idle'];
 
+    const hull = motion?.strength ? renderer.getContext() : undefined;
+    if (hull && motion) {
+      hull.save();
+      motion.alignHull(hull, renderPos);
+    }
+
     // Render ship skin if loaded
     if (this.shipSkinLoaded && currentSprite) {
       const size = this.radius * 2; // Size based on collision radius
@@ -213,6 +220,8 @@ export class Ship extends GameObject {
       renderer.renderCircle(renderPos, this.radius * 0.22, '#ffffff');
     }
     
+    hull?.restore();
+
     if (this.isShielded) {
       const ctx = renderer.getContext();
       ctx.save();

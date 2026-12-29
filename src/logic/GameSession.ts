@@ -1,8 +1,9 @@
-import { sceneFor, paintAtmosphere, type Scene } from '@/effects/FlightStyle';
+import { FlightMotion } from '@/effects/FlightMotion';
+import { beamColor, sceneFor, paintAtmosphere, type Scene } from '@/effects/FlightStyle';
 import { makeNotice, wordSpeed, type FlightNotice } from './flightFeedback';
 import type { GameplaySettings } from '@/types/progress.types';
 import { rememberFlight } from './orbitProgress';
-import { advance, remainingGoals, startLeg, type Track } from './flightTrack';
+import { advance, status, remainingGoals, startLeg, type Track } from './flightTrack';
 import { AnswerHistory } from '@/infra/providers/AnswerHistory';
 import { GameLoop } from '@/core/GameLoop';
 import { Renderer } from '@/core/Renderer';
@@ -10,10 +11,10 @@ import { ShooterEngine, type FlightAction } from '@/logic/ShooterEngine';
 import { LearningStateManager } from '@/logic/LearningStateManager';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { Starfield } from '@/effects/Starfield';
-import { paintSpace, reducedMotion } from '@/effects/DeepSpace';
+import { paintSpace } from '@/effects/DeepSpace';
 import { WordLayer } from '@/core/WordLayer';
 import { recordsForRound } from '@/logic/learningRules';
-import { mapAnimationIntensity, mapObjectSpeed, mapSpawnRate, getHealthForPreset } from '@/config/gameplayPresets';
+import { flightLevel, mapObjectSpeed, mapSpawnRate, getHealthForPreset } from '@/config/gameplayPresets';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { ContextEventData, GameMode, Vector2 } from '@/types/game.types';
 import { syncCanvasCssSize } from '@/core/canvasSurface';
@@ -112,11 +113,17 @@ export class GameSession {
   private noticeMs = 0;
   private sinceSlowMs = Infinity;
   private pendingRound?: number;
-  private parallax = 0;
+  private readonly motion = new FlightMotion();
+  private motionPreference?: MediaQueryList;
+  private refreshMotion = (): void => {
+    const settings = this.hud.gameplay;
+    const level = settings && !this.motionPreference?.matches ? flightLevel(settings, this.options.mode) : 0;
+    this.motion.setLevel(level);
+    if (!level) this.sweep = 0;
+  };
   private scene?: Scene;
   private sweep = 0;
   private perfectSweep = false;
-  private animationSpeed = 1;
   private mouse: Vector2 | null = null;
   private touch: Vector2 | null = null;
   private touchOffset: Vector2 | null = null;
@@ -163,6 +170,7 @@ export class GameSession {
         rounds, wholePlanet, origin: this.returnOrigin });
     }
     this.stopped = true;
+    this.motionPreference?.removeEventListener?.('change', this.refreshMotion);
     this.history.stop();
     this.loop?.stop();
     void this.engine?.flushEventsPublic();
@@ -175,7 +183,7 @@ export class GameSession {
     renderer.resize(width, height);
     this.engine?.resize(width, height);
     this.starfield?.resize(width, height);
-
+    this.motion.resize();
   }
 
   setMouse(x: number, y: number): void {
@@ -266,9 +274,20 @@ export class GameSession {
     this.configureFeedback(gameplay);
     if (!this.hud.pausedByContext) this.dismissContext();
     else this.emit();
+    this.persistGameplay(gameplay);
+  }
+
+  setFlightOptions(gameplay: GameplaySettings): void {
+    this.hud.gameplay = gameplay;
+    this.refreshMotion();
+    this.emit();
+    this.persistGameplay(gameplay);
+  }
+
+  private persistGameplay(gameplay: GameplaySettings): void {
     void localProgressProvider.getUISettings().then(settings =>
       localProgressProvider.saveUISettings({ ...settings, gameplaySettings: gameplay })
-    ).catch(error => console.warn('Hinweise konnten nicht gespeichert werden.', error));
+    ).catch(error => console.warn('Spieleinstellungen konnten nicht gespeichert werden.', error));
   }
 
   private configureFeedback(gameplay: GameplaySettings): void {
@@ -296,16 +315,13 @@ export class GameSession {
     if (this.stopped) return;
     const objectSpeedMultiplier = mapObjectSpeed(gameplay.objectSpeed);
     const objectsPerSecond = mapSpawnRate(gameplay.spawnRate);
-    this.animationSpeed = mapAnimationIntensity(gameplay.animationIntensity);
     const health = getHealthForPreset(gameplay.preset);
 
     syncCanvasCssSize(canvas);
 
     const renderer = new Renderer(canvas);
     this.renderer = renderer;
-    if (reducedMotion()) this.animationSpeed = 0;
-    this.starfield = new Starfield(canvas.width, canvas.height, 85);
-
+    this.starfield = new Starfield(canvas.width, canvas.height);
 
     const { universe, theme } = this.options;
     const laserColor = theme.laserColor || universe.laserColor || '#4a90e2';
@@ -341,6 +357,7 @@ export class GameSession {
     rememberFlight(undefined);
     engine.onAction = action => {
       if (!this.hud.track || this.stopped) return;
+      if (status(action.event) === 'ok') this.motion.hit();
       this.hud.track = advance(this.hud.track, action);
       this.emit();
     };
@@ -352,6 +369,9 @@ export class GameSession {
     engine.setOnPauseRequest(() => undefined);
     this.engine = engine;
     this.configureFeedback(gameplay);
+    this.motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    this.motionPreference?.addEventListener?.('change', this.refreshMotion);
+    this.refreshMotion();
     this.hud.maxHealth = health;
     this.onHealth(health);
     if (this.stopped) return;
@@ -396,14 +416,10 @@ export class GameSession {
       engine.updateParticles(deltaTime);
     }
 
-    this.parallax += deltaTime * this.animationSpeed;
     this.sweep = Math.max(0, this.sweep - deltaTime * 2.2);
-    const anim = this.animationSpeed;
-    if (this.starfield && anim > 0) {
-      this.starfield.setSpeedMultiplier((0.10 + Math.min(0.12, Math.max(0, this.hud.score) / 60000)) * anim);
-      this.starfield.update(deltaTime);
-    }
-
+    const ship = engine.getShip();
+    const width = this.renderer?.getWidth() ?? 0;
+    this.motion.update(deltaTime, ship.position.x, width, this.hud.streak, ship.isBoosting);
   }
 
   private render(): void {
@@ -416,10 +432,17 @@ export class GameSession {
     const background = theme.chapters?.[actualChapterId]?.backgroundGradient
       || theme.backgroundGradient
       || universe.backgroundGradient;
-    paintSpace(renderer.getContext(), universe.id, background?.[0] || theme.colorPrimary, this.parallax);
-    if (this.scene) paintAtmosphere(renderer.getContext(), this.scene, this.parallax, engine.getShip().position);
+    const accent = beamColor(this.scene) || theme.colorAccent || universe.colorAccent || '#8edfff';
+    const { time, pan, strength } = this.motion;
+    paintSpace(renderer.getContext(), universe.id, background?.[0] || theme.colorPrimary, time, pan);
+    if (this.scene) paintAtmosphere(renderer.getContext(), this.scene, time, pan);
     renderer.setBackgroundColor('#070d20');
-    this.starfield?.render(renderer);
+    this.starfield?.render(renderer, this.motion, accent);
+    const ship = engine.getShip();
+    // Exhaust stays behind the base word and every falling answer.
+    if (ship.isAlive() && ship.damageBlink <= 0) {
+      this.motion.paintThrust(renderer.getContext(), ship.position, ship.radius, accent);
+    }
     engine.getBase().render(renderer);
     if (this.sweep > 0) {
       const ctx = renderer.getContext();
@@ -428,7 +451,7 @@ export class GameSession {
       const light = this.perfectSweep ? '#78ffdc' : '#9bccff';
       const x = width * (0.1 + 0.8 * t);
       ctx.save();
-      ctx.globalAlpha = Math.sin(t * Math.PI);
+      ctx.globalAlpha = Math.sin(t * Math.PI) * strength;
       const pulse = ctx.createLinearGradient(x - 64, 0, x + 24, 0);
       pulse.addColorStop(0, 'transparent');
       pulse.addColorStop(0.75, light);
@@ -449,11 +472,10 @@ export class GameSession {
     for (const obj of engine.getObjects()) obj.render(renderer, words);
     for (const laser of engine.getLasers()) laser.render(renderer);
     for (const particle of engine.getParticles()) {
-      if (this.animationSpeed > 0 || particle.text) particle.render(renderer);
+      if (strength > 0 || particle.text) particle.render(renderer);
     }
-    engine.getShip().render(renderer);
+    ship.render(renderer, this.motion);
     const laser = engine.getLaserCharge();
-    const ship = engine.getShip();
     const ctx = renderer.getContext();
     const x = ship.position.x;
     const y = ship.position.y - ship.radius - 8;
@@ -484,7 +506,7 @@ export class GameSession {
     }
     const item = items[index];
     const learningState = this.options.learningManager.getState(item.id);
-    this.sweep = this.animationSpeed > 0 ? 1 : 0;
+    this.sweep = this.motion.strength > 0 ? 1 : 0;
     const { theme } = this.options;
     this.scene = sceneFor(item, theme.chapters?.[item.chapter], theme.particleEffect);
     engine.loadRound(item, learningState, index === items.length - 1, index, this.scene);
@@ -513,6 +535,7 @@ export class GameSession {
       levelsTotal: this.options.items.length,
       score: engine.getSessionScore(),
     });
+    this.motion.nextRound(perfect);
     this.perfectSweep = perfect;
     const nextIndex = this.hud.currentItemIndex + 1;
     this.hud.roundTransition = true;

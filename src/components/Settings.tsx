@@ -9,6 +9,7 @@ import { useLocalToast } from './Toast/useLocalToast';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import type { UISettings, GameplaySettings, GameplayPreset } from '@/types/progress.types';
 import { getCurrentPdfSelection } from '@/utils/pdfSelection';
+import { FlightOptions } from './FlightOptions';
 import { FeedbackOptions } from './FeedbackOptions';
 import { GAMEPLAY_PRESETS, DEFAULT_GAMEPLAY_SETTINGS } from '@/config/gameplayPresets';
 import './Settings.css';
@@ -443,26 +444,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose:
               )}
             </div>
 
-            <div className="settings-group">
-              <label htmlFor="opt-animationIntensity">Animationen<output>{gameplaySettings.animationIntensity}</output></label>
-              <div className="slider-container">
-                <input
-                  id="opt-animationIntensity" type="range"
-                  min="0"
-                  max="10"
-                  value={gameplaySettings.animationIntensity}
-                  onChange={(e) => handleSliderChange('animationIntensity', parseInt(e.target.value))}
-                  className="gameplay-slider animation-slider"
-                />
-                <div className="slider-labels">
-                  <span>0 (Aus)</span>
-                  <span>5</span>
-                  <span>10 (Max)</span>
-                </div>
-              </div>
-              <small className="slider-hint">Bestimmt, wie stark sich der Hintergrund bewegt.</small>
-            </div>
-
+            <FlightOptions settings={gameplaySettings} onChange={setGameplaySettings} />
             <FeedbackOptions settings={gameplaySettings} onChange={setGameplaySettings} />
           </div>
         )}

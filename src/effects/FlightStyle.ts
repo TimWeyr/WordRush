@@ -22,7 +22,7 @@ export function beamColor(scene?: Scene): string | undefined {
 
 /** One dim, cached cloud layer, independent from the aim and collision coordinates. */
 const layers = new WeakMap<HTMLCanvasElement, { scene: Scene; layer: HTMLCanvasElement }>();
-export function paintAtmosphere(ctx: CanvasRenderingContext2D, scene: Scene, time: number, ship: Vector2): void {
+export function paintAtmosphere(ctx: CanvasRenderingContext2D, scene: Scene, time: number, pan: number): void {
   const { width, height } = ctx.canvas;
   if (!width || !height) return;
   let cache = layers.get(ctx.canvas);
@@ -48,27 +48,11 @@ export function paintAtmosphere(ctx: CanvasRenderingContext2D, scene: Scene, tim
     layers.set(ctx.canvas, cache);
   }
   ctx.save();
-  const drift = time > 0 ? Math.sin(time * .21) * .049 - (ship.x / width - .5) * .046 : 0;
+  const drift = time > 0 ? Math.sin(time * .21) * .049 - pan * .023 : 0;
   ctx.globalCompositeOperation = 'screen';
   ctx.globalAlpha = .47;
   ctx.drawImage(cache.layer, width * (drift - .08), height * (-.09 + .078 * Math.sin(time * .15)),
     width * 1.16, height * 1.18);
-  const phase = (time + 6.8) % 9;
-  if (time > 0 && phase < .86) {
-    const progress = phase / .86;
-    const x = width * (1.05 - 1.2 * progress), y = height * (.08 + .32 * progress);
-    const length = Math.min(154, width * .27);
-    const gradient = ctx.createLinearGradient(x, y, x + length, y - length / 2);
-    gradient.addColorStop(0, '#f4ffff');
-    gradient.addColorStop(1, styles[scene].color + '00');
-    ctx.globalAlpha = .78 * Math.sin(progress * Math.PI);
-    ctx.strokeStyle = gradient;
-    ctx.lineWidth = 1.7;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + length, y - length / 2);
-    ctx.stroke();
-  }
   ctx.restore();
 }
 

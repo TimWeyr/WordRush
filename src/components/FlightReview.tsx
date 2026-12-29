@@ -1,6 +1,8 @@
 import { plainContext } from '@/logic/flightFeedback';
 import { useEffect, useRef, useState } from 'react';
 import { perfect, status, type Track } from '@/logic/flightTrack';
+import { Constellation } from './Constellation';
+import type { SkyMoon } from '@/logic/wordColor';
 import { Counter, Rail } from './FlightTrack';
 import type { FlightAction } from '@/logic/ShooterEngine';
 import { flightOutcome, type FlightRecord } from '@/logic/flightOutcome';
@@ -28,9 +30,10 @@ interface FlightReviewProps {
   record?: FlightRecord;
   headline?: string;
   reward?: string;
+  sky?: readonly SkyMoon[];
 }
 
-export function FlightReview({ actions, score, track, finished = true, record, headline, reward }: FlightReviewProps) {
+export function FlightReview({ actions, score, track, finished = true, record, headline, reward, sky = [] }: FlightReviewProps) {
   const [detail, setDetail] = useState(false);
   const outcome = flightOutcome(actions, finished);
   const [focus, setFocus] = useState(false);
@@ -111,12 +114,14 @@ export function FlightReview({ actions, score, track, finished = true, record, h
       <span className="ok">{outcome.perfect} {outcome.perfect === 1 ? 'Runde' : 'Runden'} fehlerfrei</span>
       {outcome.repeat > 0 && <span className="miss">{outcome.repeat} zum Wiederholen</span>}
     </p>}
+    <Constellation moons={sky} />
     {track && leg && <div className="fr-rail">
       <Rail track={track} selected={leg.index} select={(i, step) => select(track.legs[i].index, step)} />
     </div>}
     {!!groups.length && <button className="fr-toggle" aria-expanded={detail} onClick={() => setDetail(!detail)}>
       {detail ? 'Details ausblenden' : 'Details ansehen'}</button>}
     <div className="fr-detail" hidden={!detail}>
+    <Constellation moons={sky} inDetails />
     {track && leg && <div className="fr-rail">
       <div className="fr-zoom">
         <button aria-label="Vorige Runde" disabled={leg === track.legs[0]}

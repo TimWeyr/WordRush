@@ -42,6 +42,9 @@ This document provides guidance for AI development assistants, automated scripts
 - `src/infra/utils/DBToItemTransformer.ts` - Transforms DB rows (incl. JOIN on chapters) into Item objects
 - `src/components/Editor/` - Visual editor at `/editor`
 
+**Word colors:**
+- `docs/WORTFARBEN.md` - When to fill `items.color`; it only counts in rounds tagged `eigenfarbe`
+
 **Auth:**
 - `src/infra/auth/AuthContext.tsx` - Session handling (getSession + onAuthStateChange)
 - `src/components/Auth/ProtectedRoute.tsx` - Editor gate: requires verified email (client-side only)

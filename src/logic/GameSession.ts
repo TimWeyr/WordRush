@@ -16,6 +16,8 @@ import { paintSpace } from '@/effects/DeepSpace';
 import { WordLayer } from '@/core/WordLayer';
 import { Boss } from '@/effects/Boss';
 import { flightLook } from '@/infra/providers/hangar';
+import { collectStars } from '@/infra/providers/starStore';
+import { moonColors, type SkyMoon } from '@/logic/wordColor';
 import { Speaker } from '@/infra/speech';
 import { bossHealth } from '@/logic/missions';
 import { recordsForRound } from '@/logic/learningRules';
@@ -47,6 +49,8 @@ export interface HudSnapshot {
   finalScore: number;
   track?: Track;
   review?: readonly FlightAction[];
+  /** The player's stars on the moons of this flight. */
+  sky?: SkyMoon[];
   paused: boolean;
   pausedByContext: boolean;
   bossDefeated?: boolean;
@@ -72,6 +76,8 @@ export interface GameSessionOptions {
   currentChapterIndex: number;
   totalChapters: number;
   wholePlanet?: boolean;
+  /** The planets of a flight across several ones. */
+  planets?: ReadonlyMap<string, Theme>;
   /** A training mission or a repeat of mistakes. Not a run through the chapter. */
   training?: boolean;
   /** Fight the planet's boss: every right decision hits it. */
@@ -172,7 +178,21 @@ export class GameSession {
     return this.starting;
   }
 
+  private planet(id: string): Theme | undefined {
+    const { theme, planets } = this.options;
+    return planets?.get(id) ?? (id === theme.id ? theme : undefined);
+  }
+
+  /** Once per flight, also when the player leaves early. */
+  private keepStars(): void {
+    if (this.hud.sky || !this.engine) return;
+    const { theme, planets, universe, userId } = this.options;
+    this.hud.sky = collectStars(userId, universe.id, this.engine.flightActions,
+      new Map([[theme.id, theme], ...(planets ?? [])]));
+  }
+
   stop(): void {
+    this.keepStars();
     const track = this.hud.track;
     if (!this.stopped && track) {
       const { universe, userId, items, theme, wholePlanet } = this.options;
@@ -533,6 +553,7 @@ export class GameSession {
       this.hud.bossDefeated = this.boss?.defeated;
       this.hud.finalScore = engine.getSessionScore();
       this.hud.review = engine.flightActions;
+      this.keepStars();
       this.hud.chapterComplete = true;
       this.emit();
       this.loop?.stop();
@@ -543,7 +564,8 @@ export class GameSession {
     this.sweep = this.motion.strength > 0 ? 1 : 0;
     const { theme } = this.options;
     this.scene = sceneFor(item, theme.chapters?.[item.chapter], theme.particleEffect);
-    engine.loadRound(item, learningState, index === items.length - 1, index, this.scene);
+    engine.loadRound(item, learningState, index === items.length - 1, index, this.scene,
+      moonColors(this.planet(item.theme)?.chapters ?? {}).get(item.chapter));
     this.announce(item);
     if (this.hud.track) {
       this.hud.track = startLeg(this.hud.track, index, engine.getSpawnSchedule().length,
@@ -616,6 +638,7 @@ export class GameSession {
     this.speaker?.stop();
     this.hud.finalScore = this.hud.score;
     this.hud.review = this.engine?.flightActions;
+    this.keepStars();
     this.hud.gameOver = true;
     this.emit();
     this.loop?.stop();

@@ -130,7 +130,8 @@ export function renderPlanet(
 export function renderMoon(
   moon: MoonLayout,
   context: RenderContext,
-  progress?: Counts
+  progress?: Counts,
+  color = '#88b2f3'
 ): void {
   const { renderer, camera, hoveredElement, selectedElement } = context;
   const ctx = renderer.getContext();
@@ -144,8 +145,7 @@ export function renderMoon(
   
   ctx.save();
   
-  paintWorld(ctx, screenPos.x, screenPos.y, radius, moon.chapterId,
-    moon.chapter?.backgroundGradient?.[0] || '#88b2f3', true);
+  paintWorld(ctx, screenPos.x, screenPos.y, radius, moon.chapterId, color, true);
   
   // Render selection ring
   if (isSelected) {

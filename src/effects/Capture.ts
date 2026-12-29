@@ -5,8 +5,8 @@ import { Particle } from '@/entities/Particle';
 
 // The live ship position is read only. The removed word never re-enters collision detection.
 export class Capture extends Particle {
-  constructor(position: Vector2, private readonly target: Vector2, private readonly word: string) {
-    super({ position, velocity: { x: 0, y: 0 }, color: '#b5fff2', size: 1, lifetime: 0.26 });
+  constructor(position: Vector2, private readonly target: Vector2, private readonly word: string, color = '#b5fff2') {
+    super({ position, velocity: { x: 0, y: 0 }, color, size: 1, lifetime: 0.26 });
   }
 
   render(renderer: Renderer) {
@@ -19,7 +19,7 @@ export class Capture extends Particle {
     ctx.translate(x, y);
     ctx.globalAlpha = 1 - t;
     ctx.fillStyle = this.color;
-    ctx.shadowColor = '#49f3dc';
+    ctx.shadowColor = this.word ? '#49f3dc' : this.color;
     ctx.shadowBlur = 6 * surfaceRatio(ctx.canvas);
     for (let i = 0; i < 10; i++) {
       const angle = i * Math.PI / 5 + t;

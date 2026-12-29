@@ -19,7 +19,7 @@ import { GameLoop } from '@/core/GameLoop';
 import { paintWorld } from '@/effects/Worlds';
 import { paintSpace, reducedMotion } from '@/effects/DeepSpace';
 import { Renderer } from '@/core/Renderer';
-import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
+import { clientToCanvas, watchCanvasCssSize, syncCanvasCssSize, surfaceSize } from '@/core/canvasSurface';
 import { GalaxyCamera } from '@/logic/GalaxyCamera';
 import { calculateMoonPositionsAdaptive, calculateItemPositions, calculateLevelRings, type PlanetLayout, type MoonLayout, type ItemLayout, type LevelRingLayout } from '@/logic/GalaxyLayout';
 import { renderMoon, renderMoonLabel, renderItemParticle, renderLevelRing, renderConnectionLines, renderProgressArc, type RenderContext } from './GalaxyRenderer';
@@ -318,17 +318,15 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     if (!canvasRef.current) return;
     
     const canvas = canvasRef.current;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width;
-    canvas.height = rect.height;
+    const { width, height } = syncCanvasCssSize(canvas);
     
     const newRenderer = new Renderer(canvas);
     setRenderer(newRenderer);
     
-    const newCamera = new GalaxyCamera(canvas.width, canvas.height);
+    const newCamera = new GalaxyCamera(width, height);
     setCamera(newCamera);
     
-    console.log(`🎨 Planet View Canvas initialized: ${canvas.width}x${canvas.height}`);
+    console.log(`🎨 Planet View Canvas initialized: ${width}x${height}`);
   }, []);
 
   useEffect(() => {
@@ -372,7 +370,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   const calculateLayouts = useCallback(() => {
     if (!renderer || !camera) return;
     
-    const canvas = renderer.getContext().canvas;
+    const canvas = surfaceSize(renderer.getContext().canvas);
     const centerX = canvas.width / 2;
     const centerY = canvas.height / 2;
     
@@ -470,7 +468,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     if (!event.wholePlanet && chapters.size === 1 && moon) {
       const visited = new Set(rounds.map(r => r.id));
       const targets = items.get(moon.id)?.filter(i => visited.has(i.itemId)) ?? [];
-      const canvas = renderer.getContext().canvas;
+      const canvas = surfaceSize(renderer.getContext().canvas);
       const radius = Math.max(65, ...targets.map(t => Math.hypot(t.x - moon.x, t.y - moon.y)));
       const zoom = Math.min(3.2, (canvas.width - 44) / (2 * radius), (canvas.height - 155) / (2 * radius));
       fitOverview.current = null;

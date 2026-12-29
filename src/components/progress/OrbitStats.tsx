@@ -1,3 +1,4 @@
+import { sizeSurface } from '@/core/canvasSurface';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { paintSpace, reducedMotion } from '@/effects/DeepSpace';
 import { paintWorld } from '@/effects/Worlds';
@@ -19,8 +20,8 @@ function Space({world}: {world: Universe}) {
   useEffect(() => {
     const canvas = ref.current!;
     const draw = () => {
-      canvas.width = canvas.clientWidth;
-      canvas.height = canvas.clientHeight;
+      if (!canvas.clientWidth || !canvas.clientHeight) return;
+      sizeSurface(canvas, canvas.clientWidth, canvas.clientHeight);
       paintSpace(canvas.getContext('2d')!, world.id, '#7753b9');
     };
     const observer = new ResizeObserver(draw);
@@ -38,6 +39,7 @@ function Body({id, color, moon, origin, leaving}: {
   useLayoutEffect(() => {
     const canvas = ref.current!;
     const ctx = canvas.getContext('2d')!;
+    sizeSurface(canvas, 240, 180);
     ctx.clearRect(0,0,240,180);
     paintWorld(ctx,120,90,moon ? 70 : 76,id,color,moon);
     if (reducedMotion()) return;

@@ -1,3 +1,4 @@
+import { surfaceSize, surfaceRatio } from '@/core/canvasSurface';
 import type { Vector2 } from '@/types/game.types';
 import type { Renderer } from '@/core/Renderer';
 import { Particle } from '@/entities/Particle';
@@ -19,7 +20,7 @@ export class Capture extends Particle {
     ctx.globalAlpha = 1 - t;
     ctx.fillStyle = this.color;
     ctx.shadowColor = '#49f3dc';
-    ctx.shadowBlur = 6;
+    ctx.shadowBlur = 6 * surfaceRatio(ctx.canvas);
     for (let i = 0; i < 10; i++) {
       const angle = i * Math.PI / 5 + t;
       const r = 18 + k * (32 + (i % 3) * 7);
@@ -29,7 +30,7 @@ export class Capture extends Particle {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '600 17px system-ui, sans-serif';
-    ctx.fillText(this.word, 0, 0, ctx.canvas.width * 0.9);
+    ctx.fillText(this.word, 0, 0, surfaceSize(ctx.canvas).width * 0.9);
     ctx.restore();
   }
 }

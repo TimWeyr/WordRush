@@ -1,3 +1,4 @@
+import { surfaceSize, surfaceRatio } from '@/core/canvasSurface';
 import { glow, noiseField, randomSource, seedFor } from './DeepSpace';
 
 type Ctx = CanvasRenderingContext2D;
@@ -7,13 +8,13 @@ const clamp = (x: number) => Math.min(1, Math.max(0, x));
 
 // Project turbulent bands or island chains onto a sphere. The light is below left,
 // at the sun. This is a small texture pass, never part of the animation loop.
-function texture(id: string, tint: string, moon: boolean, sun: boolean) {
-  const key = [id, tint, moon, sun].join('/');
+function texture(id: string, tint: string, moon: boolean, sun: boolean, dense = false) {
+  const key = [id, tint, moon, sun, dense].join('/');
   const cached = textures.get(key);
   if (cached) return cached;
   const seed = seedFor(id);
   const noise = noiseField(seed);
-  const side = sun ? 448 : moon ? 56 : 168;
+  const side = (sun ? 448 : moon ? 56 : 168) * (dense ? 2 : 1);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = side;
   const c = canvas.getContext('2d')!;
@@ -66,8 +67,10 @@ function texture(id: string, tint: string, moon: boolean, sun: boolean) {
 }
 
 export function paintWorld(ctx: Ctx, x: number, y: number, r: number, id: string, tint: string, moon = false) {
-  if (r <= 0 || x < -r * 2 || y < -r * 2 || x > ctx.canvas.width + 2 * r || y > ctx.canvas.height + 2 * r) return;
-  const surface = texture(id, tint, moon, false);
+  if (r <= 0 || x < -r * 2 || y < -r * 2 || x > surfaceSize(ctx.canvas).width + 2 * r || y > surfaceSize(ctx.canvas).height + 2 * r) return;
+  // The finer texture takes four times as long to build, so only bodies that would look soft get it.
+  const dense = 2 * r * surfaceRatio(ctx.canvas) > (moon ? 56 : 168) * 1.2;
+  const surface = texture(id, tint, moon, false, dense);
   ctx.save();
   ctx.translate(x, y);
   ctx.imageSmoothingEnabled = true;
@@ -94,7 +97,7 @@ export function paintWorld(ctx: Ctx, x: number, y: number, r: number, id: string
   ctx.drawImage(surface, -r, -r, 2 * r, 2 * r);
   ctx.beginPath();
   ctx.arc(0, 0, r - 0.45, Math.PI * 0.39, Math.PI * 1.14);
-  ctx.shadowBlur = 6;
+  ctx.shadowBlur = 6 * surfaceRatio(ctx.canvas);
   ctx.shadowColor = '#79caff';
   ctx.strokeStyle = '#d2f3ffac';
   ctx.lineWidth = 1;
@@ -105,12 +108,16 @@ export function paintWorld(ctx: Ctx, x: number, y: number, r: number, id: string
 }
 
 let corona: HTMLCanvasElement | undefined;
+let coronaRatio = 0;
 export function paintSun(ctx: Ctx) {
-  if (!corona) {
+  const ratio = surfaceRatio(ctx.canvas);
+  if (!corona || coronaRatio !== ratio) {
+    coronaRatio = ratio;
     corona = document.createElement('canvas');
-    corona.width = corona.height = 440;
+    corona.width = corona.height = Math.round(440 * ratio);
     const c = corona.getContext('2d')!;
     const random = randomSource(161);
+    c.scale(corona.width / 440, corona.height / 440);
     c.translate(0, 440);
     glow(c, 0, 0, 438, '#ff782d98');
     glow(c, 0, 0, 310, '#ff823dc0');
@@ -124,7 +131,7 @@ export function paintSun(ctx: Ctx) {
       c.stroke();
     }
     c.drawImage(texture('sol', '#ffc64a', false, true), -200, -200, 400, 400);
-    c.shadowBlur = 21;
+    c.shadowBlur = 21 * ratio;
     c.shadowColor = '#ffcd69';
     c.lineWidth = 3;
     c.strokeStyle = '#ffec9eee';
@@ -132,5 +139,5 @@ export function paintSun(ctx: Ctx) {
     c.arc(0, 0, 199, 0, tau);
     c.stroke();
   }
-  ctx.drawImage(corona, 0, ctx.canvas.height - 440);
+  ctx.drawImage(corona, 0, surfaceSize(ctx.canvas).height - 440, 440, 440);
 }

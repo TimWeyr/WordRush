@@ -1,11 +1,15 @@
 // Ship entity - player-controlled
 
+import { surfaceRatio } from '@/core/canvasSurface';
 import { GameObject } from './GameObject';
 import type { Vector2, ShipConfig } from '@/types/game.types';
 import type { FlightMotion } from '@/effects/FlightMotion';
 import type { Renderer } from '@/core/Renderer';
 
 const DEFAULT_SHIP_SKIN = '/assets/ships/default_ship.svg';
+
+/** The hull art leaves a wide margin in its box. Drawing larger does not touch the collision circle. */
+export const HULL_SCALE = 1.4;
 
 export class Ship extends GameObject {
   health: number;
@@ -123,8 +127,10 @@ export class Ship extends GameObject {
     const dx = this.targetPosition.x - this.position.x;
     const dy = this.targetPosition.y - this.position.y;
     
-    this.position.x += dx * this.smoothFactor;
-    this.position.y += dy * this.smoothFactor;
+    // smoothFactor is the share covered in one 60 Hz frame. Every refresh rate follows the same curve.
+    const follow = 1 - (1 - this.smoothFactor) ** (deltaTime * 60);
+    this.position.x += dx * follow;
+    this.position.y += dy * follow;
 
     // Update damage blink
     if (this.damageBlink > 0) {
@@ -206,7 +212,7 @@ export class Ship extends GameObject {
 
     // Render ship skin if loaded
     if (this.shipSkinLoaded && currentSprite) {
-      const size = this.radius * 2; // Size based on collision radius
+      const size = this.radius * 2 * HULL_SCALE;
       renderer.renderImage(
         currentSprite,
         renderPos,
@@ -228,12 +234,12 @@ export class Ship extends GameObject {
       ctx.translate(renderPos.x, renderPos.y);
       ctx.strokeStyle = '#92ecff';
       ctx.shadowColor = '#49cbff';
-      ctx.shadowBlur = 9;
+      ctx.shadowBlur = 9 * surfaceRatio(ctx.canvas);
       ctx.lineWidth = 1.8;
       for (let i = 0; i < 6; i++) {
         const angle = i * Math.PI / 3;
         ctx.beginPath();
-        ctx.arc(0, 0, this.radius + 3, angle + 0.06, angle + Math.PI / 3 - 0.06);
+        ctx.arc(0, 0, this.radius * HULL_SCALE, angle + 0.06, angle + Math.PI / 3 - 0.06);
         ctx.stroke();
       }
       ctx.restore();

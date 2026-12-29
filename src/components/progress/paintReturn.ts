@@ -1,3 +1,4 @@
+import { surfaceSize } from '@/core/canvasSurface';
 import { glow } from '@/effects/DeepSpace';
 import type { GalaxyCamera } from '@/logic/GalaxyCamera';
 import type { MoonLayout, ItemLayout } from '@/logic/GalaxyLayout';
@@ -55,9 +56,9 @@ export function paintReturn(ctx: CanvasRenderingContext2D, camera: GalaxyCamera,
     const t = ms / 880;
     ctx.save();
     if (t < 1) {
-      const startX = spark.from * ctx.canvas.width;
-      const startY = arrival.y * ctx.canvas.height;
-      const bend = (i % 2 ? -1 : 1) * Math.min(65, ctx.canvas.width * .1);
+      const startX = spark.from * surfaceSize(ctx.canvas).width;
+      const startY = arrival.y * surfaceSize(ctx.canvas).height;
+      const bend = (i % 2 ? -1 : 1) * Math.min(65, surfaceSize(ctx.canvas).width * .1);
       const path = (u: number) => ({
         x: startX + (point.x - startX) * u + Math.sin(u * Math.PI) * bend,
         y: startY + (point.y - startY) * u - Math.sin(u * Math.PI) * Math.min(92, startY * .75),

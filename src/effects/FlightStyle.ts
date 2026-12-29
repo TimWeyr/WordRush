@@ -1,3 +1,4 @@
+import { surfaceSize } from '@/core/canvasSurface';
 import type { ChapterConfig, Item } from '@/types/content.types';
 import type { Vector2 } from '@/types/game.types';
 import type { Renderer } from '@/core/Renderer';
@@ -23,7 +24,7 @@ export function beamColor(scene?: Scene): string | undefined {
 /** One dim, cached cloud layer, independent from the aim and collision coordinates. */
 const layers = new WeakMap<HTMLCanvasElement, { scene: Scene; layer: HTMLCanvasElement }>();
 export function paintAtmosphere(ctx: CanvasRenderingContext2D, scene: Scene, time: number, pan: number): void {
-  const { width, height } = ctx.canvas;
+  const { width, height } = surfaceSize(ctx.canvas);
   if (!width || !height) return;
   let cache = layers.get(ctx.canvas);
   if (!cache || cache.scene !== scene) {

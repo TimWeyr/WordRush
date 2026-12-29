@@ -10,14 +10,14 @@ describe('saved flight settings', () => {
     const feedback = { showFeedback: false, pauseOnContextMessages: true };
     localStorage.setItem('wf_ui_settings', JSON.stringify({gameplaySettings: feedback, itemOrder:'random'}));
     const settings = await localProgressProvider.getUISettings();
-    expect(settings.gameplaySettings).toEqual({ ...DEFAULT_GAMEPLAY_SETTINGS, ...feedback });
+    expect(settings.gameplaySettings).toEqual({ ...DEFAULT_GAMEPLAY_SETTINGS, ...feedback, flightIntensity: {} });
     expect(settings.itemOrder).toBe('random');
   });
 
   it.each(Object.values(GAMEPLAY_PRESETS))('uses the specific defaults for $preset', async preset => {
     localStorage.setItem('wf_ui_settings', JSON.stringify({gameplaySettings:{preset:preset.preset}}));
     const { gameplaySettings } = await localProgressProvider.getUISettings();
-    expect(gameplaySettings).toEqual({ ...DEFAULT_GAMEPLAY_SETTINGS, ...preset });
+    expect(gameplaySettings).toEqual({ ...DEFAULT_GAMEPLAY_SETTINGS, ...preset, flightIntensity: {} });
   });
 
   it('keeps zeroes and valid overrides but rejects invalid fields and unknown presets', async () => {
@@ -28,6 +28,7 @@ describe('saved flight settings', () => {
     const { gameplaySettings } = await localProgressProvider.getUISettings();
     expect(gameplaySettings).toEqual({
       ...DEFAULT_GAMEPLAY_SETTINGS, objectSpeed:0, spawnRate:42, animationIntensity:0,
+      flightIntensity: {},
     });
   });
 });

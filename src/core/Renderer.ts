@@ -1,5 +1,6 @@
 // Canvas Renderer with retro game aesthetic
 
+import { surfaceRatio, surfaceSize, sizeSurface } from '@/core/canvasSurface';
 import type { Vector2 } from '@/types/game.types';
 import { feedbackColor, type FeedbackPaint } from '@/core/feedbackPaint';
 
@@ -16,8 +17,9 @@ export class Renderer {
     if (!ctx) throw new Error('Could not get 2D context');
     
     this.ctx = ctx;
-    this.width = canvas.width;
-    this.height = canvas.height;
+    const { width, height } = surfaceSize(canvas);
+    this.width = width;
+    this.height = height;
     
     // Retro game styling
     this.ctx.imageSmoothingEnabled = false; // Pixelated look
@@ -116,7 +118,7 @@ export class Renderer {
         const layerAlpha = (0.8 / layers) * i * parentAlpha; // Multiply by parent alpha for fade effect
         
         this.ctx.shadowColor = glowCol;
-        this.ctx.shadowBlur = layerBlur;
+        this.ctx.shadowBlur = layerBlur * surfaceRatio(this.ctx.canvas);
         this.ctx.globalAlpha = layerAlpha;
         this.ctx.fillStyle = glowCol;
         this.ctx.fillText(text, pos.x, pos.y);
@@ -370,7 +372,7 @@ export class Renderer {
     
     // Glow
     this.ctx.shadowColor = color;
-    this.ctx.shadowBlur = 10;
+    this.ctx.shadowBlur = 10 * surfaceRatio(this.ctx.canvas);
     this.ctx.fill();
     
     this.ctx.shadowBlur = 0;
@@ -457,8 +459,7 @@ export class Renderer {
   }
 
   resize(width: number, height: number): void {
-    this.canvas.width = width;
-    this.canvas.height = height;
+    sizeSurface(this.canvas, width, height);
     this.width = width;
     this.height = height;
     this.ctx.imageSmoothingEnabled = false;

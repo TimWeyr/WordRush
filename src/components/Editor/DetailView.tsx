@@ -13,6 +13,18 @@ import { SearchableDropdown } from './SearchableDropdown';
 import { GameLamps } from './GameLamps';
 import { roleColors, themePalette, isWarmer } from './colorStudio';
 import { setByPath } from './setByPath';
+import { safeGetStorage, safeSetStorage } from './editorStorage';
+import {
+  DetailModals,
+  type MobileFieldModalState,
+  type AbbrModalState,
+} from './DetailModals';
+import {
+  isUrlOpenable,
+  openUrlFromSource,
+  splitMetaSourcePipe,
+  countMetaSources,
+} from './editorSources';
 import { listChaptersForTheme, loadTagSuggestions, searchRelatedRounds, type RelatedHit } from '@/infra/editor/searchRelated';
 import { useEditorMobile } from '@/hooks/useEditorMobile';
 import { uploadMediaFileToBucket } from '@/utils/media/uploadContentBucketMedia';
@@ -144,36 +156,6 @@ function getSourceSelectionOffsets(root: HTMLElement | null): { start: number; e
   const b = offsetFor(range.endContainer, range.endOffset);
   if (a === null || b === null) return null;
   return { start: Math.min(a, b), end: Math.max(a, b) };
-}
-
-/** True if value looks like a web URL (http(s) or www…) — „URL öffnen“ anzeigen */
-function isUrlOpenable(raw: string): boolean {
-  const t = raw.trim();
-  if (!t) return false;
-  return /^https?:\/\//i.test(t) || /^www\./i.test(t);
-}
-
-function openUrlFromSource(raw: string): void {
-  const t = raw.trim();
-  if (!t) return;
-  let url = t;
-  if (/^www\./i.test(t)) url = `https://${t}`;
-  window.open(url, '_blank', 'noopener,noreferrer');
-}
-
-/** Meta `meta.source`: mehrere Einträge, getrennt durch `|` (URLs oder Freitext). */
-function splitMetaSourcePipe(raw: string): string[] {
-  const s = raw ?? '';
-  if (!s.trim()) return [''];
-  return s.split('|').map((p) => p.trim());
-}
-
-function joinMetaSourcePipe(lines: string[]): string {
-  return lines.map((x) => x.trim()).filter((x) => x.length > 0).join('|');
-}
-
-function countMetaSources(raw: string): number {
-  return splitMetaSourcePipe(raw).filter((x) => x.trim()).length;
 }
 
 /** Serialize WYSIWYG DOM (from buildContextPreviewRich / browser edits) back to source string */
@@ -496,8 +478,7 @@ export function DetailView({
   const [selectedFilterChapter, setSelectedFilterChapter] = useState<string>(chapterId || '');
   const [contextViewMode, setContextViewMode] = useState<'raw' | 'edited'>('raw');
   const [contextsExpanded, setContextsExpanded] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    return localStorage.getItem(CONTEXT_EXPANDED_STORAGE_KEY) !== '0';
+    return safeGetStorage(CONTEXT_EXPANDED_STORAGE_KEY) !== '0';
   });
   const contextTextareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const contextPreviewRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -513,20 +494,15 @@ export function DetailView({
   /** Visual/Spawn sowie Sekundär-Sektionen standardmäßig eingeklappt (Desktop + Mobil). */
   const [visualSectionOpen, setVisualSectionOpen] = useState(false);
 
-  const [mobileSourceModal, setMobileSourceModal] = useState<{
-    kind: 'correct' | 'distractor';
-    index: number;
-    draft: string;
-  } | null>(null);
+  const [mobileSourceModal, setMobileSourceModal] = useState<MobileFieldModalState | null>(null);
 
-  const [mobileDetailsModal, setMobileDetailsModal] = useState<{
-    kind: 'correct' | 'distractor';
-    index: number;
-    draft: string;
-  } | null>(null);
+  const [mobileDetailsModal, setMobileDetailsModal] = useState<MobileFieldModalState | null>(null);
 
   /** Mehrere Quellen für `meta.source` (Pipe-getrennt), Desktop + Mobil */
   const [metaSourcesModal, setMetaSourcesModal] = useState<string[] | null>(null);
+
+  /** Abkürzungs-Tooltip-Modal (ersetzt window.prompt) */
+  const [abbrModal, setAbbrModal] = useState<AbbrModalState | null>(null);
 
   const moveThemeSeqRef = useRef(0);
 
@@ -844,44 +820,21 @@ export function DetailView({
     }
 
     // ── Abbreviation ─────────────────────────────────────────────────────────
-    // IMPORTANT: save selection and content BEFORE window.prompt() steals focus
-    // (the dialog moves focus away and loses the browser text selection).
     if (kind === 'abbr') {
       const currentValue = getFreshCurrentValue();
+      let start: number;
+      let end: number;
       if (textarea) {
-        const s = textarea.selectionStart ?? currentValue.length;
-        const e = textarea.selectionEnd ?? currentValue.length;
-        const term = currentValue.slice(s, e) || 'Begriff';
-        const expansion = window.prompt('Langform / Erklärung (Tooltip):');
-        if (expansion === null) return;
-        // Re-read after prompt — textarea.value is the authoritative DOM value
-        const freshValue = textarea.value;
-        const insert = `(${term})[${expansion}]`;
-        const safeS = Math.min(s, freshValue.length);
-        const safeE = Math.min(e, freshValue.length);
-        handleFieldChange(path, freshValue.slice(0, safeS) + insert + freshValue.slice(safeE));
-        requestAnimationFrame(() => {
-          textarea.focus();
-          textarea.setSelectionRange(safeS + insert.length, safeS + insert.length);
-        });
-        return;
+        start = textarea.selectionStart ?? currentValue.length;
+        end = textarea.selectionEnd ?? currentValue.length;
+      } else {
+        const savedMapped =
+          getSourceSelectionOffsets(previewEl) ?? getFallbackSelectionOffsets(previewEl, currentValue);
+        start = savedMapped?.start ?? currentValue.length;
+        end = savedMapped?.end ?? currentValue.length;
       }
-      // WYSIWYG: read DOM value + selection BEFORE prompt
-      const savedMapped =
-        getSourceSelectionOffsets(previewEl) ?? getFallbackSelectionOffsets(previewEl, currentValue);
-      const s = savedMapped?.start ?? currentValue.length;
-      const e = savedMapped?.end ?? currentValue.length;
-      const term = currentValue.slice(s, e) || 'Begriff';
-
-      const expansion = window.prompt('Langform / Erklärung (Tooltip):');
-      if (expansion === null) return;
-
-      // Re-read DOM after prompt
-      const freshValue = getWysiwygFreshValue(refKey, path);
-      const insert = `(${term})[${expansion}]`;
-      const safeS = Math.min(s, freshValue.length);
-      const safeE = Math.min(e, freshValue.length);
-      handleFieldChange(path, freshValue.slice(0, safeS) + insert + freshValue.slice(safeE));
+      const term = currentValue.slice(start, end) || 'Begriff';
+      setAbbrModal({ path, refKey, term, start, end, expansion: '' });
       return;
     }
 
@@ -1452,9 +1405,23 @@ export function DetailView({
   }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    localStorage.setItem(CONTEXT_EXPANDED_STORAGE_KEY, contextsExpanded ? '1' : '0');
+    safeSetStorage(CONTEXT_EXPANDED_STORAGE_KEY, contextsExpanded ? '1' : '0');
   }, [contextsExpanded]);
+
+  const handleConfirmAbbr = (modal: AbbrModalState) => {
+    const textarea = contextTextareaRefs.current[modal.refKey];
+    const freshValue = textarea ? textarea.value : getWysiwygFreshValue(modal.refKey, modal.path);
+    const insert = `(${modal.term})[${modal.expansion}]`;
+    const safeS = Math.min(modal.start, freshValue.length);
+    const safeE = Math.min(modal.end, freshValue.length);
+    handleFieldChange(modal.path, freshValue.slice(0, safeS) + insert + freshValue.slice(safeE));
+    if (textarea) {
+      requestAnimationFrame(() => {
+        textarea.focus();
+        textarea.setSelectionRange(safeS + insert.length, safeS + insert.length);
+      });
+    }
+  };
 
   useEffect(() => {
     Object.values(contextTextareaRefs.current).forEach((textarea) => {
@@ -1568,82 +1535,92 @@ export function DetailView({
   };
 
   // Move item to different chapter
-  const handleMoveItem = async () => {
+  const handleMoveItem = () => {
     if (!localItem || !moveTargetChapter || !moveTargetThemeObj) {
-      showToast('❌ Please select a target chapter', 'error');
+      showToast('❌ Bitte zuerst ein Ziel-Kapitel auswählen', 'error');
       return;
     }
 
     // Check if already in target chapter
     if (chapterId === moveTargetChapter && theme?.id === moveTargetTheme) {
-      showToast('⚠️ Item is already in this chapter', 'warning');
+      showToast('⚠️ Runde befindet sich bereits in diesem Kapitel', 'warning');
       return;
     }
 
-    const confirmed = window.confirm(
-      `Move item "${localItem.id}" to chapter "${getMoveChapterTitle(moveTargetChapter)}"?\n\n` +
-      `This will update the item's chapter assignment.`
-    );
-    
-    if (!confirmed) return;
+    const itemIdToMove = localItem.id;
+    const targetChapter = moveTargetChapter;
+    const targetThemeName = moveTargetThemeObj.name || moveTargetTheme;
+    const targetChapterTitle = getMoveChapterTitle(targetChapter);
+    const dirtyHint = dirty
+      ? '\n\nHinweis: Ungespeicherte lokale Änderungen werden nicht automatisch gespeichert.'
+      : '';
 
-    setMoveInProgress(true);
-    try {
-      const result = await supabaseLoader.moveRoundToChapter(localItem.id, moveTargetChapter);
-      
-      if (result.success) {
-        const targetChapterTitle = getMoveChapterTitle(moveTargetChapter);
-        showToast(
-          `✅ Item moved successfully! You'll find it now in "${moveTargetThemeObj.name || moveTargetTheme}" → "${targetChapterTitle}"`,
-          'success'
-        );
-        // Close detail view and return to table
-        onBack();
-      } else {
-        showToast(`❌ Failed to move item: ${result.error || 'Unknown error'}`, 'error');
-      }
-    } catch (error) {
-      console.error('Error moving item:', error);
-      showToast(`❌ Error moving item: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
-    } finally {
-      setMoveInProgress(false);
-    }
+    showConfirm(
+      `Runde „${itemIdToMove}“ in Kapitel „${targetChapterTitle}“ verschieben?${dirtyHint}`,
+      async () => {
+        setMoveInProgress(true);
+        try {
+          const result = await supabaseLoader.moveRoundToChapter(itemIdToMove, targetChapter);
+          if (result.success) {
+            showToast(
+              `✅ Runde verschoben nach „${targetThemeName}“ → „${targetChapterTitle}“`,
+              'success'
+            );
+            onBack();
+          } else {
+            showToast(`❌ Verschieben fehlgeschlagen: ${result.error || 'Unbekannter Fehler'}`, 'error');
+          }
+        } catch (error) {
+          console.error('Error moving item:', error);
+          showToast(`❌ Fehler beim Verschieben: ${error instanceof Error ? error.message : 'Unbekannter Fehler'}`, 'error');
+        } finally {
+          setMoveInProgress(false);
+        }
+      },
+      'Verschieben',
+      'Abbrechen',
+    );
   };
 
   // Copy item to different chapter
-  const handleCopyItem = async () => {
+  const handleCopyItem = () => {
     if (!localItem || !moveTargetChapter || !moveTargetThemeObj) {
-      showToast('❌ Please select a target chapter', 'error');
+      showToast('❌ Bitte zuerst ein Ziel-Kapitel auswählen', 'error');
       return;
     }
 
-    const confirmed = window.confirm(
-      `Copy item "${localItem.id}" to chapter "${getMoveChapterTitle(moveTargetChapter)}"?\n\n` +
-      `A new item with a new ID will be created in the target chapter.`
-    );
-    
-    if (!confirmed) return;
+    const itemIdToCopy = localItem.id;
+    const targetChapter = moveTargetChapter;
+    const targetThemeName = moveTargetThemeObj.name || moveTargetTheme;
+    const targetChapterTitle = getMoveChapterTitle(targetChapter);
+    const dirtyHint = dirty
+      ? '\n\nHinweis: Es wird der zuletzt gespeicherte Datenbank-Stand kopiert.'
+      : '';
 
-    setMoveInProgress(true);
-    try {
-      const result = await supabaseLoader.copyRoundToChapter(localItem.id, moveTargetChapter);
-      
-      if (result.success && result.newRoundId) {
-        const targetChapterTitle = getMoveChapterTitle(moveTargetChapter);
-        showToast(
-          `✅ Item copied successfully! New item "${result.newRoundId}" created in "${moveTargetThemeObj.name || moveTargetTheme}" → "${targetChapterTitle}"`,
-          'success'
-        );
-        // Keep detail view open to continue editing original
-      } else {
-        showToast(`❌ Failed to copy item: ${result.error || 'Unknown error'}`, 'error');
-      }
-    } catch (error) {
-      console.error('Error copying item:', error);
-      showToast(`❌ Error copying item: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
-    } finally {
-      setMoveInProgress(false);
-    }
+    showConfirm(
+      `Runde „${itemIdToCopy}“ in Kapitel „${targetChapterTitle}“ kopieren? Es wird eine neue ID erzeugt.${dirtyHint}`,
+      async () => {
+        setMoveInProgress(true);
+        try {
+          const result = await supabaseLoader.copyRoundToChapter(itemIdToCopy, targetChapter);
+          if (result.success && result.newRoundId) {
+            showToast(
+              `✅ Kopiert als „${result.newRoundId}“ in „${targetThemeName}“ → „${targetChapterTitle}“`,
+              'success'
+            );
+          } else {
+            showToast(`❌ Kopieren fehlgeschlagen: ${result.error || 'Unbekannter Fehler'}`, 'error');
+          }
+        } catch (error) {
+          console.error('Error copying item:', error);
+          showToast(`❌ Fehler beim Kopieren: ${error instanceof Error ? error.message : 'Unbekannter Fehler'}`, 'error');
+        } finally {
+          setMoveInProgress(false);
+        }
+      },
+      'Kopieren',
+      'Abbrechen',
+    );
   };
 
   if (!localItem) {
@@ -1794,12 +1771,7 @@ export function DetailView({
           <select
             className="editor-form-select"
             value={localItem.base.type}
-            onChange={(e) => {
-              handleFieldChange('base.type', e.target.value);
-              if (e.target.value === 'image') {
-                openImageFilePicker('base.image');
-              }
-            }}
+            onChange={(e) => handleFieldChange('base.type', e.target.value)}
             style={{ flex: '0 0 120px' }}
           >
             <option value="word">Word</option>
@@ -2027,7 +1999,7 @@ export function DetailView({
                         <select
                           className="editor-form-select"
                           value={correct.level ?? 1}
-                          onChange={(e) => handleFieldChange(`correct[${index}].level`, parseInt(e.target.value))}
+                          onChange={(e) => handleFieldChange(`correct[${index}].level`, parseInt(e.target.value, 10))}
                           style={{ flex: '0 0 64px', minWidth: 0, height: 38, padding: '0 0.35rem', fontSize: '0.75rem' }}
                           title="Item Level"
                         >
@@ -2039,13 +2011,7 @@ export function DetailView({
                           className="editor-form-select"
                           value={correct.entry.type}
                           title="Word / Phrase / Image"
-                          onChange={(e) => {
-                            const v = e.target.value;
-                            handleFieldChange(`correct[${index}].entry.type`, v);
-                            if (v === 'image') {
-                              openImageFilePicker(`correct[${index}].entry.image`);
-                            }
-                          }}
+                          onChange={(e) => handleFieldChange(`correct[${index}].entry.type`, e.target.value)}
                           style={{
                             flex: '0 0 72px',
                             minWidth: 0,
@@ -2086,7 +2052,7 @@ export function DetailView({
                       <select
                         className="editor-form-select"
                         value={correct.level ?? 1}
-                        onChange={(e) => handleFieldChange(`correct[${index}].level`, parseInt(e.target.value))}
+                        onChange={(e) => handleFieldChange(`correct[${index}].level`, parseInt(e.target.value, 10))}
                         style={{ flex: '0 0 80px' }}
                         title="Item Level"
                       >
@@ -2098,13 +2064,7 @@ export function DetailView({
                         className="editor-form-select"
                         value={correct.entry.type}
                         title="Word / Phrase / Image"
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          handleFieldChange(`correct[${index}].entry.type`, v);
-                          if (v === 'image') {
-                            openImageFilePicker(`correct[${index}].entry.image`);
-                          }
-                        }}
+                        onChange={(e) => handleFieldChange(`correct[${index}].entry.type`, e.target.value)}
                         style={{ flex: '0 0 100px' }}
                       >
                         <option value="word">Word</option>
@@ -2114,6 +2074,53 @@ export function DetailView({
                     </>
                   )}
                 </div>
+                {correct.entry.type === 'image' && (
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
+                    {correct.entry.image?.trim() && (
+                      <img
+                        src={correct.entry.image}
+                        alt={correct.entry.word || `Antwort #${index + 1}`}
+                        style={{
+                          width: '36px',
+                          height: '36px',
+                          objectFit: 'cover',
+                          borderRadius: '4px',
+                          border: '1px solid rgba(255,255,255,0.2)',
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <input
+                      type="text"
+                      className="editor-form-input"
+                      value={correct.entry.image || ''}
+                      onChange={(e) => handleFieldChange(`correct[${index}].entry.image`, e.target.value)}
+                      placeholder="https://… (Bild-URL) oder Upload"
+                      aria-label={`Bild-URL für Antwort #${index + 1}`}
+                      style={{ flex: '1 1 180px', minWidth: 0 }}
+                    />
+                    <button
+                      type="button"
+                      className="editor-button small"
+                      disabled={uploadingMediaField === `correct[${index}].entry.image`}
+                      onClick={() => openImageFilePicker(`correct[${index}].entry.image`)}
+                      title="In Bucket media hochladen"
+                    >
+                      {uploadingMediaField === `correct[${index}].entry.image` ? '⏳ …' : '📁 Upload'}
+                    </button>
+                    {correct.entry.image?.trim() && (
+                      <button
+                        type="button"
+                        className="editor-button small"
+                        onClick={() => handleFieldChange(`correct[${index}].entry.image`, '')}
+                        title="Bild-URL entfernen"
+                        aria-label={`Bild-URL für Antwort #${index + 1} entfernen`}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                )}
                 {!isMobileDetail && (
                   <>
                     <div style={{ marginBottom: '0.5rem' }}>
@@ -3203,230 +3210,22 @@ export function DetailView({
         )}
       </div>
 
-      {/* Meta: mehrere Quellen (| getrennt) */}
-      {metaSourcesModal && localItem && (
-        <div
-          className="editor-modal-overlay editor-modal-overlay--tall"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="editor-meta-sources-modal-title"
-          onClick={() => setMetaSourcesModal(null)}
-        >
-          <div className="editor-modal-panel editor-modal-panel--tall" onClick={(e) => e.stopPropagation()}>
-            <h3 id="editor-meta-sources-modal-title" className="editor-modal-title">
-              Quellen (Meta)
-            </h3>
-            <p className="editor-form-hint" style={{ marginBottom: '0.75rem', opacity: 0.85 }}>
-              Ein Eintrag pro Zeile (URL oder Freitext). Beim Speichern werden leere Zeilen entfernt; Trennzeichen ist{' '}
-              <code style={{ opacity: 0.95 }}>|</code>.
-            </p>
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.5rem',
-                maxHeight: 'min(60vh, 520px)',
-                overflowY: 'auto',
-                marginBottom: '0.5rem',
-              }}
-            >
-              {metaSourcesModal.map((line, i) => (
-                <div key={i} style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <input
-                    type="text"
-                    className="editor-form-input"
-                    value={line}
-                    onChange={(e) => {
-                      const next = [...metaSourcesModal];
-                      next[i] = e.target.value;
-                      setMetaSourcesModal(next);
-                    }}
-                    placeholder="URL oder Quellenangabe"
-                    style={{ flex: '1 1 160px', minWidth: 0 }}
-                  />
-                  {isUrlOpenable(line) && (
-                    <button type="button" className="editor-button small" onClick={() => openUrlFromSource(line)}>
-                      URL öffnen
-                    </button>
-                  )}
-                  {metaSourcesModal.length > 1 && (
-                    <button
-                      type="button"
-                      className="editor-button small"
-                      title="Zeile entfernen"
-                      onClick={() => {
-                        const next = metaSourcesModal.filter((_, j) => j !== i);
-                        setMetaSourcesModal(next.length ? next : ['']);
-                      }}
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
-              <button
-                type="button"
-                className="editor-button small"
-                onClick={() => setMetaSourcesModal((m) => (m ? [...m, ''] : null))}
-              >
-                + Zeile
-              </button>
-              <button
-                type="button"
-                className="editor-button small"
-                onClick={() => pasteClipboardToMetaSourceLines((lines) => setMetaSourcesModal(lines))}
-              >
-                Aus Zwischenablage
-              </button>
-            </div>
-            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <button type="button" className="editor-button" onClick={() => setMetaSourcesModal(null)}>
-                Abbrechen
-              </button>
-              <button
-                type="button"
-                className="editor-button primary"
-                disabled={joinMetaSourcePipe(metaSourcesModal) === (localItem.meta.source || '')}
-                onClick={() => {
-                  if (!localItem) return;
-                  handleFieldChange('meta.source', joinMetaSourcePipe(metaSourcesModal));
-                  setMetaSourcesModal(null);
-                }}
-              >
-                Speichern
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Mobile: Source (URL / Quelle) */}
-      {mobileSourceModal && localItem && (
-        <div
-          className="editor-modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="editor-source-modal-title"
-          onClick={() => setMobileSourceModal(null)}
-        >
-          <div className="editor-modal-panel" onClick={(e) => e.stopPropagation()}>
-            <h3 id="editor-source-modal-title" className="editor-modal-title">
-              Source
-            </h3>
-            <input
-              type="text"
-              className="editor-form-input"
-              value={mobileSourceModal.draft}
-              onChange={(e) =>
-                setMobileSourceModal((m) => (m ? { ...m, draft: e.target.value } : null))
-              }
-              style={{ width: '100%', marginBottom: '0.75rem' }}
-              placeholder="URL oder Quellenangabe"
-            />
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
-              <button
-                type="button"
-                className="editor-button small"
-                onClick={() =>
-                  pasteClipboardToDraft((t) =>
-                    setMobileSourceModal((m) => (m ? { ...m, draft: t } : null))
-                  )
-                }
-              >
-                Aus Zwischenablage
-              </button>
-              {isUrlOpenable(mobileSourceModal.draft) && (
-                <button
-                  type="button"
-                  className="editor-button small"
-                  onClick={() => openUrlFromSource(mobileSourceModal.draft)}
-                >
-                  URL öffnen
-                </button>
-              )}
-            </div>
-            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <button type="button" className="editor-button" onClick={() => setMobileSourceModal(null)}>
-                Abbrechen
-              </button>
-              <button
-                type="button"
-                className="editor-button primary"
-                disabled={
-                  (mobileSourceModal.kind === 'correct'
-                    ? localItem.correct[mobileSourceModal.index]?.source || ''
-                    : localItem.distractors[mobileSourceModal.index]?.source || '') ===
-                  mobileSourceModal.draft
-                }
-                onClick={() => {
-                  if (!mobileSourceModal || !localItem) return;
-                  const p =
-                    mobileSourceModal.kind === 'correct'
-                      ? `correct[${mobileSourceModal.index}].source`
-                      : `distractors[${mobileSourceModal.index}].source`;
-                  handleFieldChange(p, mobileSourceModal.draft);
-                  setMobileSourceModal(null);
-                }}
-              >
-                Speichern
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Mobile: Details (langer Text) */}
-      {mobileDetailsModal && localItem && (
-        <div
-          className="editor-modal-overlay editor-modal-overlay--tall"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="editor-details-modal-title"
-          onClick={() => setMobileDetailsModal(null)}
-        >
-          <div className="editor-modal-panel editor-modal-panel--tall" onClick={(e) => e.stopPropagation()}>
-            <h3 id="editor-details-modal-title" className="editor-modal-title">
-              Details
-            </h3>
-            <textarea
-              className="editor-form-textarea"
-              value={mobileDetailsModal.draft}
-              onChange={(e) =>
-                setMobileDetailsModal((m) => (m ? { ...m, draft: e.target.value } : null))
-              }
-              placeholder="Details (optional)"
-              style={{ width: '100%', minHeight: '72vh', boxSizing: 'border-box' }}
-            />
-            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '0.75rem' }}>
-              <button type="button" className="editor-button" onClick={() => setMobileDetailsModal(null)}>
-                Abbrechen
-              </button>
-              <button
-                type="button"
-                className="editor-button primary"
-                disabled={
-                  (mobileDetailsModal.kind === 'correct'
-                    ? localItem.correct[mobileDetailsModal.index]?.details || ''
-                    : localItem.distractors[mobileDetailsModal.index]?.details || '') ===
-                  mobileDetailsModal.draft
-                }
-                onClick={() => {
-                  if (!mobileDetailsModal || !localItem) return;
-                  const p =
-                    mobileDetailsModal.kind === 'correct'
-                      ? `correct[${mobileDetailsModal.index}].details`
-                      : `distractors[${mobileDetailsModal.index}].details`;
-                  handleFieldChange(p, mobileDetailsModal.draft);
-                  setMobileDetailsModal(null);
-                }}
-              >
-                Speichern
-              </button>
-            </div>
-          </div>
-        </div>
+      {localItem && (
+        <DetailModals
+          localItem={localItem}
+          metaSourcesModal={metaSourcesModal}
+          setMetaSourcesModal={setMetaSourcesModal}
+          mobileSourceModal={mobileSourceModal}
+          setMobileSourceModal={setMobileSourceModal}
+          mobileDetailsModal={mobileDetailsModal}
+          setMobileDetailsModal={setMobileDetailsModal}
+          abbrModal={abbrModal}
+          setAbbrModal={setAbbrModal}
+          onFieldChange={handleFieldChange}
+          onConfirmAbbr={handleConfirmAbbr}
+          onPasteMetaLines={pasteClipboardToMetaSourceLines}
+          onPasteDraft={pasteClipboardToDraft}
+        />
       )}
       
       {/* Text Parser Modal */}

@@ -8,6 +8,7 @@ import { distributeCorrectAndDistractors } from '@/utils/spawnDistribution';
 import { setByPath } from './setByPath';
 import { estimateRoundHeight, prefixHeights, visibleRange } from './editorVirtual';
 import { rgbOf } from './colorStudio';
+import { safeGetStorage, safeSetStorage } from './editorStorage';
 
 const COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -135,7 +136,7 @@ export function TableView({
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
   const [sortBy, setSortBy] = useState<'id' | 'level' | 'word'>(() => {
-    const saved = localStorage.getItem('tableViewSortBy');
+    const saved = safeGetStorage('tableViewSortBy');
     return saved === 'id' || saved === 'level' || saved === 'word' ? saved : 'id';
   });
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
@@ -144,7 +145,7 @@ export function TableView({
   
   // View mode: 'compact' (all entries in one row) or 'expanded' (one entry per row)
   const [viewMode, setViewMode] = useState<'compact' | 'expanded'>(() => {
-    const saved = localStorage.getItem('tableViewMode');
+    const saved = safeGetStorage('tableViewMode');
     return (saved === 'expanded' || saved === 'compact') ? saved : 'compact';
   });
 
@@ -152,7 +153,7 @@ export function TableView({
   const handleViewModeToggle = () => {
     const newMode = viewMode === 'compact' ? 'expanded' : 'compact';
     setViewMode(newMode);
-    localStorage.setItem('tableViewMode', newMode);
+    safeSetStorage('tableViewMode', newMode);
   };
 
   // Precompute chapter color/title lookup once per theme instead of 3x per visible row
@@ -497,7 +498,7 @@ export function TableView({
 
   const handleAddNewItem = () => {
     if (!chapterId || !themeId) {
-      alert('Cannot create new item: Chapter or Theme not selected');
+      showToast('Bitte zuerst ein Kapitel auswählen', 'error');
       return;
     }
 
@@ -1095,7 +1096,7 @@ export function TableView({
             onChange={(e) => {
               const next = e.target.value as 'id' | 'level' | 'word';
               setSortBy(next);
-              localStorage.setItem('tableViewSortBy', next);
+              safeSetStorage('tableViewSortBy', next);
             }}
             style={{
               padding: '8px 12px',
@@ -1632,7 +1633,7 @@ export function TableView({
                   // EXPANDED VIEW: One row per correct/distractor entry
                   <>
                     {/* Base row (always first) */}
-                    <tr key={`${item.id}-base`} className="editor-table-3line-row" data-item-id={item.id} data-laser={laser} data-health={health}>
+                    <tr key={`${item.id}-base`} className="editor-table-3line-row" data-item-id={item.id} data-laser={laser} data-health={health} data-dirty={isDirtyRow ? '1' : undefined}>
                       <td rowSpan={3 + item.correct.length + item.distractors.length} style={{ verticalAlign: 'top', borderRight: '2px solid rgba(255,255,255,0.2)', padding: '0.3rem' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                           <button

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 export interface PaletteCommand {
   id: string;
@@ -16,6 +16,7 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listId = useId();
 
   const allMatches = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -55,6 +56,12 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
         <input
           ref={inputRef}
           className="editor-palette-input"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={matches[cursor] ? `${listId}-opt-${cursor}` : undefined}
+          aria-label="Befehl oder Runde suchen"
           placeholder="Springen oder Befehl…  Strg+K"
           value={query}
           onChange={event => setQuery(event.target.value)}
@@ -75,9 +82,9 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
             }
           }}
         />
-        <ul className="editor-palette-list" role="listbox">
+        <ul id={listId} className="editor-palette-list" role="listbox">
           {matches.map((command, index) => (
-            <li key={command.id} role="option" aria-selected={index === cursor}>
+            <li id={`${listId}-opt-${index}`} key={command.id} role="option" aria-selected={index === cursor}>
               <button
                 type="button"
                 className={`editor-palette-item${index === cursor ? ' editor-palette-item--active' : ''}`}

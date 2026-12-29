@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useId } from 'react';
 
 interface SplitDropdownButtonProps {
   mainLabel: string;
@@ -15,21 +15,30 @@ export function SplitDropdownButton({
   className = '',
   style,
 }: SplitDropdownButtonProps) {
+  const menuId = useId();
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Close dropdown when clicking outside
   useEffect(() => {
+    if (!isOpen) return;
     const handleClickOutside = (event: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setIsOpen(false);
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setIsOpen(false);
+      }
+    };
 
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      return () => document.removeEventListener('mousedown', handleClickOutside);
-    }
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen]);
 
   const handleMainClick = () => {
@@ -45,8 +54,8 @@ export function SplitDropdownButton({
   return (
     <div ref={dropdownRef} style={{ position: 'relative', display: 'inline-flex' }}>
       <div style={{ display: 'flex', gap: 0 }}>
-        {/* Main Button */}
         <button
+          type="button"
           className={`editor-button small primary ${className}`}
           onClick={handleMainClick}
           style={{
@@ -58,11 +67,15 @@ export function SplitDropdownButton({
         >
           {mainLabel}
         </button>
-        
-        {/* Dropdown Toggle */}
+
         <button
+          type="button"
           className={`editor-button small primary ${className}`}
-          onClick={() => setIsOpen(!isOpen)}
+          onClick={() => setIsOpen(open => !open)}
+          aria-expanded={isOpen}
+          aria-haspopup="menu"
+          aria-controls={isOpen ? menuId : undefined}
+          aria-label="Weitere Optionen"
           style={{
             ...style,
             borderTopLeftRadius: 0,
@@ -70,15 +83,16 @@ export function SplitDropdownButton({
             padding: '0.3rem 0.5rem',
             minWidth: 'auto',
           }}
-          title="More options"
+          title="Weitere Optionen"
         >
           ▼
         </button>
       </div>
 
-      {/* Dropdown Menu */}
       {isOpen && (
         <div
+          id={menuId}
+          role="menu"
           style={{
             position: 'absolute',
             top: '100%',
@@ -93,9 +107,11 @@ export function SplitDropdownButton({
             overflow: 'hidden',
           }}
         >
-          {options.map((option, index) => (
+          {options.map((option) => (
             <button
-              key={index}
+              key={option.label}
+              type="button"
+              role="menuitem"
               className="editor-button"
               onClick={() => handleOptionClick(option.action)}
               style={{
@@ -112,14 +128,8 @@ export function SplitDropdownButton({
                 gap: '0.5rem',
                 fontSize: '0.875rem',
               }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = 'transparent';
-              }}
             >
-              {option.icon && <span>{option.icon}</span>}
+              {option.icon && <span aria-hidden="true">{option.icon}</span>}
               <span>{option.label}</span>
             </button>
           ))}
@@ -128,4 +138,3 @@ export function SplitDropdownButton({
     </div>
   );
 }
-

@@ -163,6 +163,27 @@ export function SpawnConfig({ config, onChange, label }: SpawnConfigProps) {
           />
         </label>
 
+        <label style={{ flex: '1 1 85px', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+          <span style={{ fontSize: '0.72rem', opacity: 0.72 }}>Delay (ms)</span>
+          <input
+            type="number"
+            className="editor-form-input"
+            value={config.spawnDelay ?? ''}
+            placeholder="0"
+            onChange={(e) => {
+              if (e.target.value === '') {
+                onChange({ ...config, spawnDelay: undefined } as CorrectEntry | DistractorEntry);
+                return;
+              }
+              handleIntChange('spawnDelay', e.target.value, 0, 30000);
+            }}
+            min={0}
+            max={30000}
+            step={250}
+            style={{ padding: '0.4rem', fontSize: '0.85rem', width: '100%' }}
+          />
+        </label>
+
         {config.hp !== undefined && (
           <label style={{ flex: '1 1 70px', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
             <span style={{ fontSize: '0.72rem', opacity: 0.72 }}>Treffer (HP)</span>

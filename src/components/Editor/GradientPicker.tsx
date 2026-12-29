@@ -119,15 +119,19 @@ export function GradientPicker({ colors, onChange, label, laser, objectColor, or
     <div className="editor-sky">
       <div className="editor-color-field-label">
         {label ? <div className="editor-sky-label">{label}</div> : <span />}
-        {origin && onReset ? (
+        {origin === 'eigen' && onReset ? (
           <button
             type="button"
-            className={`editor-origin${origin === 'eigen' ? ' editor-origin--own' : ''}`}
+            className="editor-origin editor-origin--own"
             onClick={onReset}
-            title={origin === 'eigen' ? 'Auf geerbten Verlauf zurücksetzen' : `Geerbt von ${origin}`}
+            title="Auf geerbten Verlauf zurücksetzen"
           >
-            {origin === 'eigen' ? '↺ eigen' : origin}
+            ↺ eigen
           </button>
+        ) : origin ? (
+          <span className="editor-origin" title={`Geerbt von ${origin}`}>
+            {origin}
+          </span>
         ) : null}
       </div>
       <div className={`editor-sky-parallax${beam ? ' editor-sky-parallax--beam' : ''}`} style={{ '--beam': laser || LASER_FALLBACK } as CSSProperties}>
@@ -169,9 +173,21 @@ export function GradientPicker({ colors, onChange, label, laser, objectColor, or
                 outlineOffset: index === safeActiveStop ? '2px' : undefined,
               }}
               draggable
-              aria-label={`Farbstopp ${index + 1} (${color})`}
+              aria-label={`Farbstopp ${index + 1} (${color}) – Pfeiltasten zum Verschieben, Entf zum Entfernen`}
               aria-pressed={index === safeActiveStop}
               onClick={() => setActiveStop(index)}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  moveStop(index, index - 1);
+                } else if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  moveStop(index, index + 1);
+                } else if (event.key === 'Delete' || event.key === 'Backspace') {
+                  event.preventDefault();
+                  removeStop(index);
+                }
+              }}
               onDragStart={event => {
                 dragIndex.current = index;
                 event.dataTransfer.setData('text/plain', `stop:${index}`);

@@ -24,12 +24,12 @@ export function ColorChainBar({ universe, theme, chapter, object, skyWinner, onO
     { level: 'object', color: object },
   ];
   return (
-    <div className="editor-chain" role="list" aria-label="Farbkette">
+    <div className="editor-chain" role="group" aria-label="Farbkette">
       {chips.map(chip => (
         <button
           key={chip.level}
           type="button"
-          role="listitem"
+          aria-current={chip.level === skyWinner ? 'true' : undefined}
           className={`editor-chain-chip${chip.level === skyWinner ? ' editor-chain-chip--live' : ''}`}
           onClick={() => onOpen(chip.level)}
           disabled={!chip.color && chip.level !== 'object'}

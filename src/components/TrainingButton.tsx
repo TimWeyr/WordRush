@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/infra/auth/AuthContext';
 import { prepareTraining } from '@/infra/providers/trainingMission';
+import { useRewards } from '@/infra/providers/rewardStore';
 import { getDaily } from '@/infra/providers/dailyMissions';
 import type { MissionKind } from '@/navigation/playLocation';
 import type { Progress } from '@/logic/orbitProgress';
@@ -30,6 +31,7 @@ const rounds = (n: number) => n + (n === 1 ? ' Runde' : ' Runden');
 /** Opens a mission made of the rounds this player got wrong or has not seen for a while. */
 export function TrainingButton({ universe, theme, progress, daily, hidden, settingsVersion, onSettings, onStart }: TrainingButtonProps) {
   const { user } = useAuth();
+  useRewards();
   const [mission, setMission] = useState<TrainingMission>();
   const [state, setState] = useState<'idle' | 'loading' | 'empty' | 'error'>('idle');
   const request = useRef(0);

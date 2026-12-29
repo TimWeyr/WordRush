@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '@/infra/auth/AuthContext';
+import { useRewards } from '@/infra/providers/rewardStore';
 import { hasBossWin } from '@/infra/providers/bossWins';
 import { BOSS_UNLOCK, bossRounds } from '@/logic/missions';
 import type { Counts } from '@/logic/orbitProgress';
@@ -21,6 +22,7 @@ interface BossButtonProps {
 
 export function BossButton({ universe, theme, items, counts, hidden, settingsVersion, onSettings, onStart }: BossButtonProps) {
   const { user } = useAuth();
+  useRewards();
   const [fight, setFight] = useState<Item[]>();
   if (!onStart || hidden || !counts?.seen || !counts.total) return null;
   const locked = counts.seen / counts.total < BOSS_UNLOCK;

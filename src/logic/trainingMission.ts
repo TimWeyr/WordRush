@@ -21,6 +21,8 @@ export interface TrainingMission {
   mistakes: number;
   refresh: number;
   partners: number;
+  /** Rounds never played before. Only a daily mission has them. */
+  fresh: number;
 }
 
 export const wordKey = (word?: string | null): string => word?.trim().toLowerCase() ?? '';
@@ -51,6 +53,28 @@ export function dueRounds(data: Snapshot, limit = MISSION_ROUNDS): TrainingPick[
     .sort((a, b) => b.practice - a.practice || a.last - b.last || b.due - a.due)
     .slice(0, limit)
     .map(({ last: _last, ...pick }) => pick);
+}
+
+/** Rounds never played, from moons and planets already started first, easy before hard. */
+export function freshRounds(data: Snapshot, limit: number): TrainingPick[] {
+  const planets = new Set<string>();
+  const moons = new Map<string, { theme: string; started: boolean; picks: (TrainingPick & { level: number })[] }>();
+  for (const [theme, chapter, key, level, , seen, , , slug] of data.rows) {
+    if (!chapter || !key || !slug) continue;
+    const id = theme + '/' + chapter;
+    const moon = moons.get(id) ?? { theme, started: false, picks: [] };
+    moons.set(id, moon);
+    if (seen) {
+      moon.started = true;
+      planets.add(theme);
+    } else moon.picks.push({ key, theme, chapter, slug, practice: 0, due: 0, level: level ?? 0 });
+  }
+  const rank = (moon: { theme: string; started: boolean }) => moon.started ? 2 : planets.has(moon.theme) ? 1 : 0;
+  return [...moons.values()]
+    .sort((a, b) => rank(b) - rank(a))
+    .flatMap(moon => moon.picks.sort((a, b) => a.level - b.level))
+    .slice(0, Math.max(0, limit))
+    .map(({ level: _level, ...pick }) => pick);
 }
 
 /** Rounds asking for a word the player mixed up: hitting "Hund" (perro) in "pero" brings back "perro". */

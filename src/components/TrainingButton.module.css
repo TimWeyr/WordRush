@@ -27,3 +27,7 @@
 .place .boss:hover:enabled { border-color:#ff6f8a }
 .place .boss:disabled { cursor:default;color:#a9b8d4;border-color:#7f93bb50;font-size:12px }
 @media (max-height:450px) { .above { bottom:calc(158px + env(safe-area-inset-bottom)) } }
+.place .daily { color:#06263a;background:linear-gradient(100deg,#86f0dc,#93d4ff);border-color:#c9f7ff }
+.place .daily:hover:enabled { border-color:#fff }
+.place .daily:disabled { color:#b9f5e4;background:#101e3cf0;border-color:#7fe9cd70;cursor:default;opacity:1 }
+.place .daily small { font-size:12px;font-weight:600;opacity:.8 }

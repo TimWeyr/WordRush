@@ -225,7 +225,8 @@ function AppContent() {
       universeFilter: current.universeFilter,
       universeId: current.universeId,
       // A mission across several planets was started from the universe.
-      themeId: current.play?.rounds && new Set(current.play.chapterIds.map(id => id.split(':')[0])).size > 1
+      themeId: current.play?.kind === 'daily'
+        || (current.play?.rounds && new Set(current.play.chapterIds.map(id => id.split(':')[0])).size > 1)
         ? undefined : current.themeId,
       mode: current.mode,
       preset: current.preset,

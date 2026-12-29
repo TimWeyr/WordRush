@@ -501,6 +501,9 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
       {selectedUniverse && <TrainingButton key={selectedUniverse.id} universe={selectedUniverse} progress={progress}
         hidden={!!origins || showUniverseConfirmation} settingsVersion={settingsClosedTrigger}
         onSettings={() => setSettingsOpen(true)} onStart={onTraining}/>}
+      {selectedUniverse && <TrainingButton key={'daily/' + selectedUniverse.id} daily universe={selectedUniverse} progress={progress}
+        hidden={!!origins || showUniverseConfirmation} settingsVersion={settingsClosedTrigger}
+        onSettings={() => setSettingsOpen(true)} onStart={onTraining}/>}
       {origins && selectedUniverse && <React.Suspense fallback={<div role="status" className="orbit-loading">Statistik öffnet …</div>}>
         <OrbitStats key={selectedUniverse.id + (player ?? '')}
         world={selectedUniverse} origins={origins} settingsVersion={settingsClosedTrigger}

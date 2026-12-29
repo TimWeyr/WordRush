@@ -1,3 +1,4 @@
+import { googleCallback } from '../auth/loginPath';
 /**
  * Content-Projekt (gleiche DB/Storage wie StreetSmarts „content“).
  * Bucket `media`: Pfade wie `{topic}/{theme}/{chapter}/{contentId}/…`
@@ -28,5 +29,6 @@ if (!contentUrl || !contentKey) {
 
 export const contentSupabase = createClient(
   contentUrl || 'https://placeholder.supabase.co',
-  contentKey || 'placeholder-key'
+  contentKey || 'placeholder-key',
+  { auth: { detectSessionInUrl: typeof window === 'undefined' || window.location.pathname !== googleCallback } }
 )

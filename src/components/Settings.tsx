@@ -1,3 +1,4 @@
+import { loginPath } from '@/infra/auth/loginPath';
 // Settings Modal Component
 // Allows user to set username, gameplay settings, and export PDF
 
@@ -81,7 +82,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose:
       } else {
         setExportScope('Keine Auswahl gefunden');
       }
-    } catch (error) {
+    } catch {
       setExportScope('Fehler beim Laden');
     }
   };
@@ -259,7 +260,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose:
                       className="login-button"
                       onClick={() => {
                         onClose();
-                        navigate('/login');
+                        navigate(loginPath());
                       }}
                     >
                       Anmelden oder registrieren

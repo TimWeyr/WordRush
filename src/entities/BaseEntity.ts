@@ -1,3 +1,4 @@
+import { surfaceSize, surfaceRatio } from '@/core/canvasSurface';
 import { focusedWord, underline, type Span } from '@/core/wordFocus';
 // Base Entity - stationary, represents current learning concept
 
@@ -40,7 +41,7 @@ export class BaseEntity extends GameObject {
   render(renderer: Renderer): void {
     if (!this.content) return;
     const ctx = renderer.getContext();
-    const w = ctx.canvas.width * 0.8;
+    const w = surfaceSize(ctx.canvas).width * 0.8;
     const { x, y } = this.position;
     const hit = this.damageBlink > 0;
     const tint = hit ? '#ff8b89' : '#89e7ff';
@@ -67,14 +68,14 @@ export class BaseEntity extends GameObject {
     ctx.stroke();
     ctx.fillStyle = tint;
     ctx.shadowColor = tint;
-    ctx.shadowBlur = 7;
+    ctx.shadowBlur = 7 * surfaceRatio(ctx.canvas);
     ctx.fillRect(-w * 0.16, -35, w * 0.32, 2);
     ctx.shadowBlur = 0;
     for (const side of [-1, 1]) {
       for (let i = -1; i <= 1; i++) ctx.fillRect(side * (w / 2 - 9), 6 * i, 2, 3);
     }
 
-    const font = Math.max(15, Math.min(24, (ctx.canvas.width < 520 ? 20 : 23) * (this.content.visual.size || 1)));
+    const font = Math.max(15, Math.min(24, (surfaceSize(ctx.canvas).width < 520 ? 20 : 23) * (this.content.visual.size || 1)));
     const key = [this.word, max, font].join('|');
     if (this.measuredKey !== key) {
       this.measuredKey = key;

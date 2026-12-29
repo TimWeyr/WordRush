@@ -1,5 +1,6 @@
 // Laser projectile fired by Ship
 
+import { surfaceRatio } from '@/core/canvasSurface';
 import { GameObject } from './GameObject';
 import type { Vector2 } from '@/types/game.types';
 import type { Renderer } from '@/core/Renderer';
@@ -52,7 +53,7 @@ export class Laser extends GameObject {
       ctx.globalAlpha = Math.max(0, 1 - this.age / this.lifetime);
       ctx.strokeStyle = this.color;
       ctx.shadowColor = this.color;
-      ctx.shadowBlur = 12 + 14 * strength;
+      ctx.shadowBlur = (12 + 14 * strength) * surfaceRatio(ctx.canvas);
       ctx.lineWidth = 2 + 5 * strength;
       ctx.beginPath();
       ctx.moveTo(this.position.x, this.position.y);
@@ -72,7 +73,7 @@ export class Laser extends GameObject {
     trail.addColorStop(0.7, this.color);
     trail.addColorStop(1, '#eaffff');
     ctx.fillStyle = trail;
-    ctx.shadowBlur = 9;
+    ctx.shadowBlur = 9 * surfaceRatio(ctx.canvas);
     ctx.shadowColor = this.color;
     ctx.fillRect(-34, -1.7, 34, 3.4);
     ctx.fillStyle = '#ffffff';

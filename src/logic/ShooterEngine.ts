@@ -158,6 +158,9 @@ interface PlayedDecision {
   result?: RoundResult;
 }
 
+// Far enough above the base plate to leave the exhaust visible.
+const SHIP_START = 150;
+
 export class ShooterEngine {
   // Entities
   private ship: Ship;
@@ -229,7 +232,7 @@ export class ShooterEngine {
     // Calculate safe area offset for mobile devices (accounting for browser UI)
     const safeAreaBottom = 20; // Extra padding for mobile browser UI
     const baseYPosition = config.screenHeight - 50 - safeAreaBottom;
-    const shipYPosition = config.screenHeight - 100 - safeAreaBottom;
+    const shipYPosition = config.screenHeight - SHIP_START - safeAreaBottom;
     
     // Create ship
     this.ship = new Ship(
@@ -286,7 +289,7 @@ export class ShooterEngine {
     
     // Reset ship position ONLY if it flew away (out of bounds)
     const safeAreaBottom = 20;
-    const defaultY = this.config.screenHeight - 100 - safeAreaBottom;
+    const defaultY = this.config.screenHeight - SHIP_START - safeAreaBottom;
     const defaultX = this.config.screenWidth / 2;
     
     // Check if ship is off-screen (both X and Y axes)

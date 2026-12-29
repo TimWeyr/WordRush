@@ -1,6 +1,7 @@
 // Galaxy Renderer
 // Renders all galaxy elements (planets, moons, items, effects)
 
+import { surfaceSize, surfaceRatio } from '@/core/canvasSurface';
 import type { Renderer } from '@/core/Renderer';
 import type { GalaxyCamera } from '@/logic/GalaxyCamera';
 import type { PlanetLayout, MoonLayout, ItemLayout, LevelRingLayout } from '@/logic/GalaxyLayout';
@@ -96,7 +97,7 @@ export function renderPlanet(
     const textColor = context.universe?.colorPrimary || planet.theme.colorPrimary;
     
     // Responsive font size based on screen width
-    const screenWidth = ctx.canvas.width;
+    const screenWidth = surfaceSize(ctx.canvas).width;
     const fontSize = screenWidth < 768 ? 14 : 16;
     
     ctx.fillStyle = textColor;
@@ -106,7 +107,7 @@ export function renderPlanet(
     
     // Add text shadow for better readability
     ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
-    ctx.shadowBlur = 4;
+    ctx.shadowBlur = 4 * surfaceRatio(ctx.canvas);
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
     
@@ -176,7 +177,7 @@ export function renderMoonLabel(
   
   const screenPos = camera.worldToScreen({ x: moon.x, y: moon.y });
   
-  const {width: w, height: h} = ctx.canvas;
+  const {width: w, height: h} = surfaceSize(ctx.canvas);
   if (screenPos.x < 0 || screenPos.x > w || screenPos.y < 0 || screenPos.y > h) return;
   ctx.save();
   const title = moon.chapter?.title || moon.chapterId;
@@ -233,7 +234,7 @@ export function renderItemParticle(
   const { renderer, camera, hoveredElement } = context;
   const ctx = renderer.getContext();
   const {x,y} = camera.worldToScreen(layout);
-  if (x < -16 || y < -16 || x > ctx.canvas.width+16 || y > ctx.canvas.height+16) return;
+  if (x < -16 || y < -16 || x > surfaceSize(ctx.canvas).width+16 || y > surfaceSize(ctx.canvas).height+16) return;
   const practice = !!counts?.practice;
   const secure = counts && counts.total>0 && counts.secure===counts.total;
   const hover = hoveredElement?.type === 'item' && hoveredElement.id === layout.itemId;
@@ -245,7 +246,7 @@ export function renderItemParticle(
   ctx.lineWidth = hover ? 2.4 : 1.5;
   if (practice || secure || hover) {
     ctx.shadowColor = practice ? amber : mint;
-    ctx.shadowBlur = 12;
+    ctx.shadowBlur = 12 * surfaceRatio(ctx.canvas);
   }
   if (!counts) ctx.globalAlpha = .5;
   ctx.beginPath();
@@ -275,7 +276,7 @@ export function renderItemParticle(
 function arc(ctx: CanvasRenderingContext2D, x:number, y:number, radius:number,
   from:number, amount:number, color:string, blur=0) {
   if (amount<=0) return;
-  ctx.shadowBlur=blur;
+  ctx.shadowBlur = blur * surfaceRatio(ctx.canvas);
   ctx.shadowColor=color;
   ctx.strokeStyle=color;
   const a = from*Math.PI*2-Math.PI/2;
@@ -308,7 +309,7 @@ export function renderLevelRing(
   const ctx = renderer.getContext();
   const {x,y} = camera.worldToScreen(moon);
   const r = ring.radius * camera.zoom;
-  if (x+r<0 || y+r<0 || x-r>ctx.canvas.width || y-r>ctx.canvas.height) return;
+  if (x+r<0 || y+r<0 || x-r>surfaceSize(ctx.canvas).width || y-r>surfaceSize(ctx.canvas).height) return;
   const hover = hoveredElement?.type === 'levelRing' && hoveredElement.moonId === ring.moonId
     && hoveredElement.level === ring.level;
   ctx.save();
@@ -461,7 +462,7 @@ export function renderPlanetNameLabel(
 ): void {
   const { renderer } = context;
   const ctx = renderer.getContext();
-  const canvas = ctx.canvas;
+  const canvas = surfaceSize(ctx.canvas);
   
   ctx.save();
   
@@ -474,7 +475,7 @@ export function renderPlanetNameLabel(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.shadowColor = '#050921';
-  ctx.shadowBlur = 10;
+  ctx.shadowBlur = 10 * surfaceRatio(ctx.canvas);
   if (!compact) {
     ctx.fillStyle = '#a3c9f8';
     ctx.font = '600 11px system-ui, sans-serif';

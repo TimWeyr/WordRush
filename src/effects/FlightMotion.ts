@@ -1,4 +1,5 @@
 import type { Vector2 } from '@/types/game.types';
+import { HULL_SCALE } from '@/entities/Ship';
 import { glow } from './DeepSpace';
 
 const clamp = (v: number) => Math.max(-1, Math.min(1, v));
@@ -68,6 +69,7 @@ export class FlightMotion {
     ctx.save();
     this.alignHull(ctx, pos);
     ctx.translate(pos.x, pos.y);
+    ctx.scale(HULL_SCALE, HULL_SCALE);
     const nozzle = radius * .57;
     const length = radius * (.39 + .56 * power + .35 * this.series + .7 * this.impulse
       + .26 * this.speed + .055 * Math.sin(this.time * 17));
@@ -82,9 +84,9 @@ export class FlightMotion {
     ctx.fillStyle = flame;
     ctx.globalAlpha = Math.min(1, power * 1.35);
     ctx.beginPath();
-    ctx.moveTo(-radius * .14, nozzle);
+    ctx.moveTo(-radius * .2, nozzle);
     ctx.lineTo(0, nozzle + length);
-    ctx.lineTo(radius * .14, nozzle);
+    ctx.lineTo(radius * .2, nozzle);
     ctx.fill();
     ctx.fillStyle = '#b7ebff';
     for (let i = 0; i < 6; i++) {

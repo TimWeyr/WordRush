@@ -1,3 +1,4 @@
+import { surfaceSize } from '@/core/canvasSurface';
 import type { Vector2 } from '@/types/game.types';
 import type { Renderer } from '@/core/Renderer';
 import { feedbackColor, type FeedbackPaint } from '@/core/feedbackPaint';
@@ -90,9 +91,9 @@ export class Particle {
       ctx.font = '700 ' + fontSize + 'px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const max = Math.max(1, ctx.canvas.width - 22);
+      const max = Math.max(1, surfaceSize(ctx.canvas).width - 22);
       const half = Math.min(max, ctx.measureText(this.text).width) / 2 + 5;
-      const x = Math.max(half, Math.min(ctx.canvas.width - half, this.position.x));
+      const x = Math.max(half, Math.min(surfaceSize(ctx.canvas).width - half, this.position.x));
       ctx.globalAlpha = Math.min(1, alpha * 2);
       ctx.strokeStyle = '#070e21';
       ctx.lineWidth = 3;

@@ -1,3 +1,4 @@
+import { surfaceSize } from '@/core/canvasSurface';
 import { underline, type Span } from '@/core/wordFocus';
 import { wordColors } from './feedbackPaint';
 import type { Vector2 } from '@/types/game.types';
@@ -41,7 +42,7 @@ export class WordLayer {
   draw(ctx: CanvasRenderingContext2D, pos: Vector2, text: string, scale: number, style: Style, hp = 0, focus?: { spans: Span[]; text: string } | null) {
     if (!text) return;
     ctx.save();
-    const available = ctx.canvas.width;
+    const available = surfaceSize(ctx.canvas).width;
     const cap = Math.max(64, available - 42);
     let size = clamp((available < 560 ? 17 : 19) * scale, 14, 25);
     ctx.font = '600 ' + size + 'px system-ui, sans-serif';

@@ -1,3 +1,4 @@
+import { surfaceSize } from '@/core/canvasSurface';
 import type { Renderer } from '@/core/Renderer';
 import type { FlightMotion } from './FlightMotion';
 import { glow, randomSource, seedFor } from './DeepSpace';
@@ -31,7 +32,7 @@ export class Starfield {
 
   render(renderer: Renderer, motion: FlightMotion, accent: string): void {
     const ctx = renderer.getContext();
-    const { width, height } = ctx.canvas;
+    const { width, height } = surfaceSize(ctx.canvas);
     if (!width || !height) return;
     const { distance, strength, speed, time, pan } = motion;
     ctx.save();

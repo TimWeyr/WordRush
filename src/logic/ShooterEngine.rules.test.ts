@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Laser } from '@/entities/Laser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Item, CorrectEntry, DistractorEntry } from '@/types/content.types';
 import type { ItemLearningState } from '@/types/progress.types';
@@ -528,6 +529,55 @@ describe('ShooterEngine rules', () => {
     expect(game.getLaserCharge()).toEqual({ fraction: 0.5, active: true });
     shootWord(game, 'C');
     expect(game.getLaserCharge()).toEqual({ fraction: 0, active: false });
+  });
+
+  it('keeps a beam on the moving ship without hitting anything after the shot', () => {
+    const game = engine();
+    game.loadRound(roundItem('charge', [correct('A')]), learning());
+    spawn(game);
+    collectWord(game, 'A');
+    game.loadRound(roundItem('sweep', [correct('B')], [distractor('X')]), learning());
+    spawn(game);
+    const ship = game.getShip();
+    const { x, y } = ship.position;
+    const right = byWord(game, 'B');
+    const wrong = byWord(game, 'X');
+    right.position = { x: x + 100, y: 150 };
+    wrong.position = { x: 20, y: 80 };
+
+    game.shoot(); // A miss.
+    game.update(1 / 60, { x: x + 100, y });
+    const miss = game.getLasers()[0];
+    expect(miss.position).toEqual({ x: x + 100, y });
+    expect(miss.beam?.endX).toBeUndefined();
+    expect(right.active).toBe(true);
+    expect(game.getRoundScore()).toBe(0);
+
+    wrong.position = { x: x + 100, y: 220 };
+    game.shoot();
+    game.update(1 / 60, { x: x + 40, y: y - 20 });
+    const hit = game.getLasers()[1];
+    expect(hit.position).toEqual({ x: x + 40, y: y - 20 });
+    expect(hit.beam?.endX).toBe(x + 100);
+    expect(game.getRoundScore()).toBe(50);
+  });
+
+  it('carries the last beam along when the ship leaves the level', () => {
+    const game = engine();
+    game.loadRound(roundItem('charge', [correct('A')]), learning());
+    spawn(game);
+    collectWord(game, 'A');
+    game.loadRound(roundItem('last', [], [distractor('X')]), learning(), true);
+    spawn(game);
+    shootWord(game, 'X');
+    const ship = game.getShip();
+    for (let i = 0; i < 40 && !ship.isBoosting; i++) game.update(0.05, null);
+    expect(ship.isBoosting).toBe(true);
+    game.getLasers().push(new Laser({ x: 0, y: 0 }, { x: 0, y: -1 }, 0, '#fff', { endY: 0, strength: 1 }));
+    game.update(0.05, null);
+    expect(game.getLasers()[0].position).toEqual(ship.position);
+    for (let i = 0; i < 3; i++) game.update(0.05, null);
+    expect(game.getLasers()).toHaveLength(0);
   });
 
   it('adds only base credit to fast collections', () => {

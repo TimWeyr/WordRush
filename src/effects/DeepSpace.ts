@@ -1,3 +1,4 @@
+import { surfaceRatio, surfaceSize } from '@/core/canvasSurface';
 // Static layers are painted once per surface and size. All animation uses the existing clock.
 const tau = Math.PI * 2;
 type Ctx = CanvasRenderingContext2D;
@@ -111,9 +112,9 @@ function dendrites(ctx: Ctx, w: number, h: number, rand: () => number): Nerve[] 
   return paths;
 }
 
-function buildSky(key: string, w: number, h: number, universe: string, accent: string): Sky {
+function buildSky(key: string, w: number, h: number, universe: string, accent: string, ratio: number): Sky {
   const layer = document.createElement('canvas');
-  const scale = Math.min(1, 2048 / Math.max(w, h));
+  const scale = Math.min(ratio, 2560 / Math.max(w, h));
   layer.width = Math.ceil(w * scale);
   layer.height = Math.ceil(h * scale);
   const ctx = layer.getContext('2d')!;
@@ -142,12 +143,13 @@ function buildSky(key: string, w: number, h: number, universe: string, accent: s
 }
 
 export function paintSpace(ctx: Ctx, universe: string, accent = '#6262ea', seconds = 0, pan = 0) {
-  const { width: w, height: h } = ctx.canvas;
+  const { width: w, height: h } = surfaceSize(ctx.canvas);
   if (!w || !h) return;
-  const key = [universe, accent, w, h].join('/');
+  const ratio = surfaceRatio(ctx.canvas);
+  const key = [universe, accent, w, h, ratio].join('/');
   let sky = skies.get(ctx.canvas);
   if (sky?.key !== key) {
-    sky = buildSky(key, w, h, universe, accent);
+    sky = buildSky(key, w, h, universe, accent, ratio);
     skies.set(ctx.canvas, sky);
   }
   ctx.save();

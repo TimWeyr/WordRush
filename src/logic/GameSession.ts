@@ -1,3 +1,4 @@
+import { HULL_SCALE } from '@/entities/Ship';
 import { FlightMotion } from '@/effects/FlightMotion';
 import { beamColor, sceneFor, paintAtmosphere, type Scene } from '@/effects/FlightStyle';
 import { makeNotice, wordSpeed, type FlightNotice } from './flightFeedback';
@@ -21,7 +22,7 @@ import { recordsForRound } from '@/logic/learningRules';
 import { flightLevel, mapObjectSpeed, mapSpawnRate, getHealthForPreset } from '@/config/gameplayPresets';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { ContextEventData, GameMode, Vector2 } from '@/types/game.types';
-import { syncCanvasCssSize } from '@/core/canvasSurface';
+import { syncCanvasCssSize, surfaceSize, surfaceRatio } from '@/core/canvasSurface';
 import config from '@/config/config.json';
 
 export interface HudSnapshot {
@@ -335,17 +336,18 @@ export class GameSession {
     const health = getHealthForPreset(gameplay.preset);
 
     syncCanvasCssSize(canvas);
+    const { width, height } = surfaceSize(canvas);
 
     const renderer = new Renderer(canvas);
     this.renderer = renderer;
-    this.starfield = new Starfield(canvas.width, canvas.height);
+    this.starfield = new Starfield(width, height);
 
     const { universe, theme } = this.options;
     const laserColor = theme.laserColor || universe.laserColor || '#4a90e2';
     const look = flightLook(this.options.userId);
     const engine = new ShooterEngine({
-      screenWidth: canvas.width,
-      screenHeight: canvas.height,
+      screenWidth: width,
+      screenHeight: height,
       baseSpeed: config.gameplay.baseSpeed,
       shipConfig: {
         health,
@@ -474,7 +476,7 @@ export class GameSession {
     engine.getBase().render(renderer);
     if (this.sweep > 0) {
       const ctx = renderer.getContext();
-      const { width, height } = ctx.canvas;
+      const { width, height } = surfaceSize(ctx.canvas);
       const t = 1 - this.sweep;
       const light = this.perfectSweep ? '#78ffdc' : '#9bccff';
       const x = width * (0.1 + 0.8 * t);
@@ -489,7 +491,7 @@ export class GameSession {
       if (this.perfectSweep) {
         const y = height * (1 - t);
         ctx.fillStyle = light;
-        ctx.shadowBlur = 12;
+        ctx.shadowBlur = 12 * surfaceRatio(ctx.canvas);
         ctx.shadowColor = light;
         for (const edge of [0, width - 2]) ctx.fillRect(edge, y - 64, 2, 128);
       }
@@ -507,7 +509,7 @@ export class GameSession {
     const laser = engine.getLaserCharge();
     const ctx = renderer.getContext();
     const x = ship.position.x;
-    const y = ship.position.y - ship.radius - 8;
+    const y = ship.position.y - ship.radius * HULL_SCALE - 4;
     ctx.save();
     ctx.fillStyle = '#152c40';
     ctx.fillRect(x - 24, y, 48, 4);

@@ -16,7 +16,7 @@ import { type Origins, type Launch } from './progress/OrbitStats';
 import { useOrbitProgress } from '@/infra/providers/useOrbitProgress';
 import { GameLoop } from '@/core/GameLoop';
 import { Renderer } from '@/core/Renderer';
-import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
+import { clientToCanvas, watchCanvasCssSize, syncCanvasCssSize, surfaceSize } from '@/core/canvasSurface';
 import { calculatePlanetPositionsOnOrbit, type PlanetLayout } from '@/logic/GalaxyLayout';
 import { OrbitMotion } from '@/logic/OrbitMotion';
 import { reducedMotion } from '@/effects/DeepSpace';
@@ -272,14 +272,12 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     if (!canvasRef.current) return;
     
     const canvas = canvasRef.current;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width;
-    canvas.height = rect.height;
+    const { width, height } = syncCanvasCssSize(canvas);
     
     const newRenderer = new Renderer(canvas);
     setRenderer(newRenderer);
     
-    console.log(`🎨 Universe View Canvas initialized: ${canvas.width}x${canvas.height}`);
+    console.log(`🎨 Universe View Canvas initialized: ${width}x${height}`);
   }, []);
 
   useEffect(() => {
@@ -297,7 +295,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   const calculateLayouts = useCallback(() => {
     if (!renderer || themes.length === 0) return;
     
-    const canvas = renderer.getContext().canvas;
+    const canvas = surfaceSize(renderer.getContext().canvas);
     
     // Sun/orbit center at bottom-left corner (EXACT corner)
     const centerX = 0;
@@ -335,7 +333,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     renderer.clear();
     
     const ctx = renderer.getContext();
-    const canvas = ctx.canvas;
+    const canvas = surfaceSize(ctx.canvas);
     
     // Create render context
     const renderContext: RenderContext = {
@@ -415,7 +413,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
       !best || distance(p) < distance(best) ? p : best, undefined);
     if (nearest && distance(nearest) < nearest.radius * PLANET_HITBOX_MULTIPLIER) {
       onPlanetSelect(selectedUniverse, nearest.theme);
-    } else if (Math.hypot(point.x, point.y - canvas.height) < SUN_HITBOX_RADIUS) {
+    } else if (Math.hypot(point.x, point.y - surfaceSize(canvas).height) < SUN_HITBOX_RADIUS) {
       void handleSunClick();
     }
   }
@@ -472,7 +470,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
       if (e.ctrlKey || drag.current) return;
       e.preventDefault();
       const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      const units = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? canvas.height : 1;
+      const units = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? surfaceSize(canvas).height : 1;
       orbit.current.wheel(Math.max(-1, Math.min(1, delta * units / 150)), reducedMotion());
     };
     canvas.addEventListener('wheel', handleWheel, { passive:false });

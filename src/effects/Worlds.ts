@@ -1,7 +1,7 @@
 import { surfaceSize, surfaceRatio } from '@/core/canvasSurface';
-import { glow, noiseField, randomSource, seedFor } from './DeepSpace';
+import { glow, noiseField, randomSource, seedFor, type Ctx } from './paint';
+import { STAR_BOX, skyStyle } from './universes';
 
-type Ctx = CanvasRenderingContext2D;
 const tau = Math.PI * 2;
 const textures = new Map<string, HTMLCanvasElement>();
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
@@ -107,37 +107,42 @@ export function paintWorld(ctx: Ctx, x: number, y: number, r: number, id: string
   ctx.restore();
 }
 
-let corona: HTMLCanvasElement | undefined;
-let coronaRatio = 0;
-export function paintSun(ctx: Ctx) {
-  const ratio = surfaceRatio(ctx.canvas);
-  if (!corona || coronaRatio !== ratio) {
-    coronaRatio = ratio;
-    corona = document.createElement('canvas');
-    corona.width = corona.height = Math.round(440 * ratio);
-    const c = corona.getContext('2d')!;
-    const random = randomSource(161);
-    c.scale(corona.width / 440, corona.height / 440);
-    c.translate(0, 440);
-    glow(c, 0, 0, 438, '#ff782d98');
-    glow(c, 0, 0, 310, '#ff823dc0');
-    for (let i = 0; i < 1450; i++) {
-      const angle = -random() * Math.PI / 2;
-      const length = 200 + random() ** 3 * 67;
-      c.beginPath();
-      c.moveTo(Math.cos(angle) * 195, Math.sin(angle) * 195);
-      c.lineTo(Math.cos(angle + 0.012) * length, Math.sin(angle + 0.012) * length);
-      c.strokeStyle = '#ffb14f12';
-      c.stroke();
-    }
-    c.drawImage(texture('sol', '#ffc64a', false, true), -200, -200, 400, 400);
-    c.shadowBlur = 21 * ratio;
-    c.shadowColor = '#ffcd69';
-    c.lineWidth = 3;
-    c.strokeStyle = '#ffec9eee';
+function paintSol(c: Ctx, ratio: number) {
+  const random = randomSource(161);
+  glow(c, 0, 0, 438, '#ff782d98');
+  glow(c, 0, 0, 310, '#ff823dc0');
+  for (let i = 0; i < 1450; i++) {
+    const angle = -random() * Math.PI / 2;
+    const length = 200 + random() ** 3 * 67;
     c.beginPath();
-    c.arc(0, 0, 199, 0, tau);
+    c.moveTo(Math.cos(angle) * 195, Math.sin(angle) * 195);
+    c.lineTo(Math.cos(angle + 0.012) * length, Math.sin(angle + 0.012) * length);
+    c.strokeStyle = '#ffb14f12';
     c.stroke();
   }
-  ctx.drawImage(corona, 0, surfaceSize(ctx.canvas).height - 440, 440, 440);
+  c.drawImage(texture('sol', '#ffc64a', false, true), -200, -200, 400, 400);
+  c.shadowBlur = 21 * ratio;
+  c.shadowColor = '#ffcd69';
+  c.lineWidth = 3;
+  c.strokeStyle = '#ffec9eee';
+  c.beginPath();
+  c.arc(0, 0, 199, 0, tau);
+  c.stroke();
+}
+
+let star: { key: string; layer: HTMLCanvasElement } | undefined;
+/** The body in the lower left corner that the planets orbit. Painted once per universe and density. */
+export function paintSun(ctx: Ctx, universe = '') {
+  const ratio = surfaceRatio(ctx.canvas);
+  const key = universe + '/' + ratio;
+  if (star?.key !== key) {
+    const layer = document.createElement('canvas');
+    layer.width = layer.height = Math.round(STAR_BOX * ratio);
+    const c = layer.getContext('2d')!;
+    c.scale(layer.width / STAR_BOX, layer.height / STAR_BOX);
+    c.translate(0, STAR_BOX);
+    (skyStyle(universe).paintStar ?? paintSol)(c, ratio);
+    star = { key, layer };
+  }
+  ctx.drawImage(star.layer, 0, surfaceSize(ctx.canvas).height - STAR_BOX, STAR_BOX, STAR_BOX);
 }

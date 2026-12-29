@@ -386,7 +386,7 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
 // ============================================================================
 
 export function renderSun(context: RenderContext): void {
-  paintSun(context.renderer.getContext());
+  paintSun(context.renderer.getContext(), context.universe?.id);
 }
 
 export function renderUniverseBackground(universe: Universe, context: RenderContext): void {

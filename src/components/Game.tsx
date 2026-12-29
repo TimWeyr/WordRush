@@ -11,6 +11,8 @@ import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { saveFlightRecord } from '@/infra/providers/flightRecords';
 import type { FlightRecord } from '@/logic/flightOutcome';
 import { finishDaily } from '@/infra/providers/dailyMissions';
+import { getMerits } from '@/infra/providers/hangar';
+import { newParts } from '@/logic/hangar';
 import { seriesText } from '@/logic/dailyMission';
 import { saveBossWin } from '@/infra/providers/bossWins';
 import { reverseItem, speechLanguage, type Mission } from '@/logic/missions';
@@ -237,14 +239,19 @@ export const Game: React.FC<GameProps> = ({
     };
   }, [loading, items, chapterId, mode, startItemId, learningManager, currentChapterIndex, totalChapters, userId, loadAllItems, repeat, trainingKey, flight, bossFight, speech]);
 
+  // A daily mission counts on arrival, whatever the score. One with many mistakes was the most useful one.
+  const won = bossFight ? !!hud.bossDefeated : dailyFlight && hud.chapterComplete;
   useEffect(() => {
-    if (bossFight && hud.bossDefeated) saveBossWin(userId, universe.id, theme.id);
-  }, [bossFight, hud.bossDefeated, userId, universe.id, theme.id]);
-
-  // Arriving counts, whatever the score. A mission with many mistakes was the most useful one.
-  useEffect(() => {
-    setReward(dailyFlight && hud.chapterComplete ? seriesText(finishDaily(userId)) : undefined);
-  }, [dailyFlight, hud.chapterComplete, userId]);
+    if (!won) {
+      setReward(undefined);
+      return;
+    }
+    const before = getMerits(userId);
+    if (bossFight) saveBossWin(userId, universe.id, theme.id);
+    const series = bossFight ? [] : [seriesText(finishDaily(userId))];
+    const parts = newParts(before, getMerits(userId));
+    setReward([...series, ...(parts.length ? ['Neu im Hangar: ' + parts.join(' und ')] : [])].join(' · ') || undefined);
+  }, [won, bossFight, userId, universe.id, theme.id]);
 
   // Only complete, comparable flights count. A repeat or an old link into the middle does not.
   const comparable = !repeat && !trainingKey && (!startItemId || !!single);

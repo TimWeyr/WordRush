@@ -65,7 +65,7 @@ dialog.settings-backdrop {
 .settings-modal .settings-close { width:44px; padding:0; color:#c6dbf4; font-size:25px; font-weight:400; background:#0b17307a }
 .settings-modal .settings-tabs {
   display:grid;
-  grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-columns:repeat(4,minmax(0,1fr));
   gap:4px;
   margin:0 var(--pad);
   padding:4px;
@@ -166,7 +166,7 @@ dialog.settings-backdrop {
 .settings-modal .export-error { color:#ffadae }
 .settings-modal .export-success { color:#96f4d2 }
 @media (max-width:380px) {
-  .settings-modal .settings-tab { font-size:12px }
+  .settings-modal .settings-tab { font-size:11px; padding-inline:0 }
   .settings-modal .preset-buttons { grid-template-columns:repeat(2,minmax(0,1fr)) }
 }
 @media (max-height:520px) {

@@ -23,3 +23,5 @@ export function saveBossWin(player: string | undefined, universe: string, theme:
 }
 export const hasBossWin = (player: string | undefined, universe: string, theme: string): boolean =>
   !!read()[keyOf(player, universe, theme)];
+export const countBossWins = (player?: string): number =>
+  Object.keys(read()).filter(key => key.startsWith(JSON.stringify([player ?? null]).slice(0, -1) + ',')).length;

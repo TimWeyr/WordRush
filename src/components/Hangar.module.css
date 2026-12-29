@@ -1,0 +1,7 @@
+.grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px }
+.grid button { display:grid;justify-items:center;align-content:center;gap:4px;padding:10px 4px;font-size:13px }
+.grid button:disabled { cursor:default;color:#a9bbd8;background:#0c1834;opacity:1 }
+.grid button:disabled img { filter:brightness(0) invert(.45) }
+.grid button small { font-size:11px;font-weight:500;line-height:1.25;text-wrap:balance }
+.planet { width:44px;height:44px;margin:4px;border-radius:50%;background:radial-gradient(circle at 34% 30%,#a99bff,#4b35a8 55%,#1a1548) }
+.beam { width:60%;height:5px;margin:8px 0;border-radius:9px;background:linear-gradient(90deg,#58d8ff,#8c7cfa,#ffcd73) }

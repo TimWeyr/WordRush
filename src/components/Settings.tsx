@@ -10,6 +10,7 @@ import { useLocalToast } from './Toast/useLocalToast';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import type { UISettings, GameplaySettings, GameplayPreset } from '@/types/progress.types';
 import { getCurrentPdfSelection } from '@/utils/pdfSelection';
+import { Hangar } from './Hangar';
 import { FlightOptions } from './FlightOptions';
 import { FeedbackOptions } from './FeedbackOptions';
 import { GAMEPLAY_PRESETS, DEFAULT_GAMEPLAY_SETTINGS } from '@/config/gameplayPresets';
@@ -21,7 +22,7 @@ interface SettingsProps {
   onClose: () => void;
 }
 
-type TabType = 'settings' | 'gameplay' | 'export';
+type TabType = 'settings' | 'gameplay' | 'export' | 'hangar';
 
 /** Nutzerlesbare Release-Info (bei Release manuell anpassen) */
 const APP_VERSION = '0.8.7';
@@ -212,6 +213,13 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose:
             onClick={() => setActiveTab('export')}
           >
             Export
+          </button>
+          <button
+            aria-pressed={activeTab === 'hangar'}
+            className={`settings-tab ${activeTab === 'hangar' ? 'active' : ''}`}
+            onClick={() => setActiveTab('hangar')}
+          >
+            Hangar
           </button>
         </div>
 
@@ -450,6 +458,8 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose:
           </div>
         )}
 
+        {activeTab === 'hangar' && <Hangar key={user?.id} player={user?.id} />}
+
         {activeTab === 'export' && (
           <div className="settings-content">
             <div className="settings-group">
@@ -491,7 +501,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose:
           </div>
         )}
 
-        {!loading && activeTab !== 'export' && (
+        {!loading && (activeTab === 'settings' || activeTab === 'gameplay') && (
           <div className="settings-actions">
             <button className="settings-save" onClick={handleSave}>Speichern</button>
             <button className="settings-cancel" onClick={onClose}>Abbrechen</button>

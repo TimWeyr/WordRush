@@ -118,6 +118,8 @@ export interface ShooterConfig {
   shipConfig: ShipConfig;
   laserSpeed: number;
   laserColor: string;
+  /** The player's own colour, also over a scene's. */
+  laserChoice?: string;
   spawnRateMultiplier?: number;
   // New gameplay settings
   objectSpeedMultiplier?: number;  // Separate from animation speed
@@ -1312,7 +1314,7 @@ export class ShooterEngine {
       const target = firstLaserTarget(origin, this.objects.filter(obj =>
         obj.active && !this.isSettled(obj) && (!(obj instanceof DistractorObject) || !obj.isRedirected)));
       const strength = this.laserUpgrade.charge / LASER_THRESHOLD;
-      this.lasers.push(new Laser(origin, { x: 0, y: -1 }, 0, beamColor(this.scene) ?? this.config.laserColor,
+      this.lasers.push(new Laser(origin, { x: 0, y: -1 }, 0, this.config.laserChoice ?? beamColor(this.scene) ?? this.config.laserColor,
         { endX: target && origin.x, endY: target?.y ?? 0, strength }));
       this.ship.shoot();
       if (target?.target instanceof CorrectObject) this.handleCorrectShot(target.target);
@@ -1330,7 +1332,7 @@ export class ShooterEngine {
       { ...this.ship.position },
       direction,
       this.config.laserSpeed,
-      beamColor(this.scene) ?? this.config.laserColor
+      this.config.laserChoice ?? beamColor(this.scene) ?? this.config.laserColor
     );
     
     this.lasers.push(laser);

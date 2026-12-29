@@ -1,6 +1,5 @@
-import { useState, useMemo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { useState, useMemo, useCallback, useEffect, useEffectEvent, useRef, type CSSProperties } from 'react';
 import type { Item, CorrectEntry, DistractorEntry, Theme } from '@/types/content.types';
-import { renderContextPreviewHtml } from './contextMarkupHtml';
 import { VisualConfig } from './VisualConfig';
 import { SpawnConfig } from './SpawnConfigCompact';
 import { randomConfigGenerator } from '@/utils/RandomConfigGenerator';
@@ -9,7 +8,6 @@ import { jsonWriter } from '@/infra/utils/JSONWriter';
 import { supabaseLoader } from '@/infra/utils/SupabaseLoader';
 import { useToast } from '../Toast/ToastContainer';
 import { TextParserModal } from './TextParserModal';
-import { SearchableDropdown } from './SearchableDropdown';
 import { GameLamps } from './GameLamps';
 import { roleColors, themePalette, isWarmer } from './colorStudio';
 import { setByPath } from './setByPath';
@@ -19,6 +17,15 @@ import {
   type MobileFieldModalState,
   type AbbrModalState,
 } from './DetailModals';
+import { DetailMoveCopySection } from './DetailMoveCopySection';
+import { DetailRelatedSection } from './DetailRelatedSection';
+import { DetailMetaSection } from './DetailMetaSection';
+import { WysiwygContextEditor } from './richText/WysiwygContextEditor';
+import {
+  placeCursorAtSourceOffset,
+  getSourceSelectionOffsets,
+  serializeWysiwygDomToSource,
+} from './richText/markupSerializer';
 import {
   isUrlOpenable,
   openUrlFromSource,
@@ -53,392 +60,6 @@ function streetSmartsItemUrl(itemId: string): string {
   return `${STREETSMARTS_APP_ORIGIN}/?entry=${encodeURIComponent(itemId)}`;
 }
 
-/**
- * Place the cursor inside a WysiwygContextEditor root at a given source-string offset.
- * Used to restore cursor position after innerHTML is reset on Enter.
- */
-function placeCursorAtSourceOffset(root: HTMLElement, srcOffset: number): void {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-  let node: Element | null;
-  while ((node = walker.nextNode() as Element | null)) {
-    if (!(node instanceof HTMLElement)) continue;
-    if (!node.hasAttribute('data-sstart')) continue;
-    const s0 = parseInt(node.getAttribute('data-sstart')!, 10);
-    const slen = parseInt(node.getAttribute('data-slen')!, 10);
-    if (srcOffset < s0 || srcOffset > s0 + slen) continue;
-    for (const child of Array.from(node.childNodes)) {
-      if (child.nodeType !== Node.TEXT_NODE) continue;
-      const charOff = srcOffset - s0;
-      const textLen = (child as Text).nodeValue?.length ?? 0;
-      if (charOff > textLen) continue;
-      try {
-        const range = document.createRange();
-        range.setStart(child, charOff);
-        range.collapse(true);
-        const sel = window.getSelection();
-        if (sel) { sel.removeAllRanges(); sel.addRange(range); }
-      } catch { /* ignore */ }
-      return;
-    }
-  }
-}
-
-/** Map browser selection inside a preview root to source string [start, end).
- *
- * Handles both TEXT_NODE endpoints (char offset) and ELEMENT_NODE endpoints
- * (child-index offset) that browsers produce at styled boundaries or after
- * keyboard/double-click selections.
- */
-function getSourceSelectionOffsets(root: HTMLElement | null): { start: number; end: number } | null {
-  if (!root) return null;
-  const sel = window.getSelection();
-  if (!sel || sel.rangeCount === 0) return null;
-  const range = sel.getRangeAt(0);
-  if (!root.contains(range.commonAncestorContainer)) return null;
-
-  /** Source offset for a TEXT_NODE + char position within it. */
-  const textNodeSrcOff = (node: Text, charOff: number): number | null => {
-    let el: HTMLElement | null = node.parentElement;
-    while (el && el !== root && !el.hasAttribute('data-sstart')) el = el.parentElement;
-    if (!el || !el.hasAttribute('data-sstart')) return null;
-    const s0 = parseInt(el.getAttribute('data-sstart')!, 10);
-    const slen = parseInt(el.getAttribute('data-slen')!, 10);
-    if (charOff < 0 || charOff > slen) return null;
-    return s0 + charOff;
-  };
-
-  /** Deepest first text node inside a subtree. */
-  const firstText = (node: Node): Text | null => {
-    if (node.nodeType === Node.TEXT_NODE) return node as Text;
-    for (let i = 0; i < node.childNodes.length; i++) {
-      const t = firstText(node.childNodes[i]);
-      if (t) return t;
-    }
-    return null;
-  };
-
-  /** Deepest last text node inside a subtree. */
-  const lastText = (node: Node): Text | null => {
-    if (node.nodeType === Node.TEXT_NODE) return node as Text;
-    for (let i = node.childNodes.length - 1; i >= 0; i--) {
-      const t = lastText(node.childNodes[i]);
-      if (t) return t;
-    }
-    return null;
-  };
-
-  /**
-   * Resolve a (node, domOffset) pair:
-   * - TEXT_NODE  → charOffset within text node
-   * - ELEMENT    → domOffset is a child-index boundary;
-   *               use end of (domOffset-1)-th child or start of subtree for 0
-   */
-  const offsetFor = (node: Node, domOff: number): number | null => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      return textNodeSrcOff(node as Text, domOff);
-    }
-    if (node.nodeType === Node.ELEMENT_NODE) {
-      if (domOff === 0) {
-        const t = firstText(node);
-        return t ? textNodeSrcOff(t, 0) : null;
-      }
-      // after the (domOff-1)-th child — use last text in that child at its end
-      const child = node.childNodes[domOff - 1] ?? node.childNodes[node.childNodes.length - 1];
-      if (!child) return null;
-      const t = lastText(child);
-      if (!t) return null;
-      return textNodeSrcOff(t, t.nodeValue?.length ?? 0);
-    }
-    return null;
-  };
-
-  const a = offsetFor(range.startContainer, range.startOffset);
-  const b = offsetFor(range.endContainer, range.endOffset);
-  if (a === null || b === null) return null;
-  return { start: Math.min(a, b), end: Math.max(a, b) };
-}
-
-/** Serialize WYSIWYG DOM (from buildContextPreviewRich / browser edits) back to source string */
-function isBracketChipSpan(el: HTMLElement): boolean {
-  // Legacy detection: spans with border style that don't have a data-type (old content)
-  const dtype = el.getAttribute('data-type');
-  if (dtype) return dtype === 'bracket';
-  const st = el.getAttribute('style') || '';
-  return el.tagName === 'SPAN' && st.includes('border') && st.includes('1px');
-}
-
-function serializeInlineContent(el: HTMLElement): string {
-  let s = '';
-  for (const child of Array.from(el.childNodes)) {
-    if (child.nodeType === Node.TEXT_NODE) {
-      s += child.textContent ?? '';
-      continue;
-    }
-    if (child.nodeType !== Node.ELEMENT_NODE) continue;
-    const node = child as HTMLElement;
-    const dtype = node.getAttribute('data-type');
-
-    if (node.tagName === 'STRONG') { s += '**' + serializeInlineContent(node) + '**'; continue; }
-    if (node.tagName === 'EM') { s += '*' + serializeInlineContent(node) + '*'; continue; }
-    if (node.tagName === 'MARK') { s += '==' + (node.textContent ?? '') + '=='; continue; }
-    if (node.tagName === 'CODE') { s += '`' + (node.textContent ?? '') + '`'; continue; }
-    if (node.tagName === 'SPAN') {
-      if (dtype === 'gap') { s += '{' + serializeInlineContent(node) + '}'; }
-      else if (dtype === 'abbr') {
-        const exp = node.getAttribute('data-expansion') ?? '';
-        s += '(' + serializeInlineContent(node) + ')[' + exp + ']';
-      } else if (isBracketChipSpan(node)) { s += '[' + (node.textContent ?? '') + ']'; }
-      else { s += node.textContent ?? ''; }
-      continue;
-    }
-    if (node.tagName === 'BR') { s += '\n'; continue; }
-    s += node.textContent ?? '';
-  }
-  return s;
-}
-
-function serializeBulletLine(el: HTMLElement): string {
-  const children = Array.from(el.children).filter((c) => c.tagName === 'SPAN') as HTMLElement[];
-  let s = '';
-  for (let i = 0; i < children.length; i++) {
-    const c = children[i];
-    const dm = c.getAttribute('data-marker');
-    if (dm) {
-      s += dm;
-      const next = children[i + 1];
-      if (next && /^\s+$/.test(next.textContent ?? '')) {
-        s += next.textContent ?? '';
-        i++;
-      } else {
-        s += ' ';
-      }
-      continue;
-    }
-    const t = c.textContent ?? '';
-    if (t === '•') {
-      s += '*';
-      continue;
-    }
-    const style = c.getAttribute('style') || '';
-    if (style.includes('flex') && (style.includes('min-width: 0') || style.includes('flex: 1'))) {
-      s += serializeInlineContent(c);
-    } else {
-      s += t;
-    }
-  }
-  return s;
-}
-
-function serializeLineDiv(div: HTMLElement): string {
-  const flexBullet = Array.from(div.children).find(
-    (c) => c.tagName === 'SPAN' && (c as HTMLElement).style.display === 'flex'
-  ) as HTMLElement | undefined;
-  if (flexBullet) {
-    return serializeBulletLine(flexBullet);
-  }
-  return serializeInlineContent(div);
-}
-
-function serializeExpandedRoot(inner: HTMLElement): string {
-  let out = '';
-  for (const child of Array.from(inner.children)) {
-    if (child.tagName === 'SPAN' && child.textContent === '\n') { out += '\n'; continue; }
-    if (child.tagName === 'DIV') {
-      const blockType = (child as HTMLElement).getAttribute('data-block-type');
-      if (blockType === 'h1') out += '# ' + serializeLineDiv(child as HTMLElement);
-      else if (blockType === 'h2') out += '## ' + serializeLineDiv(child as HTMLElement);
-      else out += serializeLineDiv(child as HTMLElement);
-      continue;
-    }
-    if (child.tagName === 'BR') { out += '\n'; }
-  }
-  return out;
-}
-
-function serializeFirstLineBlock(lineDiv: HTMLElement): string {
-  const blockType = lineDiv.getAttribute('data-block-type');
-  const prefix = blockType === 'h1' ? '# ' : blockType === 'h2' ? '## ' : '';
-  const flexBullet = lineDiv.querySelector(':scope > span[style*="display: flex"]') as HTMLElement | null;
-  if (flexBullet) return prefix + serializeBulletLine(flexBullet);
-  return prefix + serializeInlineContent(lineDiv);
-}
-
-function serializeWysiwygDomToSource(root: HTMLElement): string {
-  const trimmed = root.textContent?.replace(/\u00a0/g, ' ') ?? '';
-  if (!trimmed.trim()) return '';
-
-  const first = root.firstElementChild as HTMLElement | null;
-  const st = first?.getAttribute('style') || '';
-
-  if (!first || first.tagName === 'BR') {
-    // Browser-native structure when typing into empty <br> field:
-    // Chrome places text as a direct child text node (no wrapper element).
-    // Fall back to reading inline content so the typed text is not erased.
-    return serializeInlineContent(root);
-  }
-
-  if (st.includes('nowrap') || st.includes('text-overflow')) {
-    // Our collapsed single-line wrapper
-    return serializeFirstLineBlock(first);
-  }
-
-  if (st.includes('pre-wrap') || st.includes('white-space')) {
-    // Our expanded multi-line wrapper (white-space: pre-wrap)
-    return serializeExpandedRoot(first);
-  }
-
-  // Browser-created wrapper div without style (e.g. Chrome wraps typing in <div>text</div>).
-  // serializeExpandedRoot would miss bare text nodes; read inline content instead.
-  return serializeInlineContent(root);
-}
-
-interface WysiwygContextEditorProps {
-  value: string;
-  path: string;
-  collapsed: boolean;
-  keyPrefix: string;
-  placeholder: string;
-  itemId: string;
-  minHeightExpanded: string;
-  minHeightCollapsed: string;
-  onValueChange: (path: string, next: string) => void;
-  onWysiwygKeyDown: (e: React.KeyboardEvent<HTMLDivElement>, path: string) => void;
-  setPreviewRef: (el: HTMLDivElement | null) => void;
-  onActivate?: () => void;
-  /** Called synchronously after innerHTML is reset, so cursor can be restored. */
-  onDidSetInnerHTML?: (el: HTMLDivElement) => void;
-}
-
-function WysiwygContextEditor({
-  value,
-  path,
-  collapsed,
-  keyPrefix,
-  placeholder,
-  itemId,
-  minHeightExpanded,
-  minHeightCollapsed,
-  onValueChange,
-  onWysiwygKeyDown,
-  setPreviewRef,
-  onActivate,
-  onDidSetInnerHTML,
-}: WysiwygContextEditorProps) {
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const lastEmittedRef = useRef<string | null>(null);
-  const prevItemIdRef = useRef(itemId);
-  // Keep a ref to the latest callback so the effect doesn't re-run just because
-  // a new function reference is passed every render — that would reset innerHTML
-  // and erase unsaved (React-state-batched) user input.
-  const onDidSetInnerHTMLRef = useRef(onDidSetInnerHTML);
-  useLayoutEffect(() => { onDidSetInnerHTMLRef.current = onDidSetInnerHTML; });
-
-  const prevCollapsedRef = useRef<boolean>(collapsed);
-
-  useLayoutEffect(() => {
-    if (itemId !== prevItemIdRef.current) {
-      prevItemIdRef.current = itemId;
-      lastEmittedRef.current = null;
-    }
-  }, [itemId]);
-
-  useLayoutEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const normalized = (value || '').replace(/\\n/g, '\n');
-    const collapsedChanged = collapsed !== prevCollapsedRef.current;
-    prevCollapsedRef.current = collapsed;
-    if (normalized !== lastEmittedRef.current || collapsedChanged) {
-      lastEmittedRef.current = normalized;
-      const html = renderContextPreviewHtml(normalized, collapsed);
-      el.innerHTML = html || `<br />`;
-      if (!normalized.length) {
-        el.setAttribute('data-placeholder', placeholder);
-      } else {
-        el.removeAttribute('data-placeholder');
-      }
-      onDidSetInnerHTMLRef.current?.(el);
-    }
-  // onDidSetInnerHTML intentionally excluded: we use the ref above so the effect
-  // doesn't re-run (and reset innerHTML) just because the parent re-renders.
-  }, [value, collapsed, keyPrefix, placeholder, itemId]);
-
-  const handleInput = () => {
-    if (collapsed) return;
-    const el = rootRef.current;
-    if (!el) return;
-    el.removeAttribute('data-placeholder');
-    const next = serializeWysiwygDomToSource(el);
-    if (next === '') {
-      el.innerHTML = '<br />';
-      el.setAttribute('data-placeholder', placeholder);
-      if (lastEmittedRef.current !== '') {
-        lastEmittedRef.current = '';
-        onValueChange(path, '');
-      }
-      return;
-    }
-    if (next !== lastEmittedRef.current) {
-      lastEmittedRef.current = next;
-      onValueChange(path, next);
-    }
-  };
-
-  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-    if (collapsed) return;
-    e.preventDefault();
-    const plain = e.clipboardData.getData('text/plain');
-    if (!plain) return;
-    const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0) return;
-    const range = sel.getRangeAt(0);
-    range.deleteContents();
-    const textNode = document.createTextNode(plain);
-    range.insertNode(textNode);
-    range.setStartAfter(textNode);
-    range.collapse(true);
-    sel.removeAllRanges();
-    sel.addRange(range);
-    handleInput();
-  };
-
-  const setRef = (el: HTMLDivElement | null) => {
-    rootRef.current = el;
-    setPreviewRef(el);
-  };
-
-  return (
-    <div
-      ref={setRef}
-      contentEditable={!collapsed}
-      suppressContentEditableWarning
-      spellCheck={false}
-      className="editor-form-textarea editor-context-wysiwyg-root"
-      onInput={handleInput}
-      onPaste={handlePaste}
-      onKeyDown={(e) => {
-        if (collapsed) return;
-        onWysiwygKeyDown(e, path);
-      }}
-      onFocus={() => onActivate?.()}
-      onMouseUp={() => onActivate?.()}
-      title={collapsed ? 'Zum Bearbeiten im WYSIWYG zuerst auf „Ausgeklappt“ umschalten' : undefined}
-      data-path={path}
-      style={{
-        flex: 1,
-        minHeight: collapsed ? minHeightCollapsed : minHeightExpanded,
-        maxHeight: collapsed ? minHeightCollapsed : 'none',
-        padding: '0.6rem 0.75rem',
-        lineHeight: 1.45,
-        overflow: collapsed ? 'hidden' : 'auto',
-        overflowWrap: 'anywhere',
-        cursor: collapsed ? 'default' : 'text',
-        outline: 'none',
-      }}
-    />
-  );
-}
-
 export function DetailView({
   item,
   allItems,
@@ -465,12 +86,10 @@ export function DetailView({
   const [chapterOptions, setChapterOptions] = useState<{ id: string; title: string }[]>([]);
   const [relatedSearch, setRelatedSearch] = useState('');
   const [allThemeTags, setAllThemeTags] = useState<string[]>([]);
-  const [tagInput, setTagInput] = useState('');
-  const [showTagSuggestions, setShowTagSuggestions] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showTextParserModal, setShowTextParserModal] = useState(false);
-  const tagInputRef = useRef<HTMLInputElement>(null);
-  const tagSuggestionsRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const pendingUploadPathRef = useRef<string | null>(null);
   const { showToast, showConfirm } = useToast();
 
   // Filter states for Related Items
@@ -587,14 +206,20 @@ export function DetailView({
   };
 
   const openImageFilePicker = (applyPath: string) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    input.onchange = (event: Event) => {
-      const f = (event.target as HTMLInputElement)?.files?.[0];
-      if (f) void uploadMediaForCurrentItem(f, applyPath);
-    };
+    pendingUploadPathRef.current = applyPath;
+    const input = fileInputRef.current;
+    if (!input) return;
+    input.value = '';
     input.click();
+  };
+
+  const handleHiddenFileInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    const applyPath = pendingUploadPathRef.current;
+    pendingUploadPathRef.current = null;
+    if (file && applyPath) {
+      void uploadMediaForCurrentItem(file, applyPath);
+    }
   };
 
   type InlineKind =
@@ -1328,81 +953,6 @@ export function DetailView({
     const chapterConfig = moveTargetThemeObj.chapters[chapterId];
     return chapterConfig?.title || chapterId;
   };
-
-  // Filter tag suggestions based on input
-  const filteredTagSuggestions = useMemo(() => {
-    if (!tagInput.trim()) return allThemeTags.slice(0, 10); // Show first 10 if no input
-    
-    const input = tagInput.toLowerCase().trim();
-    const currentTags = localItem?.meta.tags || [];
-    
-    return allThemeTags
-      .filter(tag => 
-        tag.toLowerCase().includes(input) && 
-        !currentTags.includes(tag)
-      )
-      .slice(0, 10);
-  }, [tagInput, allThemeTags, localItem?.meta.tags]);
-
-  // Handle tag input changes
-  const handleTagInputChange = (value: string) => {
-    setTagInput(value);
-    setShowTagSuggestions(true);
-  };
-
-  // Add tag from input or suggestion
-  const handleAddTag = (tag: string) => {
-    if (!localItem || !tag.trim()) return;
-    
-    const trimmedTag = tag.trim();
-    const currentTags = localItem.meta.tags || [];
-    
-    if (currentTags.includes(trimmedTag)) return; // Already exists
-    
-    const newTags = [...currentTags, trimmedTag];
-    handleFieldChange('meta.tags', newTags);
-    setTagInput('');
-    setShowTagSuggestions(false);
-  };
-
-  // Remove tag
-  const handleRemoveTag = (tagToRemove: string) => {
-    if (!localItem) return;
-    
-    const currentTags = localItem.meta.tags || [];
-    const newTags = currentTags.filter(tag => tag !== tagToRemove);
-    handleFieldChange('meta.tags', newTags);
-  };
-
-  // Handle tag input key events
-  const handleTagInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && tagInput.trim()) {
-      e.preventDefault();
-      handleAddTag(tagInput);
-    } else if (e.key === 'Escape') {
-      setShowTagSuggestions(false);
-    } else if (e.key === 'ArrowDown' && filteredTagSuggestions.length > 0) {
-      e.preventDefault();
-      // Focus first suggestion (could be enhanced with keyboard navigation)
-    }
-  };
-
-  // Close suggestions when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        tagInputRef.current && 
-        !tagInputRef.current.contains(event.target as Node) &&
-        tagSuggestionsRef.current &&
-        !tagSuggestionsRef.current.contains(event.target as Node)
-      ) {
-        setShowTagSuggestions(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   useEffect(() => {
     safeSetStorage(CONTEXT_EXPANDED_STORAGE_KEY, contextsExpanded ? '1' : '0');
@@ -2615,7 +2165,7 @@ export function DetailView({
                   {localItem.correct.map((c, index) =>
                     c.entry.type === 'image' ? (
                       <button
-                        key={`media-section-correct-img-${index}`}
+                        key={`media-section-correct-img-${c.uuid || index}`}
                         type="button"
                         className="editor-button small"
                         disabled={uploadingMediaField === `correct[${index}].entry.image`}
@@ -2655,458 +2205,56 @@ export function DetailView({
         )}
       </div>
 
-      {/* MOVE/COPY ITEM SECTION — einklappbar auf Desktop & Mobil */}
-      <div className="editor-detail-section" style={{ padding: '1rem' }}>
-        <button
-          type="button"
-          className="editor-detail-mobile-collapse-toggle"
-          onClick={() => setMoveSectionOpen((o) => !o)}
-          aria-expanded={moveSectionOpen}
-        >
-          <span className="editor-detail-mobile-collapse-title">🔀 Runde verschieben / kopieren</span>
-          <span className="editor-detail-mobile-collapse-summary">
-            {[theme?.name || theme?.id, getChapterTitle(chapterId || '')].filter(Boolean).join(' · ')}
-          </span>
-          <span className="editor-detail-mobile-collapse-chevron">{moveSectionOpen ? '▲' : '▼'}</span>
-        </button>
-        {moveSectionOpen && (
-        <div style={{ 
-          padding: '1rem', 
-          background: 'rgba(255, 255, 255, 0.03)', 
-          borderRadius: '8px',
-          border: '1px solid rgba(255, 255, 255, 0.1)'
-        }}>
-          <p style={{ 
-            fontSize: '0.9rem', 
-            color: 'rgba(255, 255, 255, 0.7)', 
-            marginBottom: '1rem' 
-          }}>
-            Current location: <strong>{theme?.name || theme?.id || '?'}</strong> → <strong>{getChapterTitle(chapterId || '')}</strong>
-          </p>
-          
-          {universeId && (
-            <div className="editor-move-target-row" style={{ marginBottom: '1rem' }}>
-              <div style={{ flex: 1 }}>
-                <SearchableDropdown
-                  value={moveTargetTheme}
-                  options={themeChoices.map(choice => ({ value: choice.id, label: choice.name }))}
-                  onChange={handleMoveThemeChange}
-                  placeholder="Select Target Theme..."
-                  searchPlaceholder="🔍 Search themes..."
-                  label="Target Theme"
-                />
-              </div>
-              {moveTargetThemeObj && (
-                <div style={{ flex: 1 }}>
-                  <SearchableDropdown
-                    value={moveTargetChapter}
-                    options={moveAvailableChapters.map(c => ({ 
-                      value: c, 
-                      label: getMoveChapterTitle(c)
-                    }))}
-                    onChange={handleMoveChapterChange}
-                    placeholder="Select Target Chapter..."
-                    searchPlaceholder="🔍 Search chapters..."
-                    label="Target Chapter"
-                  />
-                </div>
-              )}
-            </div>
-          )}
+      <DetailMoveCopySection
+        open={moveSectionOpen}
+        onToggle={() => setMoveSectionOpen((o) => !o)}
+        universeId={universeId}
+        theme={theme}
+        chapterId={chapterId}
+        currentChapterTitle={getChapterTitle(chapterId || '')}
+        themeChoices={themeChoices}
+        moveTargetTheme={moveTargetTheme}
+        moveTargetThemeObj={moveTargetThemeObj}
+        moveTargetChapter={moveTargetChapter}
+        moveAvailableChapters={moveAvailableChapters}
+        moveInProgress={moveInProgress}
+        getMoveChapterTitle={getMoveChapterTitle}
+        onTargetThemeChange={handleMoveThemeChange}
+        onTargetChapterChange={handleMoveChapterChange}
+        onCancel={handleCancelMove}
+        onMove={handleMoveItem}
+        onCopy={handleCopyItem}
+      />
 
-          {/* Show action buttons only if target chapter is selected AND different from current */}
-          {moveTargetChapter && moveTargetThemeObj && (
-            (moveTargetTheme !== theme?.id || moveTargetChapter !== chapterId) ? (
-              <div className="editor-move-target-row" style={{ gap: '0.75rem', marginTop: '1rem', flexWrap: 'wrap' }}>
-                <button
-                  className="editor-button"
-                  onClick={handleCancelMove}
-                  disabled={moveInProgress}
-                  style={{ flex: '0 0 auto' }}
-                >
-                  ❌ Cancel
-                </button>
-                <button
-                  className="editor-button primary"
-                  onClick={handleMoveItem}
-                  disabled={moveInProgress}
-                  style={{ flex: 1 }}
-                >
-                  {moveInProgress ? '⏳ Moving...' : '🔀 Move Item'}
-                </button>
-                <button
-                  className="editor-button"
-                  onClick={handleCopyItem}
-                  disabled={moveInProgress}
-                  style={{ 
-                    flex: 1,
-                    background: 'rgba(76, 175, 80, 0.2)',
-                    borderColor: 'rgba(76, 175, 80, 0.5)'
-                  }}
-                >
-                  {moveInProgress ? '⏳ Copying...' : '📋 Copy Item'}
-                </button>
-              </div>
-            ) : (
-              <p style={{ 
-                fontSize: '0.9rem', 
-                color: 'rgba(255, 165, 0, 0.8)', 
-                fontStyle: 'italic',
-                marginTop: '1rem' 
-              }}>
-                ⚠️ Please select a different chapter to move or copy
-              </p>
-            )
-          )}
-        </div>
-        )}
-      </div>
+      <DetailRelatedSection
+        open={relatedSectionOpen}
+        onToggle={() => setRelatedSectionOpen((o) => !o)}
+        universeId={universeId}
+        themeChoices={themeChoices}
+        selectedFilterTheme={selectedFilterTheme}
+        selectedFilterChapter={selectedFilterChapter}
+        chapterOptions={chapterOptions}
+        relatedSearch={relatedSearch}
+        relatedLoading={relatedLoading}
+        relatedHits={relatedHits}
+        selectedRelatedIds={localItem.meta.related || []}
+        onFilterThemeChange={handleFilterThemeChange}
+        onFilterChapterChange={handleFilterChapterChange}
+        onRelatedSearchChange={setRelatedSearch}
+        onToggleRelated={handleToggleRelated}
+      />
 
-      {/* RELATED ITEMS */}
-      <div className="editor-detail-section" style={{ padding: '1rem' }}>
-        <button
-          type="button"
-          className="editor-detail-mobile-collapse-toggle"
-          onClick={() => setRelatedSectionOpen((o) => !o)}
-          aria-expanded={relatedSectionOpen}
-        >
-          <span className="editor-detail-mobile-collapse-title">🔗 Verwandte Runden</span>
-          <span className="editor-detail-mobile-collapse-summary">
-            {localItem.meta.related?.length ?? 0} verknüpft
-          </span>
-          <span className="editor-detail-mobile-collapse-chevron">{relatedSectionOpen ? '▲' : '▼'}</span>
-        </button>
-
-        {relatedSectionOpen && (
-        <>
-        {/* Theme and Chapter Filter Dropdowns */}
-        {universeId && (
-          <div className="editor-move-target-row" style={{ marginBottom: '1rem' }}>
-            <div style={{ flex: 1 }}>
-              <SearchableDropdown
-                value={selectedFilterTheme}
-                options={themeChoices.map(choice => ({ value: choice.id, label: choice.name }))}
-                onChange={handleFilterThemeChange}
-                placeholder="Select Theme..."
-                searchPlaceholder="🔍 Search themes..."
-                label="Filter by Theme"
-              />
-            </div>
-            {selectedFilterTheme && (
-              <div style={{ flex: 1 }}>
-                <SearchableDropdown
-                  value={selectedFilterChapter}
-                  options={chapterOptions.map(option => ({
-                    value: option.id,
-                    label: option.title,
-                  }))}
-                  onChange={handleFilterChapterChange}
-                  placeholder="All Chapters..."
-                  searchPlaceholder="🔍 Search chapters..."
-                  label="Filter by Chapter"
-                />
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="editor-form-group">
-          <label className="editor-form-label">Search Items</label>
-          <input
-            type="text"
-            className="editor-form-input"
-            placeholder="Type to search items..."
-            value={relatedSearch}
-            onChange={(e) => setRelatedSearch(e.target.value)}
-          />
-        </div>
-        <div style={{ 
-          maxHeight: '300px', 
-          overflowY: 'auto', 
-          background: 'rgba(255, 255, 255, 0.05)',
-          borderRadius: '8px',
-          padding: '1rem'
-        }}>
-          {relatedLoading ? <div className="editor-related-status">Suche…</div> : null}
-          {relatedHits.map(relatedItem => {
-            const isSelected = localItem.meta.related?.includes(relatedItem.id);
-            return (
-              <label
-                key={relatedItem.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.75rem',
-                  padding: '0.75rem',
-                  background: isSelected ? 'rgba(33, 150, 243, 0.2)' : 'transparent',
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                  marginBottom: '0.5rem',
-                  border: isSelected ? '1px solid rgba(33, 150, 243, 0.5)' : '1px solid transparent',
-                  transition: 'all 0.2s',
-                }}
-                onMouseEnter={(e) => {
-                  if (!isSelected) e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)';
-                }}
-                onMouseLeave={(e) => {
-                  if (!isSelected) e.currentTarget.style.background = 'transparent';
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={isSelected}
-                  onChange={() => handleToggleRelated(relatedItem.id)}
-                  style={{ width: '18px', height: '18px' }}
-                />
-                <span style={{ fontFamily: 'monospace', opacity: 0.7, fontSize: '0.85rem' }}>
-                  {relatedItem.id}
-                </span>
-                <span style={{ flex: 1 }}>
-                  {relatedItem.word || '(no word)'}
-                </span>
-                <span style={{ opacity: 0.5, fontSize: '0.85rem' }}>
-                  Level {relatedItem.level}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-        <div style={{ marginTop: '1rem' }}>
-          <strong>Selected ({localItem.meta.related?.length || 0}):</strong>
-          {localItem.meta.related && localItem.meta.related.length > 0 ? (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
-              {localItem.meta.related.map(relatedId => (
-                <span
-                  key={relatedId}
-                  style={{
-                    background: 'rgba(33, 150, 243, 0.3)',
-                    padding: '0.4rem 0.8rem',
-                    borderRadius: '6px',
-                    fontSize: '0.85rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                  }}
-                >
-                  {relatedId}
-                  <button
-                    onClick={() => handleToggleRelated(relatedId)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: 'white',
-                      cursor: 'pointer',
-                      padding: 0,
-                      fontSize: '1rem',
-                    }}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p style={{ opacity: 0.5, marginTop: '0.5rem' }}>No related items selected</p>
-          )}
-        </div>
-        </>
-        )}
-      </div>
-
-      {/* META INFORMATION */}
-      <div className="editor-detail-section" style={{ padding: '1rem' }}>
-        <button
-          type="button"
-          className="editor-detail-mobile-collapse-toggle"
-          onClick={() => setMetaSectionOpen((o) => !o)}
-          aria-expanded={metaSectionOpen}
-        >
-          <span className="editor-detail-mobile-collapse-title">📝 Meta-Informationen</span>
-          <span className="editor-detail-mobile-collapse-summary">
-            {[
-              localItem.meta.tags?.length ? `${localItem.meta.tags.length} Tags` : null,
-              metaSourceCount > 0 ? `${metaSourceCount} Quelle${metaSourceCount === 1 ? '' : 'n'}` : null,
-            ].filter(Boolean).join(' · ') || 'Quelle, Tags, Detail'}
-          </span>
-          <span className="editor-detail-mobile-collapse-chevron">{metaSectionOpen ? '▲' : '▼'}</span>
-        </button>
-        {metaSectionOpen && (
-        <>
-        <div className="editor-form-row">
-          <div className="editor-form-group">
-            <label className="editor-form-label">Source</label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
-              <button
-                type="button"
-                className={`editor-button small ${metaSourceCount > 0 ? 'primary' : ''}`}
-                onClick={() => setMetaSourcesModal(splitMetaSourcePipe(localItem.meta.source || ''))}
-              >
-                Quellen{metaSourceCount > 0 ? ` (${metaSourceCount})` : ''}
-              </button>
-              <span className="editor-form-hint" style={{ opacity: 0.72, margin: 0 }}>
-                Mehrere Einträge, gespeichert mit | getrennt
-              </span>
-            </div>
-          </div>
-          <div className="editor-form-group" style={{ position: 'relative' }}>
-            <label className="editor-form-label">Tags</label>
-            <div style={{ 
-              display: 'flex', 
-              flexWrap: 'wrap', 
-              gap: '0.4rem', 
-              padding: '0.4rem 0.5rem',
-              background: 'rgba(255, 255, 255, 0.03)',
-              borderRadius: '4px',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-              minHeight: '40px',
-              alignItems: 'center'
-            }}>
-              {/* Tag Pills */}
-              {localItem.meta.tags && localItem.meta.tags.length > 0 && (
-                <>
-                  {localItem.meta.tags.map((tag, index) => (
-                    <span
-                      key={index}
-                      style={{
-                        background: 'rgba(255, 255, 255, 0.08)',
-                        padding: '0.25rem 0.5rem',
-                        borderRadius: '3px',
-                        fontSize: '0.85rem',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.35rem',
-                        border: 'none',
-                        color: 'rgba(255, 255, 255, 0.9)',
-                      }}
-                    >
-                      {tag}
-                      <button
-                        onClick={() => handleRemoveTag(tag)}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: 'rgba(255, 255, 255, 0.5)',
-                          cursor: 'pointer',
-                          padding: '0',
-                          fontSize: '1rem',
-                          lineHeight: '1',
-                          width: '16px',
-                          height: '16px',
-                          borderRadius: '2px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          transition: 'all 0.15s',
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)';
-                          e.currentTarget.style.color = 'rgba(255, 255, 255, 0.9)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.background = 'transparent';
-                          e.currentTarget.style.color = 'rgba(255, 255, 255, 0.5)';
-                        }}
-                        title="Remove tag"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </>
-              )}
-              {/* Tag Input */}
-              <input
-                ref={tagInputRef}
-                type="text"
-                className="editor-form-input"
-                value={tagInput}
-                onChange={(e) => handleTagInputChange(e.target.value)}
-                onKeyDown={handleTagInputKeyDown}
-                onFocus={() => setShowTagSuggestions(true)}
-                placeholder={localItem.meta.tags && localItem.meta.tags.length > 0 ? "Add tag..." : "Type to add tags..."}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  flex: 1,
-                  minWidth: '120px',
-                  outline: 'none',
-                  color: 'white',
-                  fontSize: '0.9rem',
-                  padding: '0.2rem 0',
-                }}
-              />
-            </div>
-            {/* Autocomplete Suggestions */}
-            {showTagSuggestions && filteredTagSuggestions.length > 0 && (
-              <div
-                ref={tagSuggestionsRef}
-                style={{
-                  position: 'absolute',
-                  top: '100%',
-                  left: 0,
-                  right: 0,
-                  marginTop: '0.2rem',
-                  background: 'rgba(15, 15, 20, 0.98)',
-                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                  borderRadius: '4px',
-                  padding: '0.25rem',
-                  zIndex: 1000,
-                  maxHeight: '180px',
-                  overflowY: 'auto',
-                  backdropFilter: 'blur(8px)',
-                }}
-              >
-                {filteredTagSuggestions.map((tag) => (
-                  <div
-                    key={tag}
-                    onClick={() => handleAddTag(tag)}
-                    style={{
-                      padding: '0.4rem 0.6rem',
-                      cursor: 'pointer',
-                      borderRadius: '3px',
-                      fontSize: '0.875rem',
-                      transition: 'background 0.15s',
-                      color: 'rgba(255, 255, 255, 0.85)',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = 'transparent';
-                    }}
-                  >
-                    {tag}
-                  </div>
-                ))}
-              </div>
-            )}
-            {tagInput.trim() && !allThemeTags.some(t => t.toLowerCase() === tagInput.toLowerCase().trim()) && (
-              <div style={{ marginTop: '0.4rem', fontSize: '0.8rem', opacity: 0.6, color: 'rgba(255, 255, 255, 0.6)' }}>
-                Press Enter to add "{tagInput.trim()}" as new tag
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="editor-form-row" style={{ marginTop: '1rem' }}>
-          <div className="editor-form-group" style={{ flex: 1 }}>
-            <label className="editor-form-label">Detail</label>
-            <textarea
-              className="editor-form-textarea"
-              value={localItem.meta.detail || ''}
-              onChange={(e) => handleFieldChange('meta.detail', e.target.value)}
-              placeholder="Additional detail information"
-              rows={4}
-              style={{ 
-                resize: 'vertical', 
-                minHeight: '100px',
-                fontSize: '0.95rem',
-              }}
-            />
-          </div>
-        </div>
-        </>
-        )}
-      </div>
+      <DetailMetaSection
+        open={metaSectionOpen}
+        onToggle={() => setMetaSectionOpen((o) => !o)}
+        metaSourceCount={metaSourceCount}
+        tags={localItem.meta.tags || []}
+        detail={localItem.meta.detail || ''}
+        allThemeTags={allThemeTags}
+        onOpenMetaSources={() => setMetaSourcesModal(splitMetaSourcePipe(localItem.meta.source || ''))}
+        onTagsChange={(nextTags) => handleFieldChange('meta.tags', nextTags)}
+        onDetailChange={(nextDetail) => handleFieldChange('meta.detail', nextDetail)}
+      />
 
       {/* VISUAL & SPAWN CONFIGURATION */}
       <div className="editor-detail-section" style={{ padding: '1rem' }}>
@@ -3164,7 +2312,7 @@ export function DetailView({
 
         {/* Correct Entries Config */}
         {localItem.correct.map((correct, index) => (
-          <div key={`correct-config-${index}`}>
+          <div key={`correct-config-${correct.uuid || index}`}>
             <VisualConfig
               config={correct.visual}
               onChange={(newConfig) => handleFieldChange(`correct[${index}].visual`, newConfig)}
@@ -3187,7 +2335,7 @@ export function DetailView({
 
         {/* Distractor Entries Config */}
         {localItem.distractors.map((distractor, index) => (
-          <div key={`distractor-config-${index}`}>
+          <div key={`distractor-config-${distractor.uuid || index}`}>
             <VisualConfig
               config={distractor.visual}
               onChange={(newConfig) => handleFieldChange(`distractors[${index}].visual`, newConfig)}
@@ -3209,6 +2357,16 @@ export function DetailView({
         </>
         )}
       </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={handleHiddenFileInputChange}
+        aria-hidden="true"
+        tabIndex={-1}
+      />
 
       {localItem && (
         <DetailModals

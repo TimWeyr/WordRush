@@ -49,14 +49,21 @@ export function SpawnConfig({ config, onChange, label }: SpawnConfigProps) {
     }, 1600);
   };
 
-  const handleChange = (field: string, value: number | string) => {
-    onChange({ ...config, [field]: value } as CorrectEntry | DistractorEntry);
+  const handleFloatChange = (field: 'spawnPosition' | 'spawnSpread' | 'speed', raw: string, min: number, max: number) => {
+    const parsed = Number.parseFloat(raw);
+    if (!Number.isFinite(parsed)) return;
+    onChange({ ...config, [field]: Math.min(max, Math.max(min, parsed)) } as CorrectEntry | DistractorEntry);
   };
 
-  const handleIntChange = (field: string, raw: string, min: number, max: number) => {
+  const handleIntChange = (field: 'points' | 'spawnDelay' | 'hp' | 'damage', raw: string, min: number, max: number) => {
     const parsed = Number.parseInt(raw, 10);
     if (!Number.isFinite(parsed)) return;
-    handleChange(field, Math.min(max, Math.max(min, parsed)));
+    onChange({ ...config, [field]: Math.min(max, Math.max(min, parsed)) } as CorrectEntry | DistractorEntry);
+  };
+
+  const handleBehaviorChange = (value: string) => {
+    onChange({ ...config, behavior: value } as CorrectEntry | DistractorEntry);
+    flashPreview();
   };
 
   return (
@@ -95,8 +102,9 @@ export function SpawnConfig({ config, onChange, label }: SpawnConfigProps) {
             min="0"
             max="1"
             step="0.05"
+            aria-label="Spawn-Position X"
             value={config.spawnPosition}
-            onChange={(e) => handleChange('spawnPosition', parseFloat(e.target.value))}
+            onChange={(e) => handleFloatChange('spawnPosition', e.target.value, 0, 1)}
             style={{ width: '100%' }}
           />
         </label>
@@ -108,8 +116,9 @@ export function SpawnConfig({ config, onChange, label }: SpawnConfigProps) {
             min="0"
             max="0.3"
             step="0.01"
+            aria-label="Spawn-Streuung"
             value={config.spawnSpread}
-            onChange={(e) => handleChange('spawnSpread', parseFloat(e.target.value))}
+            onChange={(e) => handleFloatChange('spawnSpread', e.target.value, 0, 0.3)}
             style={{ width: '100%' }}
           />
         </label>
@@ -121,8 +130,9 @@ export function SpawnConfig({ config, onChange, label }: SpawnConfigProps) {
             min="0.5"
             max="2.5"
             step="0.1"
+            aria-label="Geschwindigkeit"
             value={config.speed}
-            onChange={(e) => handleChange('speed', parseFloat(e.target.value))}
+            onChange={(e) => handleFloatChange('speed', e.target.value, 0.5, 2.5)}
             style={{ width: '100%' }}
           />
         </label>
@@ -134,11 +144,9 @@ export function SpawnConfig({ config, onChange, label }: SpawnConfigProps) {
           <span style={{ fontSize: '0.72rem', opacity: 0.72 }}>Bewegung</span>
           <select
             className="editor-form-select"
+            aria-label="Bewegungsmuster"
             value={config.behavior || 'linear_inward'}
-            onChange={(e) => {
-              handleChange('behavior', e.target.value);
-              flashPreview();
-            }}
+            onChange={(e) => handleBehaviorChange(e.target.value)}
             style={{ padding: '0.4rem', fontSize: '0.85rem', width: '100%' }}
           >
             {BEHAVIORS.map(behavior => (

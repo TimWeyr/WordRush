@@ -9,8 +9,6 @@ interface SearchableDropdownProps {
   searchPlaceholder?: string;
   label?: string;
   onAdd?: () => void;
-  onLoadAll?: () => void;
-  showLoadAll?: boolean;
   disabled?: boolean;
 }
 
@@ -24,8 +22,6 @@ export function SearchableDropdown({
   searchPlaceholder = 'Suchen...',
   label,
   onAdd,
-  onLoadAll,
-  showLoadAll = false,
   disabled = false,
 }: SearchableDropdownProps) {
   const triggerId = useId();
@@ -105,18 +101,6 @@ export function SearchableDropdown({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', gap: '0.5rem' }}>
           <label htmlFor={triggerId} className="editor-sidebar-label">{label}</label>
           <div style={{ display: 'flex', gap: '0.25rem' }}>
-            {showLoadAll && onLoadAll && value && (
-              <button
-                type="button"
-                className="editor-button small primary"
-                onClick={onLoadAll}
-                style={{ padding: '0.25rem 0.5rem', fontSize: '0.7rem' }}
-                title={`Alle Runden für ${label} laden`}
-                aria-label={`Alle Runden für ${label} laden`}
-              >
-                📥
-              </button>
-            )}
             {onAdd && (
               <button
                 type="button"

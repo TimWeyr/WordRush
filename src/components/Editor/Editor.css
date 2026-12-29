@@ -132,10 +132,6 @@
   font-weight: 600;
 }
 
-.editor-sidebar-dropdown {
-  margin-bottom: 1rem;
-}
-
 .editor-sidebar-label {
   font-size: 0.85rem;
   color: rgba(255, 255, 255, 0.7);
@@ -200,15 +196,17 @@
   padding-right: 300px; /* Make space only when validation drawer is open */
 }
 
-/* Collapsible navigation (mobile) */
-.editor-nav-collapse-toggle {
+/* Shared collapsible section toggles (sidebar nav, metadata, detail blocks) */
+.editor-nav-collapse-toggle,
+.editor-metadata-collapse-toggle,
+.editor-detail-mobile-collapse-toggle {
   width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem 0.5rem;
   padding: 0.55rem 0.65rem;
-  margin: 0 0 0.5rem 0;
+  margin: 0 0 0.75rem 0;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.06);
@@ -219,63 +217,26 @@
   transition: background 0.15s;
 }
 
-.editor-nav-collapse-toggle:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.editor-nav-collapse-title {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: rgba(255, 255, 255, 0.55);
-  font-weight: 600;
-  flex: 0 0 auto;
-}
-
-.editor-nav-collapse-summary {
-  flex: 1 1 100%;
-  font-size: 0.82rem;
-  color: rgba(255, 255, 255, 0.88);
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.editor-nav-collapse-chevron {
-  flex: 0 0 auto;
-  margin-left: auto;
-  font-size: 0.65rem;
-  opacity: 0.75;
-}
-
-.editor-nav-collapse-body {
-  padding-top: 0.25rem;
+.editor-nav-collapse-toggle {
+  margin-bottom: 0.5rem;
 }
 
 .editor-metadata-collapse-toggle {
-  width: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 0.5rem;
-  padding: 0.55rem 0.65rem;
-  margin: 0 0 0.85rem 0;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
-  cursor: pointer;
-  text-align: left;
-  font: inherit;
-  transition: background 0.15s;
+  margin-bottom: 0.85rem;
 }
 
-.editor-metadata-collapse-toggle:hover {
+.editor-detail-mobile-collapse-toggle {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.editor-nav-collapse-toggle:hover,
+.editor-metadata-collapse-toggle:hover,
+.editor-detail-mobile-collapse-toggle:hover {
   background: rgba(255, 255, 255, 0.1);
 }
 
+.editor-nav-collapse-title,
 .editor-metadata-collapse-title {
   font-size: 0.72rem;
   text-transform: uppercase;
@@ -285,7 +246,15 @@
   flex: 0 0 auto;
 }
 
-.editor-metadata-collapse-summary {
+.editor-detail-mobile-collapse-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.editor-nav-collapse-summary,
+.editor-metadata-collapse-summary,
+.editor-detail-mobile-collapse-summary {
   flex: 1 1 100%;
   font-size: 0.82rem;
   color: rgba(255, 255, 255, 0.88);
@@ -296,53 +265,23 @@
   min-width: 0;
 }
 
-.editor-metadata-collapse-chevron {
-  flex: 0 0 auto;
-  margin-left: auto;
-  font-size: 0.65rem;
-  opacity: 0.75;
-}
-
-/* DetailView: collapsible blocks on mobile */
-.editor-detail-mobile-collapse-toggle {
-  width: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 0.5rem;
-  padding: 0.55rem 0.65rem;
-  margin: 0 0 0.75rem 0;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.05);
-  color: #fff;
-  cursor: pointer;
-  text-align: left;
-  font: inherit;
-}
-
-.editor-detail-mobile-collapse-title {
-  font-size: 0.9rem;
-  font-weight: 600;
-  flex: 0 0 auto;
-}
-
 .editor-detail-mobile-collapse-summary {
-  flex: 1 1 100%;
   font-size: 0.78rem;
   color: rgba(255, 255, 255, 0.65);
   line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
 }
 
+.editor-nav-collapse-chevron,
+.editor-metadata-collapse-chevron,
 .editor-detail-mobile-collapse-chevron {
   flex: 0 0 auto;
   margin-left: auto;
   font-size: 0.65rem;
   opacity: 0.75;
+}
+
+.editor-nav-collapse-body {
+  padding-top: 0.25rem;
 }
 
 /* Correct/Distractor entry cards — stack Remove on mobile */
@@ -1266,8 +1205,67 @@
   max-width: 100%;
 }
 
-.editor-game-toggle--spaced {
-  margin-bottom: 0.75rem;
+.editor-related-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  margin-bottom: 0.5rem;
+  border: 1px solid transparent;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.editor-related-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.editor-related-row--selected,
+.editor-related-row--selected:hover {
+  background: rgba(33, 150, 243, 0.2);
+  border-color: rgba(33, 150, 243, 0.5);
+}
+
+.editor-tag-remove {
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  padding: 0;
+  font-size: 1rem;
+  line-height: 1;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s, color 0.15s;
+}
+
+.editor-tag-remove:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.editor-tag-suggestion {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 0.4rem 0.6rem;
+  cursor: pointer;
+  border-radius: 3px;
+  font-size: 0.875rem;
+  transition: background 0.15s;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.editor-tag-suggestion:hover {
+  background: rgba(255, 255, 255, 0.09);
 }
 
 .editor-game-toggle--compact .editor-game-toggle__btn {

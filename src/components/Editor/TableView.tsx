@@ -9,6 +9,8 @@ import { setByPath } from './setByPath';
 import { estimateRoundHeight, prefixHeights, visibleRange } from './editorVirtual';
 import { rgbOf } from './colorStudio';
 import { safeGetStorage, safeSetStorage } from './editorStorage';
+import { applyParsedItems, newSpeed, newVisual } from './tableParserApply';
+import { RoundRowMetaCells } from './RoundRowMetaCells';
 
 const COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -28,26 +30,6 @@ interface TableViewProps {
 }
 
 const MAX_CONTEXT_LENGTH = 60;
-
-const STREETSMARTS_APP_ORIGIN = 'https://streetsmarts.vercel.app';
-
-function streetSmartsItemUrl(itemId: string): string {
-  return `${STREETSMARTS_APP_ORIGIN}/?entry=${encodeURIComponent(itemId)}`;
-}
-
-// Shared by the new-item action and the text parser. Existing entries keep their visuals.
-function newVisual() {
-  const variants = ['hexagon', 'star', 'bubble', 'spike', 'square', 'diamond'] as const;
-  return {
-    color: '#' + Math.floor(Math.random() * 16777215).toString(16).padStart(6, '0'),
-    variant: variants[Math.floor(Math.random() * variants.length)],
-    fontSize: 0.9 + Math.random() * 0.3,
-  };
-}
-
-function newSpeed(kind: 'correct' | 'distractor'): number {
-  return kind === 'correct' ? 0.9 + Math.random() * 0.2 : 1.1 + Math.random() * 0.3;
-}
 
 export function TableView({
   items: loadedItems,
@@ -582,219 +564,27 @@ export function TableView({
   const handleSaveParsedItem = async (parsedDataArray: ParsedItemData[]) => {
     if (parserSavingRef.current) return;
     if (!chapterId || !themeId) {
-      showToast('Cannot create items: Chapter or Theme not selected', 'error');
+      showToast('Bitte zuerst ein Kapitel auswählen', 'error');
       return;
     }
 
-    const currentItems = itemsRef.current;
-    const existingById = new Map(currentItems.map(item => [item.id, item]));
-    const itemsToProcess: Item[] = [];
-    const idsToProcess: string[] = [];
-    
-    const randomSpawn = () => 0.1 + Math.random() * 0.8;
+    const { nextItems, itemsToSave, newItems, warnings, updateCount, createCount } = applyParsedItems(
+      itemsRef.current,
+      parsedDataArray,
+      { chapterId, themeId },
+    );
 
-    // Extract max ID from items (for new items)
-    let currentMaxId = currentItems.reduce((max, item) => {
-      const match = item.id.match(/\d+$/);
-      if (match) {
-        const num = parseInt(match[0], 10);
-        return Math.max(max, num);
-      }
-      return max;
-    }, 0);
+    warnings.forEach((w) => showToast(w.message, w.severity, w.severity === 'error' ? 4000 : 3000));
 
-    // Process each parsed item
-    for (const parsedData of parsedDataArray) {
-      const targetChapterId = parsedData.cid || chapterId; // Use cid if provided, else current chapter
-      const roundId = parsedData.rid; // Round ID for updates
-      
-      // Validate targetChapterId
-      if (!targetChapterId || targetChapterId === 'null' || targetChapterId === 'UNKNOWN') {
-        showToast(`⚠️ Invalid chapter ID: "${targetChapterId}". Please specify cid. or select a chapter.`, 'error', 4000);
-        continue;
-      }
-      
-      // Check if this is an UPDATE (rid provided) or CREATE (no rid)
-      if (roundId) {
-        // UPDATE EXISTING ITEM
-        const existingItem = existingById.get(roundId);
-        
-        if (!existingItem) {
-          showToast(`⚠️ Item ${roundId} not found, skipping update`, 'warning', 3000);
-          continue;
-        }
-        
-        // Update only editable fields, preserve visual/spawn configs
-        const updatedCorrects = existingItem.correct.map((existing) => {
-          const parsed = parsedData.corrects.find(c => c.word === existing.entry.word);
-          if (parsed) {
-            // Match by word: update context, order, level
-            return {
-              ...existing,
-              context: parsed.context,
-              collectionOrder: parsed.order,
-              level: parsed.level
-            };
-          }
-          // No match: keep existing
-          return existing;
-        });
-        
-        // Add new correct entries that don't exist yet
-        parsedData.corrects.forEach(c => {
-          const exists = existingItem.correct.some(e => e.entry.word === c.word);
-          if (!exists) {
-            updatedCorrects.push({
-              entry: { word: c.word, type: 'word' as const },
-              spawnPosition: randomSpawn(),
-              spawnSpread: 0.05 + Math.random() * 0.05,
-              speed: newSpeed('correct'),
-              points: 10,
-              pattern: 'single' as const,
-              context: c.context,
-              collectionOrder: c.order,
-              level: c.level,
-              visual: newVisual(),
-            });
-          }
-        });
-        
-        const updatedDistractors = existingItem.distractors.map((existing) => {
-          const parsed = parsedData.distractors.find(d => d.word === existing.entry.word);
-          if (parsed) {
-            // Match by word: update redirect, context, level
-            return {
-              ...existing,
-              redirect: parsed.redirect,
-              context: parsed.context,
-              level: parsed.level
-            };
-          }
-          // No match: keep existing
-          return existing;
-        });
-        
-        // Add new distractor entries that don't exist yet
-        parsedData.distractors.forEach(d => {
-          const exists = existingItem.distractors.some(e => e.entry.word === d.word);
-          if (!exists) {
-            updatedDistractors.push({
-              entry: { word: d.word, type: 'word' as const },
-              spawnPosition: randomSpawn(),
-              spawnSpread: 0.05 + Math.random() * 0.05,
-              speed: newSpeed('distractor'),
-              points: 10,
-              damage: 1,
-              redirect: d.redirect,
-              context: d.context,
-              level: d.level,
-              visual: newVisual(),
-            });
-          }
-        });
-        
-        const updatedItem: Item = {
-          ...existingItem,
-          chapter: targetChapterId, // Allow cross-chapter updates
-          level: parsedData.level,
-          game: parsedData.game ?? existingItem.game, // g. missing = keep existing
-          base: {
-            ...existingItem.base,
-            context: parsedData.baseContext // Only context can change, not word
-          },
-          correct: updatedCorrects,
-          distractors: updatedDistractors,
-          meta: {
-            ...existingItem.meta,
-            source: parsedData.source ?? existingItem.meta.source, // s. missing = keep existing
-            detail: parsedData.detail ?? existingItem.meta.detail,
-            tags: parsedData.tags ?? existingItem.meta.tags // t. overrides all tags
-          }
-        };
-        
-        itemsToProcess.push(updatedItem);
-        idsToProcess.push(roundId);
-      } else {
-        // CREATE NEW ITEM
-        currentMaxId++;
-        const newId = `${targetChapterId}_${String(currentMaxId).padStart(3, '0')}`;
-
-        // Smart spawn distribution based on word lengths and count
-        const correctWords = parsedData.corrects.map(c => c.word);
-        const distractorWords = parsedData.distractors.map(d => d.word);
-        const { corrects: correctDist, distractors: distractorDist } = 
-          distributeCorrectAndDistractors(correctWords, distractorWords);
-
-        const correctEntries = parsedData.corrects.map((c, idx) => ({
-          entry: { word: c.word, type: 'word' as const },
-          spawnPosition: correctDist[idx]?.position ?? randomSpawn(),
-          spawnSpread: correctDist[idx]?.spread ?? 0.05,
-          speed: newSpeed('correct'),
-          points: 10,
-          pattern: 'single' as const,
-          context: c.context,
-          collectionOrder: c.order,
-          level: c.level,
-          visual: newVisual(),
-        }));
-
-        const distractors = parsedData.distractors.map((d, idx) => ({
-          entry: { word: d.word, type: 'word' as const },
-          spawnPosition: distractorDist[idx]?.position ?? randomSpawn(),
-          spawnSpread: distractorDist[idx]?.spread ?? 0.05,
-          speed: newSpeed('distractor'),
-          points: 10,
-          damage: 1,
-          redirect: d.redirect,
-          context: d.context,
-          level: d.level,
-          visual: newVisual(),
-        }));
-
-        const newItem: Item = {
-          id: newId,
-          theme: themeId,
-          chapter: targetChapterId,
-          level: parsedData.level,
-          published: true,
-          game: parsedData.game, // undefined = default 'sw' (both games)
-          base: {
-            word: parsedData.base,
-            type: 'word',
-            context: parsedData.baseContext,
-            visual: newVisual(),
-          },
-          correct: correctEntries,
-          distractors: distractors,
-          meta: {
-            source: parsedData.source || '',
-            detail: parsedData.detail,
-            tags: parsedData.tags || [],
-            related: [],
-            difficultyScaling: {
-              speedMultiplierPerReplay: 0.1,
-              colorContrastFade: false,
-            },
-          },
-        };
-
-        itemsToProcess.push(newItem);
-        idsToProcess.push(newId);
-      }
-    }
-
-    if (itemsToProcess.length === 0) {
+    if (itemsToSave.length === 0) {
       return;
     }
 
-    const processedById = new Map(itemsToProcess.map(item => [item.id, item]));
-    const updatedItems = currentItems.map(item => processedById.get(item.id) || item);
-    const newItems = itemsToProcess.filter(item => !existingById.has(item.id));
-    const updateCount = itemsToProcess.length - newItems.length;
-    const createCount = newItems.length;
+    const itemsToProcess = itemsToSave;
+    const idsToProcess = itemsToSave.map((item) => item.id);
 
     setUndoEntry(null);
-    commitNow([...updatedItems, ...newItems]);
+    commitNow(nextItems);
 
     parserSavingRef.current = true;
     try {
@@ -1334,176 +1124,25 @@ export function TableView({
                   <>
                     {/* Line 1: Base Entry Row */}
                     <tr key={`${item.id}-base`} className="editor-table-3line-row" data-item-id={item.id} data-laser={laser} data-health={health} data-dirty={isDirtyRow ? '1' : undefined}>
-                      {/* Actions Column - FIRST! */}
-                      <td rowSpan={3} style={{ verticalAlign: 'middle', borderRight: '2px solid rgba(255,255,255,0.2)', padding: '0.3rem' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                          <button
-                            className="editor-button small"
-                            onClick={() => handleSaveItem(item)}
-                            disabled={savingItems.has(item.id) || deletingItems.has(item.id)}
-                            style={{ 
-                              padding: '0.3rem 0.4rem', 
-                              fontSize: '0.7rem',
-                              width: '100%',
-                              background: (savingItems.has(item.id) || deletingItems.has(item.id)) ? 'rgba(100, 100, 100, 0.5)' : 'rgba(33, 150, 243, 0.3)',
-                              cursor: (savingItems.has(item.id) || deletingItems.has(item.id)) ? 'not-allowed' : 'pointer'
-                            }}
-                            title="Save this item to database"
-                          >
-                            {savingItems.has(item.id) ? '⏳' : '💾'}
-                          </button>
-                          <button
-                            className="editor-button small danger"
-                            onClick={() => handleDeleteItem(item)}
-                            disabled={deletingItems.has(item.id) || savingItems.has(item.id)}
-                            style={{ 
-                              padding: '0.3rem 0.4rem', 
-                              fontSize: '0.7rem',
-                              width: '100%',
-                              cursor: (deletingItems.has(item.id) || savingItems.has(item.id)) ? 'not-allowed' : 'pointer'
-                            }}
-                            title="Delete this item from database"
-                          >
-                            {deletingItems.has(item.id) ? '⏳' : '🗑️'}
-                          </button>
-                          <button
-                            className="editor-button small primary"
-                            onClick={() => selectItem(item.id)}
-                            style={{ padding: '0.3rem 0.4rem', fontSize: '0.7rem', width: '100%' }}
-                            title="Edit item in detail view"
-                          >
-                            ✏️
-                          </button>
-                          <button
-                            className="editor-button small"
-                            onClick={() => {
-                              setEditingItem(item);
-                              setShowTextParserModal(true);
-                            }}
-                            style={{ padding: '0.3rem 0.4rem', fontSize: '0.7rem', width: '100%' }}
-                            title="Edit in text parser"
-                          >
-                            📝
-                          </button>
-                          <button
-                            className="editor-button small"
-                            onClick={() => handleQuickClone(item)}
-                            style={{ padding: '0.3rem 0.4rem', fontSize: '0.7rem', width: '100%' }}
-                            title="Clone with random spawn"
-                          >
-                            📋
-                          </button>
-                          <a
-                            href={streetSmartsItemUrl(item.id)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="editor-button small"
-                            style={{
-                              padding: '0.3rem 0.4rem',
-                              fontSize: '0.7rem',
-                              width: '100%',
-                              textAlign: 'center',
-                              textDecoration: 'none',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              boxSizing: 'border-box',
-                            }}
-                            title="Open in StreetSmarts (?entry= deep link)"
-                          >
-                            🌐
-                          </a>
-                        </div>
-                      </td>
-                      
-                      {/* Checkbox */}
-                      <td rowSpan={3} style={{ 
-                        verticalAlign: 'middle', 
-                        borderRight: '1px solid rgba(255,255,255,0.1)', 
-                        padding: '0.5rem 0.3rem',
-                        background: getChapterInfo(item).color,
-                        textAlign: 'center'
-                      }}>
-                        <input
-                          type="checkbox"
-                          checked={selectedItems.has(item.id)}
-                          onChange={() => handleToggleSelect(item.id)}
-                          style={{ 
-                            width: '18px', 
-                            height: '18px',
-                            cursor: 'pointer'
-                          }}
-                          title={`Chapter: ${getChapterInfo(item).name}\nID: ${getChapterInfo(item).id}\n\nSelect ${item.id}`}
-                        />
-                      </td>
-                      
-                      {/* Combined ID / Level / Published / Game */}
-                      <td rowSpan={3} style={{ 
-                        fontFamily: 'monospace', 
-                        fontSize: '0.7rem', 
-                        verticalAlign: 'middle', 
-                        borderRight: '2px solid rgba(255,255,255,0.15)', 
-                        padding: '0.4rem 0.3rem',
-                        background: 'rgba(33, 150, 243, 0.02)',
-                        color: 'rgba(255, 255, 255, 0.9)'
-                      }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', alignItems: 'center' }}>
-                          <div style={{ fontWeight: 500, fontSize: '0.75rem' }}>{item.id}</div>
-                          <select
-                            className="editor-table-input"
-                            value={item.level}
-                            onChange={(e) => handleCellChange(item.id, 'level', parseInt(e.target.value))}
-                            style={{ 
-                              padding: '0.2rem', 
-                              width: '50px', 
-                              fontSize: '0.7rem',
-                              textAlign: 'center',
-                              fontWeight: 600
-                            }}
-                          >
-                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(level => (
-                              <option key={level} value={level}> {level}</option>
-                            ))}
-                          </select>
-                          <input
-                            type="checkbox"
-                            checked={item.published !== false}
-                            onChange={(e) => handleCellChange(item.id, 'published', e.target.checked)}
-                            style={{ 
-                              width: '16px', 
-                              height: '16px',
-                              cursor: 'pointer'
-                            }}
-                            title={item.published !== false ? 'Published' : 'Unpublished'}
-                          />
-                          <div
-                            className="editor-game-toggle editor-game-toggle--compact"
-                            title="Game: sw=both, s=StreetSmarts only, w=WordRush only"
-                            role="group"
-                            aria-label="Which games use this item"
-                          >
-                            {(['sw', 's', 'w'] as const).map((val) => {
-                              const current = item.game ?? 'sw';
-                              const active = current === val;
-                              const labels: Record<string, string> = { sw: 'S+W', s: 'S', w: 'W' };
-                              const t =
-                                val === 'sw' ? 'Both games' : val === 's' ? 'StreetSmarts only' : 'WordRush only';
-                              return (
-                                <button
-                                  key={val}
-                                  type="button"
-                                  className={`editor-game-toggle__btn editor-game-toggle__btn--${val}${active ? ' editor-game-toggle__btn--active' : ''}`}
-                                  title={t}
-                                  aria-pressed={active}
-                                  onClick={() => handleCellChange(item.id, 'game', val)}
-                                >
-                                  {labels[val]}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </td>
+                      <RoundRowMetaCells
+                        item={item}
+                        rowSpan={3}
+                        verticalAlign="middle"
+                        chapterInfo={getChapterInfo(item)}
+                        isSelected={selectedItems.has(item.id)}
+                        isSaving={savingItems.has(item.id)}
+                        isDeleting={deletingItems.has(item.id)}
+                        onSave={handleSaveItem}
+                        onDelete={handleDeleteItem}
+                        onSelectDetail={selectItem}
+                        onOpenParser={(target) => {
+                          setEditingItem(target);
+                          setShowTextParserModal(true);
+                        }}
+                        onQuickClone={handleQuickClone}
+                        onToggleSelect={handleToggleSelect}
+                        onCellChange={handleCellChange}
+                      />
                       <td style={{ background: 'rgba(100, 100, 255, 0.08)', textAlign: 'center', padding: '0.3rem' }}>
                         <input
                           type="color"
@@ -1634,171 +1273,25 @@ export function TableView({
                   <>
                     {/* Base row (always first) */}
                     <tr key={`${item.id}-base`} className="editor-table-3line-row" data-item-id={item.id} data-laser={laser} data-health={health} data-dirty={isDirtyRow ? '1' : undefined}>
-                      <td rowSpan={3 + item.correct.length + item.distractors.length} style={{ verticalAlign: 'top', borderRight: '2px solid rgba(255,255,255,0.2)', padding: '0.3rem' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                          <button
-                            className="editor-button small"
-                            onClick={() => handleSaveItem(item)}
-                            disabled={savingItems.has(item.id) || deletingItems.has(item.id)}
-                            style={{ 
-                              padding: '0.3rem 0.4rem', 
-                              fontSize: '0.7rem',
-                              width: '100%',
-                              background: (savingItems.has(item.id) || deletingItems.has(item.id)) ? 'rgba(100, 100, 100, 0.5)' : 'rgba(33, 150, 243, 0.3)',
-                              cursor: (savingItems.has(item.id) || deletingItems.has(item.id)) ? 'not-allowed' : 'pointer'
-                            }}
-                            title="Save this item to database"
-                          >
-                            {savingItems.has(item.id) ? '⏳' : '💾'}
-                          </button>
-                          <button
-                            className="editor-button small danger"
-                            onClick={() => handleDeleteItem(item)}
-                            disabled={deletingItems.has(item.id) || savingItems.has(item.id)}
-                            style={{ 
-                              padding: '0.3rem 0.4rem', 
-                              fontSize: '0.7rem',
-                              width: '100%',
-                              cursor: (deletingItems.has(item.id) || savingItems.has(item.id)) ? 'not-allowed' : 'pointer'
-                            }}
-                            title="Delete this item from database"
-                          >
-                            {deletingItems.has(item.id) ? '⏳' : '🗑️'}
-                          </button>
-                          <button
-                            className="editor-button small primary"
-                            onClick={() => selectItem(item.id)}
-                            style={{ padding: '0.3rem 0.4rem', fontSize: '0.7rem', width: '100%' }}
-                            title="Edit item in detail view"
-                          >
-                            ✏️
-                          </button>
-                          <button
-                            className="editor-button small"
-                            onClick={() => {
-                              setEditingItem(item);
-                              setShowTextParserModal(true);
-                            }}
-                            style={{ padding: '0.3rem 0.4rem', fontSize: '0.7rem', width: '100%' }}
-                            title="Edit in text parser"
-                          >
-                            📝
-                          </button>
-                          <button
-                            className="editor-button small"
-                            onClick={() => handleQuickClone(item)}
-                            style={{ padding: '0.3rem 0.4rem', fontSize: '0.7rem', width: '100%' }}
-                            title="Clone with random spawn"
-                          >
-                            📋
-                          </button>
-                          <a
-                            href={streetSmartsItemUrl(item.id)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="editor-button small"
-                            style={{
-                              padding: '0.3rem 0.4rem',
-                              fontSize: '0.7rem',
-                              width: '100%',
-                              textAlign: 'center',
-                              textDecoration: 'none',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              boxSizing: 'border-box',
-                            }}
-                            title="Open in StreetSmarts (?entry= deep link)"
-                          >
-                            🌐
-                          </a>
-                        </div>
-                      </td>
-                      <td rowSpan={3 + item.correct.length + item.distractors.length} style={{ 
-                        verticalAlign: 'top', 
-                        borderRight: '1px solid rgba(255,255,255,0.1)', 
-                        padding: '0.5rem 0.3rem',
-                        background: getChapterInfo(item).color,
-                        textAlign: 'center'
-                      }}>
-                        <input
-                          type="checkbox"
-                          checked={selectedItems.has(item.id)}
-                          onChange={() => handleToggleSelect(item.id)}
-                          style={{ 
-                            width: '18px', 
-                            height: '18px',
-                            cursor: 'pointer'
-                          }}
-                          title={`Chapter: ${getChapterInfo(item).name}\nID: ${getChapterInfo(item).id}\n\nSelect ${item.id}`}
-                        />
-                      </td>
-                      <td rowSpan={3 + item.correct.length + item.distractors.length} style={{ 
-                        fontFamily: 'monospace', 
-                        fontSize: '0.7rem', 
-                        verticalAlign: 'top', 
-                        borderRight: '2px solid rgba(255,255,255,0.15)', 
-                        padding: '0.4rem 0.3rem',
-                        background: 'rgba(33, 150, 243, 0.02)',
-                        color: 'rgba(255, 255, 255, 0.9)'
-                      }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', alignItems: 'center' }}>
-                          <div style={{ fontWeight: 500, fontSize: '0.75rem' }}>{item.id}</div>
-                          <select
-                            className="editor-table-input"
-                            value={item.level}
-                            onChange={(e) => handleCellChange(item.id, 'level', parseInt(e.target.value))}
-                            style={{ 
-                              padding: '0.2rem', 
-                              width: '50px', 
-                              fontSize: '0.7rem',
-                              textAlign: 'center',
-                              fontWeight: 600
-                            }}
-                          >
-                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(level => (
-                              <option key={level} value={level}> {level}</option>
-                            ))}
-                          </select>
-                          <input
-                            type="checkbox"
-                            checked={item.published !== false}
-                            onChange={(e) => handleCellChange(item.id, 'published', e.target.checked)}
-                            style={{ 
-                              width: '16px', 
-                              height: '16px',
-                              cursor: 'pointer'
-                            }}
-                            title={item.published !== false ? 'Published' : 'Unpublished'}
-                          />
-                          <div
-                            className="editor-game-toggle editor-game-toggle--compact"
-                            title="Game: sw=both, s=StreetSmarts only, w=WordRush only"
-                            role="group"
-                            aria-label="Which games use this item"
-                          >
-                            {(['sw', 's', 'w'] as const).map((val) => {
-                              const current = item.game ?? 'sw';
-                              const active = current === val;
-                              const labels: Record<string, string> = { sw: 'S+W', s: 'S', w: 'W' };
-                              const t =
-                                val === 'sw' ? 'Both games' : val === 's' ? 'StreetSmarts only' : 'WordRush only';
-                              return (
-                                <button
-                                  key={val}
-                                  type="button"
-                                  className={`editor-game-toggle__btn editor-game-toggle__btn--${val}${active ? ' editor-game-toggle__btn--active' : ''}`}
-                                  title={t}
-                                  aria-pressed={active}
-                                  onClick={() => handleCellChange(item.id, 'game', val)}
-                                >
-                                  {labels[val]}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </td>
+                      <RoundRowMetaCells
+                        item={item}
+                        rowSpan={3 + item.correct.length + item.distractors.length}
+                        verticalAlign="top"
+                        chapterInfo={getChapterInfo(item)}
+                        isSelected={selectedItems.has(item.id)}
+                        isSaving={savingItems.has(item.id)}
+                        isDeleting={deletingItems.has(item.id)}
+                        onSave={handleSaveItem}
+                        onDelete={handleDeleteItem}
+                        onSelectDetail={selectItem}
+                        onOpenParser={(target) => {
+                          setEditingItem(target);
+                          setShowTextParserModal(true);
+                        }}
+                        onQuickClone={handleQuickClone}
+                        onToggleSelect={handleToggleSelect}
+                        onCellChange={handleCellChange}
+                      />
                       {/* Base entry cells */}
                       <td style={{ background: 'rgba(100, 100, 255, 0.08)', textAlign: 'center', padding: '0.5rem' }}>
                         <input

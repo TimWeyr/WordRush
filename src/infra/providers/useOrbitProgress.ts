@@ -6,20 +6,6 @@ import { guestSnapshot, progressAt, progressWrites, type Snapshot } from '@/logi
 import type { Item } from '@/types/content.types';
 
 const cache = new Map<string, Snapshot>();
-async function guestCatalog(universe: string, signal: AbortSignal) {
-  const result = await jsonLoader.loadGalaxyView(universe);
-  if (!result.ok) throw new Error(result.error);
-  const items: Item[] = [];
-  // Reuse cached chapter data. Limit concurrency on direct planet links.
-  await Promise.all(result.data.themes.map(async theme => {
-    for (const chapter of Object.keys(theme.chapters)) {
-      if (signal.aborted) return;
-      items.push(...await jsonLoader.loadChapter(universe, theme.id, chapter));
-    }
-  }));
-  return guestSnapshot(items);
-}
-
 export function useOrbitProgress(universe?: string, theme?: string, timeline = false, guestItems?: Item[]) {
   const { user, loading } = useAuth();
   const player = user?.id;
@@ -27,15 +13,16 @@ export function useOrbitProgress(universe?: string, theme?: string, timeline = f
   const [result, setResult] = useState<{key: string; data?: Snapshot; error?: boolean}>();
   const [revision, retry] = useState(0);
   const local = !player && !timeline ? guestItems : undefined;
+  const hasLocal = !!local;
   const guestData = useMemo(() => local && guestSnapshot(local), [local]);
   useEffect(() => {
-    if (loading || !universe || (!player && !timeline)) return;
+    if (loading || !universe || hasLocal) return;
     const controller = new AbortController();
     const signal = controller.signal;
     const reload = () => retry(r => r + 1);
     progressWrites.addEventListener('saved', reload);
     const request = async () => {
-      if (!player) return guestCatalog(universe, signal);
+      if (!player) return guestSnapshot(await jsonLoader.loadFreeRounds(universe));
       const { data, error } = await supabase.rpc('wordrush_progress', {
         p_universe: universe, p_theme: theme ?? null, p_timeline: timeline,
       }).abortSignal(signal);
@@ -56,7 +43,7 @@ export function useOrbitProgress(universe?: string, theme?: string, timeline = f
       controller.abort();
       progressWrites.removeEventListener('saved', reload);
     };
-  }, [loading, universe, theme, player, timeline, key, revision]);
+  }, [loading, universe, theme, player, timeline, hasLocal, key, revision]);
   const current = result?.key === key ? result : undefined;
   const data = loading ? undefined : guestData ?? current?.data ?? cache.get(key);
   const progress = useMemo(() => data && progressAt(data), [data]);

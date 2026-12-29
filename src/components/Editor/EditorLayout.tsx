@@ -202,11 +202,14 @@ function EditorLayoutContent() {
       setSelectedTheme(theme);
       setSelectedChapter('');
       setItems([]);
-    })();
+    })().catch(error => {
+      console.error('Failed to load universe:', error);
+      if (!cancelled) showToast('Die Welt konnte nicht geladen werden', 'error');
+    });
     return () => {
       cancelled = true;
     };
-  }, [universeParam, themeParam, chapterParam, loadChapterData]);
+  }, [universeParam, themeParam, chapterParam, loadChapterData, showToast]);
 
   const handleUniverseChange = async (universeId: string) => {
     const universe = universes.find(u => u.id === universeId);

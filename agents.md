@@ -92,7 +92,8 @@ Universe (e.g. "psychiatrie", "englisch")
 **Database relations:**
 - `rounds.chapter_uuid` → `chapters.uuid` (primary relation, NOT NULL)
 - `rounds.chapter_id` → `chapters.id` (optional, human-readable)
-- **Important:** Always load rounds with JOIN to get `chapters.id`. See `SupabaseLoader.loadRounds()`.
+- **Important:** Always load rounds with JOIN to get `chapters.id`. See `SupabaseLoader.loadRoundsWithItems()`.
+- **Never load chapters in a loop.** Use `jsonLoader.loadChapters()` / `loadAllThemeItems()`, which bundle everything that is not cached. They throw on a database error.
 
 **Known pitfalls:**
 - `saveCompleteItem()` / `deleteRound()` are NOT transactional (delete + re-insert pattern) - see AUDIT.md §1.2

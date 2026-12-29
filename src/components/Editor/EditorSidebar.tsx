@@ -3,7 +3,7 @@ import type { Universe, Theme, Item } from '@/types/content.types';
 import { AddNewDialog } from './AddNewDialog';
 import { useToast } from '../Toast/ToastContainer';
 import { SearchableDropdown } from './SearchableDropdown';
-import { jsonLoader } from '@/infra/utils/JSONLoader';
+import { jsonLoader, type ChapterRef } from '@/infra/utils/JSONLoader';
 import { useEditorMobile, useEditorMobileSectionInitiallyOpen } from '@/hooks/useEditorMobile';
 
 type SearchScope = 'chapter' | 'theme' | 'universe';
@@ -85,18 +85,8 @@ export function EditorSidebar({
       // Load all items from all chapters in theme
       setLoadingItems(true);
       try {
-        const allItems: Item[] = [];
-        const chapterIds = Object.keys(selectedTheme.chapters);
-        
-        for (const chapterId of chapterIds) {
-          const chapterItems = await jsonLoader.loadChapter(
-            selectedUniverse.id,
-            selectedTheme.id,
-            chapterId,
-            false // Don't filter published in editor
-          );
-          allItems.push(...chapterItems);
-        }
+        const allItems = await jsonLoader.loadAllThemeItems(
+          selectedUniverse.id, selectedTheme.id, Object.keys(selectedTheme.chapters));
 
         // Filter out items with null/undefined chapter or theme
         const validItems = allItems.filter(item => item.chapter && item.theme);
@@ -140,37 +130,18 @@ export function EditorSidebar({
 
       setLoadingItems(true);
       try {
-        const allItems: Item[] = [];
+        let allItems: Item[] = [];
 
         if (searchScope === 'theme' && selectedTheme) {
-          // Load all chapters in current theme
-          const chapterIds = Object.keys(selectedTheme.chapters);
-          for (const chapterId of chapterIds) {
-            const chapterItems = await jsonLoader.loadChapter(
-              selectedUniverse.id,
-              selectedTheme.id,
-              chapterId,
-              false // Don't filter published in editor
-            );
-            allItems.push(...chapterItems);
-          }
+          allItems = await jsonLoader.loadAllThemeItems(
+            selectedUniverse.id, selectedTheme.id, Object.keys(selectedTheme.chapters));
         } else if (searchScope === 'universe') {
-          // Load all themes and chapters in universe
+          const refs: ChapterRef[] = [];
           for (const themeId of selectedUniverse.themes) {
             const theme = await jsonLoader.loadTheme(selectedUniverse.id, themeId);
-            if (theme) {
-              const chapterIds = Object.keys(theme.chapters);
-              for (const chapterId of chapterIds) {
-                const chapterItems = await jsonLoader.loadChapter(
-                  selectedUniverse.id,
-                  themeId,
-                  chapterId,
-                  false
-                );
-                allItems.push(...chapterItems);
-              }
-            }
+            for (const chapterId of Object.keys(theme?.chapters ?? {})) refs.push({ themeId, chapterId });
           }
+          allItems = await jsonLoader.loadChapters(selectedUniverse.id, refs);
         }
 
         // Filter out items with null/undefined chapter or theme

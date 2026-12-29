@@ -15,9 +15,7 @@ EditorLayout.loadChapterData()
     ↓
 jsonLoader.loadChapter(universeId, themeId, chapterId)
     ↓
-supabaseLoader.loadRounds(chapterId)
-    ↓
-supabaseLoader.loadItems(chapterId)
+supabaseLoader.loadRoundsWithItems([chapterId])
     ↓
 DBToItemTransformer.transformRoundsToItems()
     ↓

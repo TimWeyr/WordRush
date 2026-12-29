@@ -10,6 +10,7 @@ type SearchScope = 'chapter' | 'theme' | 'universe';
 
 interface EditorSidebarProps {
   universes: Universe[];
+  universeThemes?: Theme[];
   selectedUniverse: Universe | null;
   selectedTheme: Theme | null;
   selectedChapter: string;
@@ -17,16 +18,20 @@ interface EditorSidebarProps {
   onUniverseChange: (universeId: string) => void;
   onThemeChange: (themeId: string) => void;
   onChapterChange: (chapterId: string) => void;
+  onSelectChapterInTheme?: (themeId: string, chapterId: string) => void;
   onItemSelect: (itemId: string) => void;
   onJumpToItem?: (universeId: string, themeId: string, chapterId: string, itemId: string) => void;
   onCreateUniverse: (data: Universe) => void;
   onCreateTheme: (data: Theme) => void;
   onCreateChapter: (data: ChapterConfig & { id: string }) => void;
   onLoadAllThemeItems?: (themeItems: Item[]) => void; // Callback to load all theme items into TableView
+  requestedCreate?: 'universe' | 'theme' | 'chapter' | null;
+  onClearRequestedCreate?: () => void;
 }
 
 export function EditorSidebar({
   universes,
+  universeThemes = [],
   selectedUniverse,
   selectedTheme,
   selectedChapter,
@@ -34,12 +39,15 @@ export function EditorSidebar({
   onUniverseChange,
   onThemeChange,
   onChapterChange,
+  onSelectChapterInTheme,
   onItemSelect,
   onJumpToItem,
   onCreateUniverse,
   onCreateTheme,
   onCreateChapter,
   onLoadAllThemeItems,
+  requestedCreate = null,
+  onClearRequestedCreate,
 }: EditorSidebarProps) {
   const { showToast } = useToast();
   const isMobileNav = useEditorMobile();
@@ -53,6 +61,28 @@ export function EditorSidebar({
   }, [isMobileNav]);
 
   const [showAddDialog, setShowAddDialog] = useState<'universe' | 'theme' | 'chapter' | null>(null);
+  const [treeFilter, setTreeFilter] = useState('');
+  const [expandedThemes, setExpandedThemes] = useState<Set<string>>(() => new Set());
+
+  const activeAddDialog = showAddDialog ?? requestedCreate;
+  const closeAddDialog = () => {
+    setShowAddDialog(null);
+    onClearRequestedCreate?.();
+  };
+
+  useEffect(() => {
+    if (!selectedTheme?.id) return;
+    setExpandedThemes((prev) => {
+      if (prev.has(selectedTheme.id)) return prev;
+      const next = new Set(prev);
+      next.add(selectedTheme.id);
+      return next;
+    });
+  }, [selectedTheme?.id]);
+
+  useEffect(() => {
+    setTreeFilter('');
+  }, [selectedUniverse?.id]);
 
   // Default to 'chapter' so selecting a theme does not eagerly fetch every chapter
   const [searchScope, setSearchScope] = useState<SearchScope>('chapter');
@@ -233,12 +263,6 @@ export function EditorSidebar({
     };
   }, [items]);
 
-  const getChapterTitle = (chapterId: string): string => {
-    if (!selectedTheme) return chapterId;
-    const chapterConfig = selectedTheme.chapters[chapterId];
-    return chapterConfig?.title || chapterId;
-  };
-
   const navSummary = useMemo(() => {
     const parts: string[] = [];
     if (selectedUniverse) parts.push(selectedUniverse.name || selectedUniverse.id);
@@ -265,6 +289,59 @@ export function EditorSidebar({
     }
   };
 
+  const treeNodes = useMemo(() => {
+    if (!selectedUniverse) return [];
+    const byId = new Map(universeThemes.map((t) => [t.id, t]));
+    if (selectedTheme) byId.set(selectedTheme.id, selectedTheme);
+
+    const orderedIds = selectedUniverse.themes.length > 0
+      ? selectedUniverse.themes
+      : universeThemes.map((t) => t.id);
+
+    const q = treeFilter.trim().toLowerCase();
+    return orderedIds
+      .map((themeId) => {
+        const themeObj = byId.get(themeId);
+        const name = themeObj?.name || themeId;
+        const color = themeObj?.colorPrimary || selectedUniverse.colorPrimary || '#4a90e2';
+        const icon = themeObj?.icon;
+        const allChapters = themeObj
+          ? Object.entries(themeObj.chapters).map(([id, cfg]) => ({
+              id,
+              title: cfg.title || id,
+              color: cfg.backgroundGradient?.[0] || color,
+            }))
+          : [];
+
+        if (!q) {
+          return { themeId, name, color, icon, chapters: allChapters, forceOpen: false };
+        }
+        const themeMatches = name.toLowerCase().includes(q) || themeId.toLowerCase().includes(q);
+        const matchedChapters = allChapters.filter(
+          (c) => c.title.toLowerCase().includes(q) || c.id.toLowerCase().includes(q),
+        );
+        if (!themeMatches && matchedChapters.length === 0) return null;
+        return {
+          themeId,
+          name,
+          color,
+          icon,
+          chapters: themeMatches ? allChapters : matchedChapters,
+          forceOpen: matchedChapters.length > 0,
+        };
+      })
+      .filter((n): n is NonNullable<typeof n> => n !== null);
+  }, [selectedUniverse, universeThemes, selectedTheme, treeFilter]);
+
+  const toggleThemeExpanded = (themeId: string) => {
+    setExpandedThemes((prev) => {
+      const next = new Set(prev);
+      if (next.has(themeId)) next.delete(themeId);
+      else next.add(themeId);
+      return next;
+    });
+  };
+
   const navigationBody = (
       <>
         <SearchableDropdown
@@ -278,27 +355,121 @@ export function EditorSidebar({
         />
 
         {selectedUniverse && (
-          <>
-            <SearchableDropdown
-              value={selectedTheme?.id || ''}
-              options={themes.map((t) => ({
-                value: t,
-                label: t === selectedTheme?.id ? (selectedTheme.name || t) : t,
-              }))}
-              onChange={(value) => value && onThemeChange(value)}
-              placeholder="Thema wählen..."
-              searchPlaceholder="🔍 Themen suchen..."
-              label="Thema"
-              onAdd={() => setShowAddDialog('theme')}
-            />
+          <div style={{ marginBottom: '0.9rem' }}>
+            <div className="editor-tree-header">
+              <span className="editor-sidebar-label" style={{ marginBottom: 0 }}>
+                Themen & Kapitel
+              </span>
+              <button
+                type="button"
+                className="editor-button small"
+                onClick={() => setShowAddDialog('theme')}
+                style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}
+                title="Neues Thema anlegen"
+                aria-label="Neues Thema anlegen"
+              >
+                +
+              </button>
+            </div>
+
+            {themes.length > 4 && (
+              <input
+                type="text"
+                className="editor-tree-filter"
+                value={treeFilter}
+                onChange={(e) => setTreeFilter(e.target.value)}
+                placeholder="🔍 Themen & Kapitel filtern..."
+                aria-label="Themen und Kapitel im Baum filtern"
+              />
+            )}
+
+            <ul className="editor-tree" role="tree" aria-label="Themen und Kapitel">
+              {treeNodes.map((node) => {
+                const isThemeActive = selectedTheme?.id === node.themeId;
+                const isExpanded = node.forceOpen || expandedThemes.has(node.themeId);
+                return (
+                  <li key={node.themeId} role="treeitem" aria-expanded={isExpanded} aria-selected={isThemeActive && !selectedChapter}>
+                    <div className={`editor-tree-theme-row${isThemeActive ? ' editor-tree-theme-row--active' : ''}`}>
+                      <button
+                        type="button"
+                        className="editor-tree-chevron"
+                        onClick={() => toggleThemeExpanded(node.themeId)}
+                        aria-label={isExpanded ? `${node.name} einklappen` : `${node.name} ausklappen`}
+                        title={isExpanded ? 'Einklappen' : 'Kapitel anzeigen'}
+                      >
+                        {isExpanded ? '▾' : '▸'}
+                      </button>
+                      <button
+                        type="button"
+                        className="editor-tree-node-btn"
+                        onClick={() => {
+                          setExpandedThemes((prev) => new Set(prev).add(node.themeId));
+                          onThemeChange(node.themeId);
+                        }}
+                        title={`${node.name} (${node.themeId})`}
+                      >
+                        <span className="editor-tree-dot" style={{ background: node.color }} aria-hidden="true" />
+                        <span className="editor-tree-label">{node.name}</span>
+                        <span className="editor-tree-count">{node.chapters.length}</span>
+                      </button>
+                    </div>
+
+                    {isExpanded && (
+                      <ul className="editor-tree-children" role="group">
+                        {node.chapters.map((ch) => {
+                          const isChapterActive = isThemeActive && selectedChapter === ch.id;
+                          return (
+                            <li key={ch.id} role="treeitem" aria-selected={isChapterActive}>
+                              <button
+                                type="button"
+                                className={`editor-tree-chapter-btn${isChapterActive ? ' editor-tree-chapter-btn--active' : ''}`}
+                                onClick={() => {
+                                  if (isThemeActive) {
+                                    onChapterChange(ch.id);
+                                  } else if (onSelectChapterInTheme) {
+                                    onSelectChapterInTheme(node.themeId, ch.id);
+                                  } else {
+                                    onThemeChange(node.themeId);
+                                  }
+                                }}
+                                title={`${ch.title} (${ch.id})`}
+                              >
+                                <span className="editor-tree-chapter-bar" style={{ background: ch.color }} aria-hidden="true" />
+                                <span className="editor-tree-label">{ch.title}</span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                        {isThemeActive && (
+                          <li>
+                            <button
+                              type="button"
+                              className="editor-tree-add-chapter"
+                              onClick={() => setShowAddDialog('chapter')}
+                            >
+                              + Neues Kapitel
+                            </button>
+                          </li>
+                        )}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+              {treeNodes.length === 0 && (
+                <li style={{ fontSize: '0.78rem', opacity: 0.55, padding: '0.5rem 0.4rem' }}>
+                  Keine Treffer im Baum.
+                </li>
+              )}
+            </ul>
 
             {selectedTheme && (
               <div
                 style={{
-                  marginTop: '0.5rem',
+                  marginTop: '0.55rem',
                   padding: '0.5rem',
                   background: 'rgba(255, 255, 255, 0.03)',
-                  borderRadius: '4px',
+                  borderRadius: '6px',
                   border: '1px solid rgba(255, 255, 255, 0.1)',
                 }}
               >
@@ -307,8 +478,8 @@ export function EditorSidebar({
                     display: 'flex',
                     alignItems: 'center',
                     cursor: 'pointer',
-                    fontSize: '0.875rem',
-                    color: 'rgba(255, 255, 255, 0.8)',
+                    fontSize: '0.82rem',
+                    color: 'rgba(255, 255, 255, 0.82)',
                   }}
                 >
                   <input
@@ -331,7 +502,7 @@ export function EditorSidebar({
                     }}
                     style={{ marginRight: '0.5rem' }}
                   />
-                  📥 Alle Themen-Runden in Tabelle laden
+                  📥 Alle Themen-Runden laden
                 </label>
                 {autoLoadThemeItems && (
                   <div style={{ fontSize: '0.72rem', opacity: 0.72, marginTop: '0.35rem', lineHeight: 1.35 }}>
@@ -340,22 +511,7 @@ export function EditorSidebar({
                 )}
               </div>
             )}
-          </>
-        )}
-
-        {selectedTheme && (
-          <SearchableDropdown
-            value={selectedChapter}
-            options={chapters.map((c) => ({
-              value: c,
-              label: getChapterTitle(c),
-            }))}
-            onChange={(value) => value && onChapterChange(value)}
-            placeholder="Kapitel wählen..."
-            searchPlaceholder="🔍 Kapitel suchen..."
-            label="Kapitel"
-            onAdd={() => setShowAddDialog('chapter')}
-          />
+          </div>
         )}
 
         {selectedUniverse && (
@@ -595,29 +751,29 @@ export function EditorSidebar({
       )}
 
       {/* Add New Dialog */}
-      {showAddDialog && (
+      {activeAddDialog && (
         <AddNewDialog
-          type={showAddDialog}
+          type={activeAddDialog}
           universeId={selectedUniverse?.id}
           themeId={selectedTheme?.id}
           existingIds={
-            showAddDialog === 'universe'
+            activeAddDialog === 'universe'
               ? universes.map(u => u.id)
-              : showAddDialog === 'theme'
+              : activeAddDialog === 'theme'
                 ? themes
                 : chapters
           }
           onAdd={(data) => {
-            if (showAddDialog === 'universe') {
+            if (activeAddDialog === 'universe') {
               onCreateUniverse(data as Universe);
-            } else if (showAddDialog === 'theme') {
+            } else if (activeAddDialog === 'theme') {
               onCreateTheme(data as Theme);
-            } else if (showAddDialog === 'chapter') {
+            } else if (activeAddDialog === 'chapter') {
               onCreateChapter(data as ChapterConfig & { id: string });
             }
-            setShowAddDialog(null);
+            closeAddDialog();
           }}
-          onCancel={() => setShowAddDialog(null)}
+          onCancel={closeAddDialog}
         />
       )}
     </div>

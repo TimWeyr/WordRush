@@ -19,6 +19,12 @@ import { setByPath } from './setByPath';
 import { roleColors } from './colorStudio';
 import { validateItems } from './editorValidation';
 import { safeGetStorage, safeSetStorage } from './editorStorage';
+import {
+  UniverseOverviewTable,
+  ThemeOverviewTable,
+  ChapterOverviewTable,
+  type ThemeRoundCount,
+} from './HierarchyOverviewTable';
 import './Editor.css';
 
 function dirtyItemIds(baseline: Map<string, Item>, current: readonly Item[]): Item[] {
@@ -57,6 +63,13 @@ function EditorLayoutContent() {
   const { showToast, showConfirm } = useToast();
 
   const [universes, setUniverses] = useState<Universe[]>([]);
+  const [universeThemes, setUniverseThemes] = useState<Theme[]>([]);
+  const [loadingUniverseThemes, setLoadingUniverseThemes] = useState(false);
+  const [themeRoundCounts, setThemeRoundCounts] = useState<Record<string, ThemeRoundCount>>({});
+  const [loadingThemeRoundCounts, setLoadingThemeRoundCounts] = useState(false);
+  const [overviewThemeItems, setOverviewThemeItems] = useState<Item[]>([]);
+  const [loadingOverviewThemeItems, setLoadingOverviewThemeItems] = useState(false);
+  const [requestedCreate, setRequestedCreate] = useState<'universe' | 'theme' | 'chapter' | null>(null);
   const [selectedUniverse, setSelectedUniverse] = useState<Universe | null>(null);
   const [selectedTheme, setSelectedTheme] = useState<Theme | null>(null);
   const [selectedChapter, setSelectedChapter] = useState<string>('');
@@ -144,6 +157,102 @@ function EditorLayoutContent() {
   useEffect(() => {
     loadUniverses();
   }, []);
+
+  // Load full Theme objects (names, icons, colors, chapters) for the active Universe via 1 cached batch query
+  useEffect(() => {
+    if (!selectedUniverse?.id) {
+      setUniverseThemes([]);
+      setThemeRoundCounts({});
+      return;
+    }
+    let cancelled = false;
+    setLoadingUniverseThemes(true);
+    void jsonLoader
+      .loadGalaxyView(selectedUniverse.id)
+      .then((view) => {
+        if (cancelled) return;
+        setUniverseThemes(view.ok ? view.data.themes : []);
+      })
+      .catch((error) => {
+        console.error('Failed to load galaxy view for editor:', error);
+        if (!cancelled) setUniverseThemes([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingUniverseThemes(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedUniverse?.id, selectedTheme]);
+
+  // Background-load per-theme round counts when viewing the Themes overview table (1 bundled batch query)
+  useEffect(() => {
+    if (!selectedUniverse?.id || selectedTheme || universeThemes.length === 0) return;
+    let cancelled = false;
+    const refs = universeThemes.flatMap((t) =>
+      Object.keys(t.chapters).map((chapterId) => ({ themeId: t.id, chapterId })),
+    );
+    if (refs.length === 0) {
+      setThemeRoundCounts({});
+      return;
+    }
+    setLoadingThemeRoundCounts(true);
+    void jsonLoader
+      .loadChapters(selectedUniverse.id, refs)
+      .then((allItems) => {
+        if (cancelled) return;
+        const counts: Record<string, ThemeRoundCount> = {};
+        for (const t of universeThemes) {
+          counts[t.id] = { total: 0, published: 0 };
+        }
+        for (const item of allItems) {
+          const entry = counts[item.theme] ?? { total: 0, published: 0 };
+          entry.total += 1;
+          if (item.published !== false) entry.published += 1;
+          counts[item.theme] = entry;
+        }
+        setThemeRoundCounts(counts);
+      })
+      .catch((error) => {
+        console.error('Failed to load theme round counts:', error);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingThemeRoundCounts(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedUniverse?.id, selectedTheme, universeThemes]);
+
+  // Load all chapters of the active Theme (1 bundled cached query) when showing the Chapters overview table
+  useEffect(() => {
+    if (!selectedUniverse?.id || !selectedTheme || selectedChapter || items.length > 0) {
+      setOverviewThemeItems([]);
+      return;
+    }
+    const chapterIds = Object.keys(selectedTheme.chapters);
+    if (chapterIds.length === 0) {
+      setOverviewThemeItems([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingOverviewThemeItems(true);
+    void jsonLoader
+      .loadAllThemeItems(selectedUniverse.id, selectedTheme.id, chapterIds)
+      .then((loaded) => {
+        if (!cancelled) setOverviewThemeItems(loaded);
+      })
+      .catch((error) => {
+        console.error('Failed to load chapter stats for theme overview:', error);
+        if (!cancelled) setOverviewThemeItems([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingOverviewThemeItems(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedUniverse?.id, selectedTheme, selectedChapter, items.length]);
 
   // Set selected item when itemId param changes
   useEffect(() => {
@@ -812,6 +921,7 @@ function EditorLayoutContent() {
         <div className="editor-body">
           <EditorSidebar
           universes={universes}
+          universeThemes={universeThemes}
           selectedUniverse={selectedUniverse}
           selectedTheme={selectedTheme}
           selectedChapter={selectedChapter}
@@ -819,6 +929,14 @@ function EditorLayoutContent() {
           onUniverseChange={handleUniverseChange}
           onThemeChange={handleThemeChange}
           onChapterChange={handleChapterChange}
+          onSelectChapterInTheme={(themeId, chapterId) => {
+            if (!selectedUniverse) return;
+            confirmIfUnsaved(() => {
+              setSelectedItemId(null);
+              setViewMode('table');
+              navigate(`/editor/${selectedUniverse.id}/${themeId}/${chapterId}`);
+            });
+          }}
           onItemSelect={handleItemSelect}
           onJumpToItem={(uId, tId, cId, targetItemId) => {
             confirmIfUnsaved(() => {
@@ -831,6 +949,8 @@ function EditorLayoutContent() {
           onCreateUniverse={handleCreateUniverse}
           onCreateTheme={handleCreateTheme}
           onCreateChapter={handleCreateChapter}
+          requestedCreate={requestedCreate}
+          onClearRequestedCreate={() => setRequestedCreate(null)}
           onLoadAllThemeItems={(rows) => {
             const themeItems = rows.map(forWordEditor);
             baselineRef.current = new Map(themeItems.map(item => [item.id, item]));
@@ -851,14 +971,11 @@ function EditorLayoutContent() {
             onScroll={handleEditorContentScroll}
           >
             {!selectedUniverse ? (
-              <div style={{ 
-                textAlign: 'center', 
-                padding: '4rem', 
-                color: 'rgba(255, 255, 255, 0.5)' 
-              }}>
-                <h2>Willkommen im WordRush Editor</h2>
-                <p>Wähle links ein Universum aus, um zu starten.</p>
-              </div>
+              <UniverseOverviewTable
+                universes={universes}
+                onSelectUniverse={handleUniverseChange}
+                onCreateUniverse={() => setRequestedCreate('universe')}
+              />
             ) : (
               <>
                 {/* Metadata Editor — einklappbar auf Desktop & Mobil */}
@@ -1029,24 +1146,24 @@ function EditorLayoutContent() {
                       hitFlash={hitFlash}
                     />
                   )
+                ) : !selectedTheme ? (
+                  <ThemeOverviewTable
+                    universe={selectedUniverse}
+                    themes={universeThemes}
+                    loading={loadingUniverseThemes}
+                    roundCountsByTheme={themeRoundCounts}
+                    statsLoading={loadingThemeRoundCounts}
+                    onSelectTheme={handleThemeChange}
+                    onCreateTheme={() => setRequestedCreate('theme')}
+                  />
                 ) : (
-                  <div style={{ 
-                    textAlign: 'center', 
-                    padding: '3rem', 
-                    color: 'rgba(255, 255, 255, 0.6)',
-                    background: 'rgba(255, 255, 255, 0.03)',
-                    borderRadius: '12px',
-                    marginTop: '2rem',
-                  }}>
-                    <h3>📝 Bereit zum Bearbeiten</h3>
-                    <p>
-                      {!selectedTheme && 'Wähle links ein Thema aus, um fortzufahren.'}
-                      {selectedTheme && !selectedChapter && 'Wähle links ein Kapitel aus, um Runden zu bearbeiten.'}
-                    </p>
-                    <p style={{ fontSize: '0.9rem', opacity: 0.7, marginTop: '1rem' }}>
-                      Über „⚙️ Metadaten & Farben“ oben kannst du Universum-, Thema- oder Kapitel-Einstellungen anpassen.
-                    </p>
-                  </div>
+                  <ChapterOverviewTable
+                    theme={selectedTheme}
+                    chapterItems={overviewThemeItems}
+                    loading={loadingOverviewThemeItems}
+                    onSelectChapter={handleChapterChange}
+                    onCreateChapter={() => setRequestedCreate('chapter')}
+                  />
                 )}
               </>
             )}

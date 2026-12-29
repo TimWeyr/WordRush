@@ -60,6 +60,20 @@ export function planSpawns(input: SpawnPlanInput): PlannedSpawn[] {
   ];
   const sequence = ordered ? interleave(correct, distractors, random) : fisherYates(mixed, random);
 
+  // Spanish imports used distinct flight profiles for translations and decoys.
+  // Assign lanes after mixing, independently of the answer and its authored position.
+  if (input.universeId === 'spanisch' && sequence.length) {
+    const width = 0.64 / sequence.length;
+    const lanes = fisherYates(sequence.map((_, i) => 0.18 + (i + 0.5) * width), random);
+    sequence.forEach(({ entry }, index) => {
+      entry.spawnPosition = lanes[index];
+      entry.spawnSpread = width * 0.5;
+      entry.speed = 1;
+      entry.behavior = 'linear_inward';
+      delete entry.spawnDelay;
+    });
+  }
+
   const zenClock = input.isZenMode || input.objectsPerSecond === 0;
   const start = zenClock && !input.roundIndex ? ZEN_START : 0;
   const spacing = zenClock ? ZEN_SPACING : 1 / input.objectsPerSecond;

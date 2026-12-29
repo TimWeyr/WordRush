@@ -139,6 +139,20 @@ describe('ShooterEngine rules', () => {
     });
   });
 
+  it.each(['shooter', 'lernmodus'] as const)('uses equal Spanish flight velocities in %s', mode => {
+    const game = new ShooterEngine({
+      ...config(), universeId: 'spanisch', objectsPerSecond: 4, isZenMode: false,
+      objectSpeedMultiplier: 1.5,
+    }, mode);
+    game.loadRound(roundItem('cama',
+      [{ ...correct('Bett'), speed: 0.9, spawnPosition: 0.52 }],
+      [{ ...distractor('Brett'), speed: 1.2, behavior: 'seek_center', spawnPosition: 0.39 }],
+    ), learning());
+    for (let frame = 0; frame < 60; frame++) game.update(1 / 60, null);
+    expect(game.getObjects()).toHaveLength(2);
+    for (const obj of game.getObjects()) expect(obj.velocity).toMatchObject({ x: 0, y: 150 });
+  });
+
   it('logs the answer level and keeps new decisions during a pending event upload', async () => {
     vi.stubEnv('VITE_SUPABASE_URL', 'https://test.invalid');
     insert.mockClear();

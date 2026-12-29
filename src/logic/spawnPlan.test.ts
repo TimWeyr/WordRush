@@ -43,6 +43,33 @@ describe('spawn plan', () => {
   const correct = solution('lösung');
   const distractors = [noise('a'), noise('b'), noise('c'), noise('d')];
 
+  it('assigns Spanish flight lanes independently of role and preserves other universes', () => {
+    const input = {
+      correct: [solution('Bett', { speed: 0.9, spawnPosition: 0.52, collectionOrder: 1 })],
+      distractors: [noise('Brett', { speed: 1.2, spawnPosition: 0.39, behavior: 'seek_center', spawnDelay: 4 })],
+      maxCorrect: 1, maxDistractors: 1, objectsPerSecond: 2, isZenMode: false,
+    };
+    const seen = new Set<number>();
+    for (const roll of [0, 0.99]) {
+      // Keep answer order fixed and vary only the lane shuffle.
+      const rolls = [0.99, roll];
+      const plan = planSpawns({ ...input, universeId: 'spanisch', random: () => rolls.shift() ?? 0 });
+      expect(plan.map(p => p.spawnTime)).toEqual([0, 0.5]);
+      expect(plan[0].type).toBe('correct');
+      seen.add(plan[0].entry.spawnPosition);
+      for (const { entry } of plan) {
+        expect(entry).toMatchObject({ speed: 1, behavior: 'linear_inward', spawnSpread: 0.16 });
+      }
+      expect(plan[0].entry.spawnPosition).not.toBe(plan[1].entry.spawnPosition);
+    }
+    expect(seen.size).toBe(2);
+    const original = planSpawns({ ...input, universeId: 'englisch' });
+    expect(original.find(p => p.type === 'correct')?.entry.speed).toBe(0.9);
+    expect(original.find(p => p.type === 'distractor')?.entry).toMatchObject({
+      speed: 1.2, behavior: 'seek_center', spawnDelay: 4, spawnPosition: 0.39,
+    });
+  });
+
   it('can place the single solution first or last with a fixed random source', () => {
     const first = planSpawns({
       correct: [correct],

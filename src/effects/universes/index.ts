@@ -12,7 +12,8 @@ const plain: UniverseStyle = {
 
 // To give a universe its own world, add a file next to football.ts and register its id here.
 const styles = new Map<string, UniverseStyle>([
-  ['psychiatrie', psychiatry],
+  ['psychiatrie', psychiatry], // Shown as ICD-10.
+  ['psychiatrie_themen', psychiatry],
   ['fussball', football],
 ]);
 

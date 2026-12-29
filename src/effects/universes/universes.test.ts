@@ -8,6 +8,7 @@ describe('universe styles', () => {
     expect(football.paintSky).toBeDefined();
     expect(football.paintStar).toBeDefined();
     expect(skyStyle('psychiatrie').paintSky).toBeDefined();
+    expect(skyStyle('psychiatrie_themen')).toBe(skyStyle('psychiatrie'));
     const plain = skyStyle('englisch');
     expect(plain.paintSky).toBeUndefined();
     expect(plain.paintStar).toBeUndefined();

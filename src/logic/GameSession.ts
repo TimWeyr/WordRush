@@ -1,3 +1,4 @@
+import { flightLook } from '@/infra/providers/hangar';
 import { FlightMotion } from '@/effects/FlightMotion';
 import { beamColor, sceneFor, paintAtmosphere, type Scene } from '@/effects/FlightStyle';
 import { makeNotice, wordSpeed, type FlightNotice } from './flightFeedback';
@@ -341,6 +342,7 @@ export class GameSession {
 
     const { universe, theme } = this.options;
     const laserColor = theme.laserColor || universe.laserColor || '#4a90e2';
+    const look = flightLook(this.options.userId);
     const engine = new ShooterEngine({
       screenWidth: canvas.width,
       screenHeight: canvas.height,
@@ -352,10 +354,11 @@ export class GameSession {
         smoothFactor: config.gameplay.shipSmoothFactor,
         maxSpeed: config.gameplay.shipSpeed,
         shotCooldown: config.gameplay.laserCooldown,
-        shipSkin: normalizeShipSkin(theme.shipSkin || universe.shipSkin),
+        shipSkin: look.shipSkin ?? normalizeShipSkin(theme.shipSkin || universe.shipSkin),
       },
       laserSpeed: config.gameplay.laserSpeed,
       laserColor,
+      laserChoice: look.laserColor,
       objectSpeedMultiplier,
       objectsPerSecond,
       maxCorrect: gameplay.maxCorrect,

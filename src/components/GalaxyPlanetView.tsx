@@ -28,6 +28,7 @@ import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { Settings } from './Settings';
 import { GameStartScreen } from './GameStartScreen';
+import { TrainingButton, type StartTraining } from './TrainingButton';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { GameMode } from '@/types/game.types';
 import './GalaxyChrome.css';
@@ -58,6 +59,7 @@ interface GalaxyPlanetViewProps {
   theme: Theme;
   mode: GameMode;
   onBack: () => void;
+  onTraining?: StartTraining;
   onStart: (
     universe: Universe,
     theme: Theme,
@@ -109,6 +111,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
   theme,
   mode,
   onBack,
+  onTraining,
   onStart
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1047,6 +1050,8 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       }} />
       
       <ViewSwitch toggle={() => openStats(false)}/>
+      <TrainingButton universe={universe} theme={theme} progress={progress} hidden={!!origins || showLaunchScreen}
+        settingsVersion={settingsClosedTrigger} onSettings={() => setSettingsOpen(true)} onStart={onTraining}/>
       {origins && <React.Suspense fallback={<div role="status" className="orbit-loading">Statistik öffnet …</div>}>
         <OrbitStats key={universe.id + (player ?? '')} world={universe}
         initial={statsRoot ? undefined : theme} origins={origins} onStart={onStart}

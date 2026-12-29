@@ -8,6 +8,7 @@ import { clientToCanvas, watchCanvasCssSize } from '@/core/canvasSurface';
 import { GameSession, type HudSnapshot, type TouchPoint } from '@/logic/GameSession';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
+import { repeatRounds } from '@/logic/trainingMission';
 import { sortItems } from '@/utils/ItemSorter';
 import { FlightOptions } from './FlightOptions';
 import { FeedbackOptions } from './FeedbackOptions';
@@ -27,6 +28,8 @@ interface GameProps {
   mode: GameMode;
   startItemId?: string;
   single?: boolean;
+  /** Round ids of a training mission, in flight order. */
+  training?: string[];
   levelFilter?: number;
   onExit: () => void;
   onNextChapter?: () => void;
@@ -73,6 +76,7 @@ export const Game: React.FC<GameProps> = ({
   mode,
   startItemId,
   single,
+  training,
   levelFilter,
   onExit,
   onNextChapter,
@@ -97,8 +101,11 @@ export const Game: React.FC<GameProps> = ({
   const [loadFailed, setLoadFailed] = useState(false);
   const loading = loadingChapter || !!checkingAccount;
   // The account and the chapter can arrive in either order. Never discard signed-in rounds.
-  const items = React.useMemo(() => userId ? rounds : rounds.filter(item => item.freeTier === true),
+  const available = React.useMemo(() => userId ? rounds : rounds.filter(item => item.freeTier === true),
     [rounds, userId]);
+  const [repeat, setRepeat] = useState<Item[]>();
+  const items = repeat ?? available;
+  const trainingKey = training?.join('\n');
   const [themeNamesCache, setThemeNamesCache] = useState<Map<string, string>>(new Map());
   const [chapterTitlesCache, setChapterTitlesCache] = useState<Map<string, string>>(new Map());
   const [isTouchDevice, setIsTouchDevice] = useState(false);
@@ -117,7 +124,7 @@ export const Game: React.FC<GameProps> = ({
 
   useEffect(() => {
     loadChapter();
-  }, [chapterId, single, startItemId, levelFilter]);
+  }, [chapterId, single, startItemId, levelFilter, trainingKey]);
 
   const loadItems = async (): Promise<Item[]> => {
     if (!loadAllItems || !chapterIds?.length) return jsonLoader.loadChapter(universe.id, theme.id, chapterId);
@@ -144,6 +151,7 @@ export const Game: React.FC<GameProps> = ({
 
   const loadChapter = async () => {
     setLoading(true);
+    setRepeat(undefined);
     await learningManager.load();
 
     let loadedItems: Item[];
@@ -169,7 +177,12 @@ export const Game: React.FC<GameProps> = ({
     const settings = await localProgressProvider.getUISettings();
     const itemOrder = settings.itemOrder || 'default';
     const learningState = await localProgressProvider.getLearningState();
-    loadedItems = sortItems(loadedItems, itemOrder, learningState);
+    if (training) {
+      const byId = new Map(loadedItems.map(item => [item.id, item]));
+      loadedItems = training.flatMap(id => byId.get(id) ?? []);
+    } else {
+      loadedItems = sortItems(loadedItems, itemOrder, learningState);
+    }
 
     setRounds(loadedItems);
     setLoading(false);
@@ -184,12 +197,13 @@ export const Game: React.FC<GameProps> = ({
       chapterId,
       mode,
       items,
-      startItemId,
+      startItemId: repeat ? undefined : startItemId,
       userId,
       learningManager,
       currentChapterIndex,
       totalChapters,
       wholePlanet: loadAllItems,
+      training: !!repeat || !!trainingKey,
     });
     sessionRef.current = session;
     const unsubscribe = session.subscribe(setHud);
@@ -199,7 +213,7 @@ export const Game: React.FC<GameProps> = ({
       session.stop();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [loading, items, chapterId, mode, startItemId, learningManager, currentChapterIndex, totalChapters, userId, loadAllItems]);
+  }, [loading, items, chapterId, mode, startItemId, learningManager, currentChapterIndex, totalChapters, userId, loadAllItems, repeat, trainingKey]);
 
   useEffect(() => {
     const setVH = () => {
@@ -295,6 +309,12 @@ export const Game: React.FC<GameProps> = ({
     ? [themeNamesCache.get(topic) || topic, chapterTitlesCache.get(chapter) || chapter].join(' · ')
     : [theme.name, theme.chapters[chapter]?.title || chapter].join(' · ');
 
+  const mistakes = finished ? repeatRounds(items, hud.review ?? []) : [];
+  const repeatButton = mistakes.length > 0 &&
+    <button className="restart-button" onClick={() => setRepeat(mistakes)}>
+      Fehler trainieren · {mistakes.length} {mistakes.length === 1 ? 'Runde' : 'Runden'}
+    </button>;
+
   return (
     <div ref={gameRef} className={hud.contextEvent && !hud.paused && !hud.pausedByContext && !finished
       ? 'game-container has-notice' : 'game-container'}>
@@ -321,12 +341,15 @@ export const Game: React.FC<GameProps> = ({
           <div className="game-over-content flight-results">
             <h1>Flug beendet</h1>
             <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} />
-            <button className="restart-button" onClick={() => {
-              rememberSelection();
-              onExit();
-            }}>
-              Zur Übersicht
-            </button>
+            <div className="chapter-complete-buttons">
+              {repeatButton}
+              <button className="restart-button" onClick={() => {
+                rememberSelection();
+                onExit();
+              }}>
+                Zur Übersicht
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -334,7 +357,7 @@ export const Game: React.FC<GameProps> = ({
       {!hud.gameOver && hud.chapterComplete && (
         <div className="game-over-overlay results-overlay chapter-complete">
           <div className="game-over-content flight-results">
-            <h1>{loadAllItems ? 'Thema abgeschlossen' : items.length === 1 ? 'Runde abgeschlossen' : levelFilter !== undefined ? 'Level abgeschlossen' : 'Kapitel abgeschlossen'}</h1>
+            <h1>{repeat || training ? 'Training abgeschlossen' : loadAllItems ? 'Thema abgeschlossen' : items.length === 1 ? 'Runde abgeschlossen' : levelFilter !== undefined ? 'Level abgeschlossen' : 'Kapitel abgeschlossen'}</h1>
             {!loadAllItems && totalChapters > 1 && (
               <div className="chapter-progress">
                 Kapitel {currentChapterIndex + 1} / {totalChapters}
@@ -350,6 +373,7 @@ export const Game: React.FC<GameProps> = ({
                   Nächstes Kapitel →
                 </button>
               )}
+              {repeatButton}
               <button className="restart-button" onClick={() => {
                 rememberSelection();
                 onExit();

@@ -6,6 +6,19 @@ import { guestSnapshot, progressAt, progressWrites, type Snapshot } from '@/logi
 import type { Item } from '@/types/content.types';
 
 const cache = new Map<string, Snapshot>();
+
+export async function loadSnapshot({ universe, theme, player, timeline, signal }: {
+  universe: string; theme?: string; player?: string; timeline: boolean; signal?: AbortSignal;
+}): Promise<Snapshot> {
+  if (!player) return guestSnapshot(await jsonLoader.loadFreeRounds(universe));
+  const query = supabase.rpc('wordrush_progress', {
+    p_universe: universe, p_theme: theme ?? null, p_timeline: timeline,
+  });
+  const { data, error } = await (signal ? query.abortSignal(signal) : query);
+  if (error || !Array.isArray(data?.rows) || !Array.isArray(data.history)) throw new Error('progress');
+  return data as Snapshot;
+}
+
 export function useOrbitProgress(universe?: string, theme?: string, timeline = false, guestItems?: Item[]) {
   const { user, loading } = useAuth();
   const player = user?.id;
@@ -21,15 +34,7 @@ export function useOrbitProgress(universe?: string, theme?: string, timeline = f
     const signal = controller.signal;
     const reload = () => retry(r => r + 1);
     progressWrites.addEventListener('saved', reload);
-    const request = async () => {
-      if (!player) return guestSnapshot(await jsonLoader.loadFreeRounds(universe));
-      const { data, error } = await supabase.rpc('wordrush_progress', {
-        p_universe: universe, p_theme: theme ?? null, p_timeline: timeline,
-      }).abortSignal(signal);
-      if (error || !Array.isArray(data?.rows) || !Array.isArray(data.history)) throw new Error('progress');
-      return data as Snapshot;
-    };
-    void request().then(data => {
+    void loadSnapshot({ universe, theme, player, timeline, signal }).then(data => {
       if (signal.aborted) return;
       if (player && !timeline) {
         if (cache.size >= 24) cache.delete(cache.keys().next().value!);

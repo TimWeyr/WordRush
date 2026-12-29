@@ -12,6 +12,8 @@ export interface PlayRequest {
   itemId?: string;
   single?: boolean;
   level?: number;
+  /** A training mission: exactly these rounds, in this order. */
+  rounds?: string[];
   loadAll: boolean;
 }
 
@@ -73,10 +75,12 @@ export function parsePlayLocation(search: string): PlayLocation {
     const index = readIndex(params.get('index'));
     const itemId = params.get('item')?.trim();
     const level = readLevel(params.get('level'));
+    const rounds = params.getAll('round').map(id => id.trim()).filter(id => id.length > 0);
     location.play = {
       chapterIds,
       index,
-      loadAll: params.get('all') === '1',
+      loadAll: params.get('all') === '1' || rounds.length > 0,
+      ...(rounds.length ? { rounds } : {}),
       ...(itemId ? { itemId } : {}),
       ...(itemId && params.get('single') === '1' ? { single: true } : {}),
       ...(level !== undefined ? { level } : {}),
@@ -106,6 +110,7 @@ export function buildPlaySearch(location: PlayLocation): string {
     if (play.itemId && play.single) params.set('single', '1');
     if (play.level !== undefined) params.set('level', String(play.level));
     if (play.loadAll) params.set('all', '1');
+    for (const id of play.rounds ?? []) params.append('round', id);
   }
 
   return params.toString();
@@ -117,6 +122,7 @@ function sameRound(current: PlayRequest, next: PlayRequest): boolean {
     && current.itemId === next.itemId
     && current.single === next.single
     && current.level === next.level
+    && current.rounds?.join('\n') === next.rounds?.join('\n')
     && current.loadAll === next.loadAll;
 }
 

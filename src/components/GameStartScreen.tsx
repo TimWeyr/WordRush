@@ -34,6 +34,8 @@ import './GameStartScreen.css';
 
 export interface GameStartScreenProps {
   details?: React.ReactNode;
+  /** The selection brings its own order, so there is nothing to choose. */
+  fixedOrder?: boolean;
   /** Display name of the selection (e.g., "Psychiatrie", "ICD-10", "F32 Depression") */
   name: string;
 
@@ -83,6 +85,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   onConfirm,
   onCancel,
   details,
+  fixedOrder,
   additionalStats = [],
   freeTierItemCount,
   onOpenSettings
@@ -256,7 +259,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
                   </button>)}
               </div>
             </div>
-            <label className="launch-order">Reihenfolge
+            {!fixedOrder && <label className="launch-order">Reihenfolge
               <select id="order-select" value={itemOrder}
                 onChange={e => handleSettingsChange(undefined, undefined, e.target.value as typeof itemOrder)}>
                 <option value="default">Standard</option>
@@ -265,7 +268,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
                 <option value="newest-first">Neueste zuerst</option>
                 <option value="easiest-first">Leichteste zuerst</option>
               </select>
-            </label>
+            </label>}
             <FeedbackOptions settings={gameplay} onChange={next =>
               handleSettingsChange(undefined, undefined, undefined, next)} />
           </div>

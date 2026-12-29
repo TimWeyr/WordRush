@@ -1,0 +1,76 @@
+import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '@/infra/auth/AuthContext';
+import { prepareTraining } from '@/infra/providers/trainingMission';
+import type { Progress } from '@/logic/orbitProgress';
+import type { TrainingMission } from '@/logic/trainingMission';
+import type { Item, Theme, Universe } from '@/types/content.types';
+import type { GameMode } from '@/types/game.types';
+import { GameStartScreen } from './GameStartScreen';
+import css from './TrainingButton.module.css';
+
+export type StartTraining = (universe: Universe, items: Item[], mode: GameMode) => void;
+
+interface TrainingButtonProps {
+  universe: Universe;
+  /** Without a planet the mission mixes the whole universe. */
+  theme?: Theme;
+  progress?: Progress;
+  hidden: boolean;
+  settingsVersion: number;
+  onSettings: () => void;
+  onStart?: StartTraining;
+}
+
+const rounds = (n: number) => n + (n === 1 ? ' Runde' : ' Runden');
+
+/** Opens a mission made of the rounds this player got wrong or has not seen for a while. */
+export function TrainingButton({ universe, theme, progress, hidden, settingsVersion, onSettings, onStart }: TrainingButtonProps) {
+  const { user } = useAuth();
+  const [mission, setMission] = useState<TrainingMission>();
+  const [state, setState] = useState<'idle' | 'loading' | 'empty' | 'error'>('idle');
+  const request = useRef(0);
+  useEffect(() => () => { request.current++; }, []);
+  let seen = 0, practice = 0;
+  for (const [id, count] of progress?.planets ?? []) {
+    if (theme && id !== theme.id) continue;
+    seen += count.seen;
+    practice += count.practice;
+  }
+  if (!onStart || hidden || !seen) return null;
+
+  const open = async () => {
+    const current = ++request.current;
+    setState('loading');
+    try {
+      const next = await prepareTraining(universe.id, user?.id, theme?.id);
+      if (current !== request.current) return;
+      setMission(next.items.length ? next : undefined);
+      setState(next.items.length ? 'idle' : 'empty');
+    } catch (error) {
+      if (current !== request.current) return;
+      console.error('Failed to prepare training:', error);
+      setState('error');
+    }
+  };
+
+  const look = theme ?? universe;
+  return <>
+    <div className={css.place}>
+      <button className={css.button} disabled={state === 'loading'} onClick={() => { void open(); }}>
+        {state === 'loading' ? 'Training wird geplant …' : 'Training'}
+        {practice > 0 && state !== 'loading' && <span aria-label={practice + ' zum Üben'}>{practice}</span>}
+      </button>
+      {state === 'empty' && <p role="status">Gerade ist nichts fällig. Zeit für eine neue Runde!</p>}
+      {state === 'error' && <p role="alert">Das Training konnte nicht geladen werden. Versuche es noch einmal.</p>}
+    </div>
+    {mission && <GameStartScreen key={settingsVersion} name="Trainingsmission" itemCount={mission.items.length}
+      colorPrimary={look.colorPrimary} colorAccent={look.colorAccent} fixedOrder
+      details={<ul className={css.reasons}>
+        {mission.mistakes > 0 && <li>{rounds(mission.mistakes)} mit offenen Fehlern</li>}
+        {mission.partners > 0 && <li>{rounds(mission.partners)} mit Wörtern, die du verwechselt hast</li>}
+        {mission.refresh > 0 && <li>{rounds(mission.refresh)} zum Auffrischen</li>}
+      </ul>}
+      onCancel={() => setMission(undefined)} onOpenSettings={onSettings}
+      onConfirm={mode => onStart(universe, mission.items, mode)}/>}
+  </>;
+}

@@ -23,6 +23,7 @@ import { reducedMotion } from '@/effects/DeepSpace';
 import { renderUniverseBackground, renderSun, renderPlanetOrbit, renderUniversePlanet, renderPlanetNameLabel, type RenderContext } from './GalaxyRenderer';
 import { jsonLoader } from '@/infra/utils/JSONLoader';
 import { Settings } from './Settings';
+import { TrainingButton, type StartTraining } from './TrainingButton';
 import { GameStartScreen } from './GameStartScreen';
 import type { Universe, Theme, Item } from '@/types/content.types';
 import type { GameMode } from '@/types/game.types';
@@ -52,6 +53,7 @@ interface GalaxyUniverseViewProps {
   onStart: Launch;
   onPlanetSelect: (universe: Universe, theme: Theme) => void;
   onUniverseStart?: (universe: Universe, themes: Theme[], mode: GameMode) => void;
+  onTraining?: StartTraining;
   onUniverseChange?: (universeId: string) => void;
   initialFocusedPlanetId?: string | null;
   initialUniverseId?: string | null;
@@ -65,6 +67,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
   onPlanetSelect,
   onStart,
   onUniverseStart,
+  onTraining,
   onUniverseChange,
   initialFocusedPlanetId,
   initialUniverseId,
@@ -493,6 +496,9 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
       }} />
       
       {selectedUniverse && <ViewSwitch toggle={openStats}/>}
+      {selectedUniverse && <TrainingButton key={selectedUniverse.id} universe={selectedUniverse} progress={progress}
+        hidden={!!origins || showUniverseConfirmation} settingsVersion={settingsClosedTrigger}
+        onSettings={() => setSettingsOpen(true)} onStart={onTraining}/>}
       {origins && selectedUniverse && <React.Suspense fallback={<div role="status" className="orbit-loading">Statistik öffnet …</div>}>
         <OrbitStats key={selectedUniverse.id + (player ?? '')}
         world={selectedUniverse} origins={origins} settingsVersion={settingsClosedTrigger}

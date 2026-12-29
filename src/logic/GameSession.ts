@@ -65,6 +65,8 @@ export interface GameSessionOptions {
   currentChapterIndex: number;
   totalChapters: number;
   wholePlanet?: boolean;
+  /** A training mission or a repeat of mistakes. Not a run through the chapter. */
+  training?: boolean;
 }
 
 function emptyHud(itemCount: number, index: number): HudSnapshot {
@@ -349,6 +351,7 @@ export class GameSession {
       isZenMode: gameplay.preset === 'zen',
       userId: this.options.userId,
       history: this.history,
+      training: this.options.training,
       chapterId: this.options.chapterId,
       themeId: theme.id,
       universeId: universe.id,
@@ -532,7 +535,7 @@ export class GameSession {
     }
     this.hud.roundMaxScore = engine.roundGoal;
     this.hud.roundScore = roundScore;
-    localProgressProvider.updateChapterProgress(this.options.theme.id, this.options.chapterId, {
+    if (!this.options.training) void localProgressProvider.updateChapterProgress(this.options.theme.id, this.options.chapterId, {
       levelsPlayed: this.hud.currentItemIndex + 1,
       levelsTotal: this.options.items.length,
       score: engine.getSessionScore(),

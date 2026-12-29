@@ -96,19 +96,29 @@ function reviewAt(attempts: readonly Attempt[]): number {
 /** Input is shuffled before ranking so equal priorities have no database-order bias. */
 export function chooseAnswers<T extends Answer>(
   shuffled: readonly T[], role: Role, limit: number, events: readonly AnswerEvent[],
+  training = false,
 ): T[] {
   if (limit <= 0) return [];
   if (events.length === 0 || shuffled.length <= limit) return shuffled.slice(0, limit);
   const history = attemptsFor(shuffled, role, events);
   const fresh: T[] = [];
-  const known: { answer: T; last: Attempt; due: number }[] = [];
+  const known: { answer: T; last: Attempt; due: number; open: boolean }[] = [];
   for (const answer of shuffled) {
     const attempts = history.get(answer);
-    if (attempts) known.push({ answer, last: attempts[0], due: reviewAt(attempts) });
+    if (attempts) known.push({
+      answer, last: attempts[0], due: reviewAt(attempts),
+      // A miss or a colour-aided try does not settle an earlier mistake.
+      open: attempts.find(a => a.kind !== 'miss' && !a.assisted)?.kind === 'mistake',
+    });
     else fresh.push(answer);
   }
 
   known.sort((a, b) => a.due - b.due);
+  if (training) {
+    // A training round is there for the open mistakes. New answers only fill what is left.
+    const ranked = [...known.filter(a => a.open), ...known.filter(a => !a.open)].map(a => a.answer);
+    return [...ranked, ...fresh].slice(0, limit);
+  }
   // While exploring, reserve a small share for active mistakes, never the entire pool.
   const retries = known.filter(a => a.last.kind === 'mistake');
   const reserve = limit === 1 ? 0 : Math.min(retries.length, Math.max(1, Math.floor(limit / 3)));

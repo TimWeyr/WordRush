@@ -9,11 +9,12 @@ const PULSES = 3;
 const FADE = 0.3;
 /** A press left over from the previous round must not swallow the hint. */
 const MIN_VISIBLE = 0.6;
-/** Distance from the centre of the base to the lowest word. */
-const BASE_GAP = 45;
+/** From the centre of the base to the lowest word: clear of the ship, or right above the plate if space is short. */
+const ABOVE_SHIP = 168;
+const ABOVE_PLATE = 45;
 
-export interface HintRow { y: number; words: { text: string; x: number; width: number }[] }
-export interface HintLayout { size: number; height: number; solutions: HintRow[]; decoys: HintRow[] }
+export interface HintWord { text: string; x: number; y: number; width: number }
+export interface HintLayout { size: number; height: number; solutions: HintWord[]; decoys: HintWord[] }
 
 function wrap(words: readonly string[], measure: (text: string) => number, width: number, padding: number, gap: number) {
   const rows: { text: string; width: number }[][] = [];
@@ -34,38 +35,65 @@ function wrap(words: readonly string[], measure: (text: string) => number, width
 
 export interface HintArea {
   width: number;
+  /** Lower edge of the flight instruments. */
   top: number;
-  bottom: number;
+  /** Centre of the base. */
+  base: number;
   /** Space on the right that the fire button covers beside the base. */
   inset?: number;
 }
 
-/** Decoys hang from the top, solutions stand on the base. The type shrinks until both fit. */
+/** A repeatable value from -1 to 1, so that the words stay put while they glow. */
+const scatter = (seed: number, index: number): number => {
+  const wave = Math.sin((index + 1) * 12.9898 + seed * 78.233) * 43758.5453;
+  return (wave - Math.floor(wave)) * 2 - 1;
+};
+
+/**
+ * Loose groups: decoys float below the instruments, solutions above the ship.
+ * Crowded or low screens first give up the free space, then the type size.
+ */
 export function layoutHint(
-  solutions: readonly string[], decoys: readonly string[],
-  area: HintArea,
-  measure: (text: string, size: number) => number,
+  solutions: readonly string[], decoys: readonly string[], area: HintArea,
+  measure: (text: string, size: number) => number, seed = 0,
 ): HintLayout {
-  const full = area.width - 20;
-  const beside = full - (area.inset ?? 0);
-  for (let size = area.width < 560 ? 17 : 19; ; size--) {
-    const height = size + (size > 13 ? 14 : 6);
-    const step = height + (size > 13 ? 7 : 3);
-    const lines = (words: readonly string[], width: number) => wrap(words, text => measure(text, size), width, 26, 8);
-    const near = lines(solutions, beside), far = lines(decoys, full);
-    if (size > 9 && (near.length + far.length) * step + 20 > area.bottom - area.top) continue;
-    const place = (rows: ReturnType<typeof wrap>, first: number, width: number): HintRow[] => rows.map((row, index) => {
-      let x = 10 + (width - row.reduce((sum, word) => sum + word.width, (row.length - 1) * 8)) / 2;
-      return { y: first + index * step, words: row.map(word => {
-        const placed = { ...word, x: x + word.width / 2 };
-        x += word.width + 8;
-        return placed;
-      }) };
-    });
-    return { size, height,
-      decoys: place(far, area.top + height / 2, full),
-      solutions: place(near, area.bottom - height / 2 - (near.length - 1) * step, beside) };
+  const largest = area.width < 560 ? 17 : 19;
+  for (const room of [1, 0.5, 0]) {
+    const top = area.top + room * Math.min(70, area.base * 0.08);
+    const bottom = area.base - ABOVE_PLATE - room * (ABOVE_SHIP - ABOVE_PLATE);
+    const full = Math.min(area.width - 20, room ? 660 : Infinity);
+    // Only words level with the fire button have to make way for it.
+    const inset = room === 1 ? 0 : area.inset ?? 0;
+    for (let size = largest; size >= (room ? 14 : 9); size--) {
+      const height = size + (size > 13 ? 14 : 6);
+      const gap = room ? 8 + 12 * room : size > 13 ? 7 : 3;
+      const step = height + gap;
+      const wobble = room ? gap * 0.45 : 0;
+      const lines = (words: readonly string[], width: number) =>
+        wrap(words, text => measure(text, size), width, 26, 8 + 10 * room);
+      const near = lines(solutions, Math.min(full, area.width - 20 - inset)), far = lines(decoys, full);
+      const last = size === 9;
+      if (!last && (near.length + far.length) * step + 20 > bottom - top) continue;
+      const place = (rows: ReturnType<typeof wrap>, first: number, width: number, salt: number): HintWord[] =>
+        rows.flatMap((row, index) => {
+          const between = 8 + 10 * room;
+          const free = width - row.reduce((sum, word) => sum + word.width, (row.length - 1) * between);
+          const left = (area.width - 20 - width) / 2 * (inset ? 0 : 1) + 10;
+          let x = left + free / 2 * (1 + 0.7 * room * scatter(seed, salt + index));
+          return row.map((word, column) => {
+            const placed = { ...word, x: x + word.width / 2,
+              y: first + index * step + wobble * scatter(seed, salt + 40 + index * 7 + column) };
+            x += word.width + between;
+            return placed;
+          });
+        });
+      return { size, height,
+        decoys: place(far, top + height / 2 + wobble, full, 0),
+        solutions: place(near, bottom - height / 2 - wobble - (near.length - 1) * step,
+          Math.min(full, area.width - 20 - inset), 100) };
+    }
   }
+  throw new Error('unreachable');
 }
 
 /** Shows the words of a round once, sorted into right and wrong, before they fly neutrally. */
@@ -73,6 +101,7 @@ export class RoundHint {
   readonly solutions: string[];
   readonly decoys: string[];
   readonly duration: number;
+  private readonly seed = Math.random();
   private age = 0;
   private layout?: { key: string; value: HintLayout };
 
@@ -123,10 +152,10 @@ export class RoundHint {
     const key = [width, baseY, Math.min(this.age, FADE)].join('|');
     if (this.layout?.key !== key) {
       this.layout = { key, value: layoutHint(this.solutions, this.decoys,
-        { width, bottom: baseY - BASE_GAP, ...covered() }, (text, size) => {
+        { width, base: baseY, ...covered() }, (text, size) => {
           ctx.font = font(size);
           return ctx.measureText(text).width;
-        }) };
+        }, this.seed) };
     }
     const { size, height, solutions, decoys } = this.layout.value;
     ctx.globalAlpha = alpha;
@@ -134,16 +163,16 @@ export class RoundHint {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 1;
-    for (const [rows, tint] of [[solutions, wordColors.solution], [decoys, wordColors.decoy]] as const) {
+    for (const [words, tint] of [[solutions, wordColors.solution], [decoys, wordColors.decoy]] as const) {
       ctx.strokeStyle = tint;
-      for (const { y, words } of rows) for (const word of words) {
+      for (const word of words) {
         ctx.beginPath();
-        ctx.roundRect(word.x - word.width / 2, y - height / 2, word.width, height, height * 0.46);
+        ctx.roundRect(word.x - word.width / 2, word.y - height / 2, word.width, height, height * 0.46);
         ctx.fillStyle = '#0f1d37f2';
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = tint;
-        ctx.fillText(word.text, word.x, y, word.width - 14);
+        ctx.fillText(word.text, word.x, word.y, word.width - 14);
       }
     }
     ctx.restore();

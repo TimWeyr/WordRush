@@ -41,20 +41,32 @@ describe('RoundHint', () => {
     expect(new RoundHint([]).active).toBe(false);
   });
 
+  const measure = (text: string, size: number) => text.length * size * 0.52;
+  const overlaps = (words: { x: number; y: number; width: number }[], height: number) => words.some((a, i) =>
+    words.slice(i + 1).some(b => Math.abs(a.y - b.y) < height && Math.abs(a.x - b.x) < (a.width + b.width) / 2));
+
   it.each([[320, 640], [390, 844], [740, 360], [1100, 700]])('fits twenty long words on %i×%i', (width, height) => {
     const words = Array.from({ length: 10 }, (_, i) => '✕ Generalisierte Angststörung ' + i);
-    const area = { width, top: 90, bottom: height - 115, inset: width < 560 ? 70 : 0 };
-    const layout = layoutHint(words, words, area, (text, size) => text.length * size * 0.52);
-    const rows = [...layout.decoys, ...layout.solutions];
-    expect(rows.flatMap(row => row.words)).toHaveLength(20);
-    rows.forEach((row, i) => {
-      expect(row.y - layout.height / 2).toBeGreaterThanOrEqual(area.top);
-      expect(row.y + layout.height / 2).toBeLessThanOrEqual(area.bottom);
-      if (i) expect(row.y - rows[i - 1].y).toBeGreaterThan(layout.height);
-      for (const word of row.words) {
+    for (let seed = 0; seed < 1; seed += 0.05) {
+      const layout = layoutHint(words, words, { width, top: 90, base: height - 70, inset: width < 560 ? 70 : 0 }, measure, seed);
+      const all = [...layout.decoys, ...layout.solutions];
+      expect(all).toHaveLength(20);
+      expect(overlaps(all, layout.height)).toBe(false);
+      for (const word of all) {
+        expect(word.y - layout.height / 2).toBeGreaterThanOrEqual(90);
+        expect(word.y + layout.height / 2).toBeLessThanOrEqual(height - 115);
         expect(word.x - word.width / 2).toBeGreaterThanOrEqual(0);
         expect(word.x + word.width / 2).toBeLessThanOrEqual(width);
       }
-    });
+    }
+  });
+
+  it('leaves air below the instruments, keeps solutions above the ship, and does not line words up', () => {
+    const words = ['✓ Amt', '✓ Boot', '✓ Generalisierte Angststörung', '✓ Halluzination'];
+    const layout = layoutHint(words, words, { width: 390, top: 90, base: 774, inset: 70 }, measure, 0.3);
+    expect(Math.min(...layout.decoys.map(word => word.y - layout.height / 2))).toBeGreaterThan(130);
+    // The ship starts 100 above the base.
+    expect(Math.max(...layout.solutions.map(word => word.y + layout.height / 2))).toBeLessThan(774 - 150);
+    expect(new Set(layout.solutions.map(word => Math.round(word.y))).size).toBeGreaterThan(2);
   });
 });

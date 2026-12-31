@@ -5,7 +5,7 @@ import type { GameMode } from '@/types/game.types';
 import type { GameplaySettings, GameplayPreset } from '@/types/progress.types';
 
 // Preset configurations (UI values 0-100)
-export const GAMEPLAY_PRESETS: Record<GameplayPreset, Omit<GameplaySettings, 'blinkHint' | 'flightIntensity' | 'feedbackMode' | 'showFeedback' | 'showCorrectShot' | 'showDistractorCollision' | 'showCorrectCollect' | 'showDistractorShot' | 'pauseOnContextMessages'>> = {
+export const GAMEPLAY_PRESETS: Record<GameplayPreset, Omit<GameplaySettings, 'blinkHint' | 'duelWords' | 'flightIntensity' | 'feedbackMode' | 'showFeedback' | 'showCorrectShot' | 'showDistractorCollision' | 'showCorrectCollect' | 'showDistractorShot' | 'pauseOnContextMessages'>> = {
   zen: {
     preset: 'zen',
     objectSpeed: 0,        // No movement
@@ -72,10 +72,10 @@ export function resolveGameplaySettings(saved?: Partial<GameplaySettings> | null
     return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
       ? value : defaults[key];
   };
-  const toggle = (key: Exclude<keyof GameplaySettings, keyof typeof defaults | 'blinkHint' | 'flightIntensity' | 'feedbackMode'>) =>
+  const toggle = (key: Exclude<keyof GameplaySettings, keyof typeof defaults | 'blinkHint' | 'duelWords' | 'flightIntensity' | 'feedbackMode'>) =>
     typeof saved?.[key] === 'boolean' ? saved[key] : DEFAULT_GAMEPLAY_SETTINGS[key];
   const flightIntensity: GameplaySettings['flightIntensity'] = {};
-  for (const mode of ['lernmodus', 'shooter'] as const) {
+  for (const mode of ['lernmodus', 'shooter', 'duell'] as const) {
     const value = saved?.flightIntensity?.[mode];
     if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10) {
       flightIntensity[mode] = value;
@@ -91,6 +91,7 @@ export function resolveGameplaySettings(saved?: Partial<GameplaySettings> | null
     animationIntensity: slider('animationIntensity', 0, 10),
     feedbackMode: saved?.feedbackMode === 'flow' || saved?.feedbackMode === 'pause' ? saved.feedbackMode : 'slow',
     blinkHint: saved?.blinkHint === true,
+    ...(saved?.duelWords === 4 ? { duelWords: 4 as const } : {}),
     showFeedback: toggle('showFeedback'),
     showCorrectShot: toggle('showCorrectShot'),
     showDistractorCollision: toggle('showDistractorCollision'),

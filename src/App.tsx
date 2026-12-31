@@ -71,7 +71,7 @@ function AppContent() {
     let cancelled = false;
     void localProgressProvider.getUISettings().then((settings) => {
       if (cancelled) return;
-      const mode: GameMode = settings.gameMode === 'lernmodus' ? 'lernmodus' : 'shooter';
+      const mode: GameMode = settings.gameMode ?? 'shooter';
       commitLocation(current => current.mode ? current : { ...current, mode });
     }).catch((error: unknown) => {
       console.warn('Failed to load game mode from settings:', error);

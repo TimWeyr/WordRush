@@ -243,7 +243,7 @@ export const GalaxyUniverseView: React.FC<GalaxyUniverseViewProps> = ({
     setShowUniverseConfirmation(true);
   };
   
-  const handleUniverseConfirm = async (gameMode: 'lernmodus' | 'shooter') => {
+  const handleUniverseConfirm = async (gameMode: GameMode) => {
     if (!selectedUniverse || !onUniverseStart) {
       console.warn('⚠️ Cannot start universe mode: missing universe or callback');
       return;

@@ -1,4 +1,5 @@
 import { chooseAnswers, hasSequence, type AnswerEvent } from '@/logic/answerSelection';
+import type { PlayMode } from '@/logic/learningRules';
 import type { CorrectEntry, DistractorEntry } from '@/types/content.types';
 
 export interface SpawnPlanInput {
@@ -13,7 +14,7 @@ export interface SpawnPlanInput {
   /** Prefer answers with open mistakes over new ones. */
   training?: boolean;
   universeId?: string;
-  mode?: 'lernmodus' | 'shooter';
+  mode?: PlayMode;
   roundIndex?: number;
   /** Deal new start positions, so that neither the hint nor the content gives an answer away. */
   shuffleLanes?: boolean;

@@ -69,8 +69,8 @@ function stepFrame() {
   for (const fn of next) fn(clock);
 }
 // Allow the browser checks to finish a motion after sending a real pointer or wheel event.
-window.addEventListener('advance-orbit', () => {
-  for (let i=0; i<24; i++) stepFrame();
+window.addEventListener('advance-orbit', event => {
+  for (let i=0; i<((event as CustomEvent<number | null>).detail ?? 24); i++) stepFrame();
 });
 const tick = window.setInterval(() => {
   if (!callbacks.size) return;
@@ -102,6 +102,9 @@ const noAction = () => {};
 if (scene.startsWith('hint')) localStorage.setItem('wf_ui_settings', JSON.stringify({
   gameplaySettings: { preset: 'hard', maxCorrect: 10, maxDistractors: 10, objectSpeed: 75, spawnRate: 75, blinkHint: true },
 }));
+if (scene.startsWith('duel')) localStorage.setItem('wf_ui_settings', JSON.stringify({
+  gameplaySettings: { preset: 'medium', duelWords: scene === 'duel4' ? 4 : 2 },
+}));
 if (scene === 'review') setTimeout(() => { document.body.dataset.ready = 'yes'; }, 400);
 const view = scene === 'review' ? <div className="game-container">
   <div className="game-over-overlay chapter-complete"><div className="game-over-content flight-results">
@@ -130,7 +133,7 @@ const view = scene === 'review' ? <div className="game-container">
       {scene === 'launch' && <GameStartScreen name="Wahrnehmung" itemCount={12} colorPrimary={settings.colorPrimary}
         onConfirm={noAction} onCancel={noAction}/>}</>
     : <Game universe={universe} theme={themes[0]} chapterId="c0" startItemId="c0-1"
-        mode={scene === 'learn' ? 'lernmodus' : 'shooter'} onExit={noAction}/>;
+        mode={scene === 'learn' ? 'lernmodus' : scene.startsWith('duel') ? 'duell' : 'shooter'} onExit={noAction}/>;
 createRoot(document.getElementById('root')!).render(
   <MemoryRouter><AuthProvider><ToastProvider>{view}{scene === 'toasts' && <ToastExamples />}</ToastProvider></AuthProvider></MemoryRouter>,
 );

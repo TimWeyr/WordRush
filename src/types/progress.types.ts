@@ -1,5 +1,7 @@
 // Progress & Learning State Types (per instructions.txt section 11)
 
+import type { GameMode } from './game.types';
+
 export interface ProgressData {
   themes: Record<string, ThemeProgress>;
   meta: ProgressMeta;
@@ -60,7 +62,7 @@ export interface UISettings {
   stützräderGlobal: boolean;
   mixModeGlobal: boolean;
   itemOrder?: 'default' | 'random' | 'worst-first-unplayed' | 'newest-first';
-  gameMode?: 'lernmodus' | 'shooter'; // Default: 'shooter'
+  gameMode?: GameMode; // Default: 'shooter'
   mission?: 'standard' | 'reverse' | 'listen'; // Chosen anew for every flight
   gameplaySettings?: GameplaySettings;
 }
@@ -77,10 +79,13 @@ export interface GameplaySettings {
   maxCorrect: number;         // 1-10
   maxDistractors: number;     // 1-10
   animationIntensity: number; // Preset or legacy slider, 0-10
-  flightIntensity?: Partial<Record<'lernmodus' | 'shooter', number>>;
+  flightIntensity?: Partial<Record<GameMode, number>>;
   
   /** Show the right and wrong words of a shooter round before they fly. */
   blinkHint?: boolean;
+
+  /** Words per round in duel mode. Two when missing. */
+  duelWords?: 2 | 4;
 
   // Context message settings (Master + Sub-toggles)
   feedbackMode?: 'flow' | 'slow' | 'pause';

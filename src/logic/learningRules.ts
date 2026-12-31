@@ -1,4 +1,4 @@
-export type PlayMode = 'lernmodus' | 'shooter';
+export type PlayMode = 'lernmodus' | 'shooter' | 'duell';
 export type RuleResult = 'correct' | 'incorrect' | 'bonus';
 
 export interface ScoredAction {

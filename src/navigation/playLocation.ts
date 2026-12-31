@@ -71,7 +71,7 @@ export function parsePlayLocation(search: string): PlayLocation {
   if (themeId) location.themeId = themeId;
 
   const mode = params.get('mode');
-  if (mode === 'lernmodus' || mode === 'shooter') location.mode = mode;
+  if (mode === 'lernmodus' || mode === 'shooter' || mode === 'duell') location.mode = mode;
 
   const preset = params.get('preset');
   if (preset && isPreset(preset)) location.preset = preset;

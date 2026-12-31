@@ -21,7 +21,7 @@ describe('flight preferences', () => {
     expect(flightLevel({ ...saved, preset: 'zen', flightIntensity: { shooter: 10 } }, 'shooter')).toBe(0);
   });
 
-  it('edits both modes, restores only the paused mode and preserves difficulty in storage', async () => {
+  it('edits every mode, restores only the paused mode and preserves difficulty in storage', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const node = document.createElement('div');
     const root = createRoot(node);
@@ -35,7 +35,7 @@ describe('flight preferences', () => {
     };
     try {
       await act(() => root.render(createElement(FlightOptions, { settings, onChange })));
-      expect(controls().map(c => c.value)).toEqual(['3', '7']);
+      expect(controls().map(c => c.value)).toEqual(['3', '7', '7']);
       await act(() => set(0, '0'));
       await act(() => root.render(createElement(FlightOptions, { settings, onChange })));
       await act(() => set(1, '10'));

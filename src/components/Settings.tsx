@@ -8,6 +8,7 @@ import { useAuth } from '@/infra/auth/AuthContext';
 import { useToast } from './Toast/ToastContainer';
 import { useLocalToast } from './Toast/useLocalToast';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
+import type { GameMode } from '@/types/game.types';
 import type { UISettings, GameplaySettings, GameplayPreset } from '@/types/progress.types';
 import { getCurrentPdfSelection } from '@/utils/pdfSelection';
 import { Hangar } from './Hangar';
@@ -41,7 +42,7 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose:
   const [activeTab, setActiveTab] = useState<TabType>('settings');
   const [username, setUsername] = useState<string>('');
   const [itemOrder, setItemOrder] = useState<'default' | 'random' | 'worst-first-unplayed' | 'newest-first'>('default');
-  const [gameMode, setGameMode] = useState<'lernmodus' | 'shooter'>('shooter');
+  const [gameMode, setGameMode] = useState<GameMode>('shooter');
   const [gameplaySettings, setGameplaySettings] = useState<GameplaySettings>(DEFAULT_GAMEPLAY_SETTINGS);
   const [loading, setLoading] = useState(true);
   
@@ -308,14 +309,16 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose:
                 <div className="settings-group">
                   <label>Spielmodus</label>
                   <div className="mode-options" role="group" aria-label="Spielmodus">
-                    {(['lernmodus', 'shooter'] as const).map(mode => (
+                    {(['lernmodus', 'shooter', 'duell'] as const).map(mode => (
                       <button key={mode} type="button" onClick={() => setGameMode(mode)} aria-pressed={gameMode === mode}>
-                        {mode === 'lernmodus' ? 'Lernmodus' : 'Shooter'}
+                        {{ lernmodus: 'Lernmodus', shooter: 'Shooter', duell: 'Duell' }[mode]}
                       </button>
                     ))}
                   </div>
                   <small>{gameMode === 'lernmodus'
                     ? 'Farben helfen dir beim Zuordnen. Du erhältst 10 % der Punkte.'
+                    : gameMode === 'duell'
+                    ? 'Wenige Wörter pro Runde. Schieß die falschen ab.'
                     : 'Alle Wörter sehen gleich aus. Du erhältst die volle Punktzahl.'}</small>
                 </div>
               </div>

@@ -70,3 +70,90 @@ describe('RoundHint', () => {
     expect(new Set(layout.solutions.map(word => Math.round(word.y))).size).toBeGreaterThan(2);
   });
 });
+
+describe('reading during the hint', () => {
+  const canvas = { width: 390, height: 844 };
+  const ctx = (drawn: string[]) => new Proxy({ canvas }, {
+    get: (target, key) => key === 'canvas' ? target.canvas
+      : key === 'measureText' ? (text: string) => ({ width: text.length * 9 })
+        : key === 'fillText' ? (text: string) => { drawn.push(text); } : () => undefined,
+    set: () => true,
+  }) as unknown as CanvasRenderingContext2D;
+  const planned = [
+    { type: 'correct', spawnTime: 0, entry: { entry: { word: 'Illusion' }, visual: {}, context: 'Etwas Reales wird verkannt.' } },
+    { type: 'distractor', spawnTime: 0, entry: { entry: { word: 'Amnesie' }, visual: {}, context: 'Betrifft das *Gedächtnis*.', redirect: 'Gedächtnisstörung' } },
+  ] as unknown as PlannedSpawn[];
+  const base = { type: 'text', word: 'Wahrnehmung', context: 'Sinneseindrücke.', visual: {} };
+  const draw = (hint: RoundHint) => {
+    const drawn: string[] = [];
+    hint.render(ctx(drawn), 774);
+    return drawn;
+  };
+  /** Sweep the ship upwards until it reads the wanted word. */
+  const fly = (hint: RoundHint, label: string) => {
+    for (let y = 774; y > 60; y -= 6) for (let x = 30; x < 390; x += 30) {
+      hint.touch({ x, y }, 30);
+      if (hint.reading?.label === label) return;
+    }
+    throw new Error('Never touched ' + label);
+  };
+  const shown = () => {
+    const hint = new RoundHint(planned, base);
+    draw(hint);
+    hint.update(0.5);
+    draw(hint);
+    return hint;
+  };
+
+  it('turns a touched decoy into its redirect and shows the context', () => {
+    const hint = shown();
+    expect(draw(hint)).toEqual(expect.arrayContaining(['✕ Amnesie', '✓ Illusion']));
+    fly(hint, '✕ Amnesie');
+    const drawn = draw(hint).join(' ');
+    expect(drawn).toContain('→ Gedächtnisstörung');
+    expect(drawn).toContain('Betrifft das Gedächtnis.');
+    hint.touch({ x: 195, y: 420 }, 30);
+    expect(draw(hint).join(' ')).not.toContain('→');
+  });
+
+  it('reads solutions and the base in the same way', () => {
+    const hint = shown();
+    fly(hint, '✓ Illusion');
+    expect(draw(hint).join(' ')).toContain('Etwas Reales wird verkannt.');
+    fly(hint, 'Wahrnehmung');
+    expect(draw(hint).join(' ')).toContain('Sinneseindrücke.');
+  });
+
+  it('waits for the reader, but not forever, and leaves time to look around', () => {
+    const hint = shown();
+    fly(hint, '✕ Amnesie');
+    hint.update(5);
+    hint.update(0.1);
+    expect(hint.active).toBe(true);
+    hint.touch({ x: 195, y: 420 }, 30);
+    hint.update(2.5);
+    // Reading again shortly before the end leaves two more seconds.
+    fly(hint, '✓ Illusion');
+    hint.touch({ x: 195, y: 420 }, 30);
+    hint.update(1.9);
+    expect(hint.active).toBe(true);
+    hint.update(0.2);
+    expect(hint.active).toBe(false);
+
+    const idle = shown();
+    fly(idle, '✕ Amnesie');
+    for (let i = 0; i < 20; i++) idle.update(0.6);
+    expect(idle.active).toBe(false);
+  });
+
+  it('ignores a ship that has not moved, and fire ends the reading', () => {
+    const hint = shown();
+    for (let i = 0; i < 5; i++) hint.touch({ x: 195, y: 774 }, 30);
+    expect(hint.reading).toBeUndefined();
+    fly(hint, '✕ Amnesie');
+    hint.skip();
+    expect(hint.reading).toBeUndefined();
+    hint.update(0.31);
+    expect(hint.active).toBe(false);
+  });
+});

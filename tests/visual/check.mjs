@@ -86,6 +86,8 @@ const cases = [
   ['settings',320,640], ['sliders',320,640], ['export',390,844], ['toasts',320,640], ['toasts',1100,700],
   // Launch clicks save the chosen difficulty in this temporary profile.
   ['launch',390,844], ['launch',320,640],
+  // Last, because they switch the hint on in the shared profile.
+  ['hint',390,844], ['hint',1100,700], ['hint',740,360], ['hintfull',320,640], ['hintfull',1100,700],
 ];
 try {
   await new Promise((ok, fail) => {

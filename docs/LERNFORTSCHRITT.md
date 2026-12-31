@@ -28,6 +28,8 @@ Antworten der veröffentlichten WordRush-Runden mit Base.
 „Sicher“ und „Üben“ sind Teilmengen von „Gespielt“. Ein richtiger Versuch nach
 einem Fehler verlässt „Üben“. Ein weiterer richtiger Versuch führt zu „Sicher“.
 Farbgestützte Versuche und verpasste Objekte ändern die aktive Serie nicht.
+Mit „Vorher kurz einblinken“ zählen Treffer als farbgestützt (`game_mode` `lernmodus`),
+Fehler dagegen wie im Shooter.
 Der Zeitraffer zeigt Tagesendstände für den aktuellen Katalog in Europe/Berlin.
 Ältere Ergebnisse bilden den Anfangsstand vor 30 Tagen. Er ist kein Archiv früherer
 Katalogversionen. In der Startvorschau steht immer der aktuelle Stand.

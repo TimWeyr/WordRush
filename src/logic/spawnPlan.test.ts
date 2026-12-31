@@ -394,4 +394,17 @@ describe('adaptive selection before the per-role limits', () => {
     expect(words(planSpawns({ ...pool, history, maxDistractors: 0 }))).toEqual(['C0', 'C1', 'C2', 'C3', 'C4']);
     expect(planSpawns({ ...pool, history, maxCorrect: 0, maxDistractors: 0 })).toEqual([]);
   });
+
+  it('deals fresh lanes when the hint has shown the answers, and keeps speed and content untouched', () => {
+    const correct = [solution('a', { spawnPosition: 0.2, speed: 1.4 }), solution('b', { spawnPosition: 0.2 })];
+    const distractors = [noise('x', { spawnPosition: 0.8, spawnDelay: 4 }), noise('y', { spawnPosition: 0.8 })];
+    const input = { correct, distractors, maxCorrect: 5, maxDistractors: 5, objectsPerSecond: 2, isZenMode: false };
+    const lanes = (plan: readonly PlannedSpawn[]) => plan.map(item => item.entry.spawnPosition);
+    const dealt = planSpawns({ ...input, shuffleLanes: true });
+    expect(new Set(lanes(dealt)).size).toBe(4);
+    expect(dealt.map(item => item.spawnTime)).toEqual([0, 0.5, 1, 1.5]);
+    expect(dealt.find(item => item.entry.entry.word === 'a')?.entry.speed).toBe(1.4);
+    expect(correct[0].spawnPosition).toBe(0.2);
+    expect(new Set(lanes(planSpawns(input)))).toEqual(new Set([0.2, 0.8]));
+  });
 });

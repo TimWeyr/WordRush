@@ -34,6 +34,7 @@ import {
   type DecisionClass,
   type RoundResult,
 } from '@/logic/learningRules';
+import { RoundHint } from '@/effects/RoundHint';
 import { planSpawns } from '@/logic/spawnPlan';
 import { applyLaserCredit, applyLaserError, firstLaserTarget, initialLaserUpgrade, LASER_THRESHOLD } from './instantLaser';
 
@@ -130,6 +131,8 @@ export interface ShooterConfig {
   userId?: string;                 // User UUID from Supabase (optional)
   history?: Pick<AnswerHistory, 'forRound' | 'record'>;
   training?: boolean;
+  /** Show right and wrong words briefly before every shooter round. */
+  blinkHint?: boolean;
   // Content info for logging
   chapterId?: string;              // Current chapter ID
   themeId?: string;                 // Current theme ID
@@ -199,6 +202,8 @@ export class ShooterEngine {
   private levelEndFlying: boolean = false;
   private isLastRoundOfChapter: boolean = false;
   private roundIndex = 0;
+  private hint?: RoundHint;
+  private hinted = false;
 
   // Config
   private config: ShooterConfig;
@@ -336,6 +341,7 @@ export class ShooterEngine {
     const maxCorrect = this.config.maxCorrect ?? 10;
     const maxDistractors = this.config.maxDistractors ?? 10;
     const zenMovement = isZenMode || objectsPerSecond === 0;
+    const blinkHint = !!this.config.blinkHint && this.gameMode === 'shooter';
     const planned = planSpawns({
       correct: item.correct,
       history: this.config.history?.forRound(item.roundUuid),
@@ -348,7 +354,10 @@ export class ShooterEngine {
       universeId: this.config.universeId,
       mode: this.gameMode,
       roundIndex: this.roundIndex,
+      shuffleLanes: blinkHint,
     });
+    this.hint = blinkHint ? new RoundHint(planned) : undefined;
+    this.hinted = !!this.hint?.active;
 
     console.log('🎨 Color Coding:', colorCoded, '| Mode:', this.gameMode);
     console.log('⚡ Object Speed Multiplier:', objectSpeedMultiplier);
@@ -376,6 +385,11 @@ export class ShooterEngine {
   update(deltaTime: number, mousePos: Vector2 | null, wordSpeed = 1): void {
     if (!this.currentItem) return;
     
+    if (this.hint?.active) {
+      this.updateHint(deltaTime, mousePos);
+      return;
+    }
+
     // Update elapsed time
     const wordDelta = deltaTime * wordSpeed;
     this.elapsedTime += wordDelta;
@@ -414,14 +428,7 @@ export class ShooterEngine {
     // Spawn objects
     this.updateSpawning();
     
-    // Update ship
-    if (mousePos) {
-      // Clamp to screen bounds
-      const x = Math.max(this.ship.radius, Math.min(this.config.screenWidth - this.ship.radius, mousePos.x));
-      const y = Math.max(this.ship.radius, Math.min(this.config.screenHeight - this.ship.radius, mousePos.y));
-      this.ship.setTarget({ x, y });
-    }
-    this.ship.update(deltaTime);
+    this.steerShip(deltaTime, mousePos);
     
     // Update base
     this.base.update(deltaTime);
@@ -474,6 +481,30 @@ export class ShooterEngine {
     }
   }
   
+  private steerShip(deltaTime: number, mousePos: Vector2 | null): void {
+    if (mousePos) {
+      // Clamp to screen bounds
+      const x = Math.max(this.ship.radius, Math.min(this.config.screenWidth - this.ship.radius, mousePos.x));
+      const y = Math.max(this.ship.radius, Math.min(this.config.screenHeight - this.ship.radius, mousePos.y));
+      this.ship.setTarget({ x, y });
+    }
+    this.ship.update(deltaTime);
+  }
+
+  /** The round clock stands still, so no word flies before the hint is gone. */
+  private updateHint(deltaTime: number, mousePos: Vector2 | null): void {
+    this.hint?.update(deltaTime);
+    this.steerShip(deltaTime, mousePos);
+    this.base.update(deltaTime);
+    this.updateParticles(deltaTime);
+    for (const trail of this.trails) trail.update(deltaTime);
+    this.trails = this.trails.filter(trail => trail.active);
+  }
+
+  getHint(): RoundHint | undefined {
+    return this.hint?.active ? this.hint : undefined;
+  }
+
   // The hit was settled when the beam was fired. Moving it never touches another word.
   private updateLasers(deltaTime: number): void {
     for (const laser of this.lasers) {
@@ -1077,6 +1108,11 @@ export class ShooterEngine {
     const itemUuid = obj.entry.uuid;
     const itemLevel = obj.entry.level ?? this.currentItem?.level;
     
+    // Right after the hint a hit proves short-term memory only. Store it like a colour-aided
+    // one, so it counts as played but never as secure. Mistakes keep their full weight.
+    const gameMode: GameMode = this.hinted && (eventType === 'correct_collected' || eventType === 'distractor_shot')
+      ? 'lernmodus' : this.gameMode;
+
     const logData = {
       // Session & User Info
       sessionId,                     // Session ID (links to session_info table)
@@ -1089,7 +1125,7 @@ export class ShooterEngine {
       
       // Event Info
       eventType,
-      gameMode: this.gameMode,
+      gameMode,
       
       // Item Info
       itemId,                        // Round ID (z.B. "BC_001")
@@ -1145,7 +1181,7 @@ export class ShooterEngine {
         object_type: logData.objectType,
         word: logData.word,
         event_type: eventType,
-        game_mode: this.gameMode,
+        game_mode: gameMode,
         timestamp,
       });
     }
@@ -1308,7 +1344,7 @@ export class ShooterEngine {
 
   // Shooting
   shoot(): void {
-    if (!this.ship.canShoot() || this.roundCompleted || this.gameOverTriggered || this.levelEndFlying) return;
+    if (this.hint?.active || !this.ship.canShoot() || this.roundCompleted || this.gameOverTriggered || this.levelEndFlying) return;
     if (this.laserUpgrade.active) {
       const origin = { ...this.ship.position };
       const target = firstLaserTarget(origin, this.objects.filter(obj =>

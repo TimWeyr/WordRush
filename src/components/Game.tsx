@@ -266,6 +266,7 @@ export const Game: React.FC<GameProps> = ({
     setRecord(saveFlightRecord([userId, universe.id, theme.id, loadAllItems ? chapterIds?.join() : chapterId,
       single ? startItemId : undefined, levelFilter, mode, setup?.preset, setup?.maxCorrect, setup?.maxDistractors,
       ...(mission === 'standard' ? [] : [mission]),
+      ...(setup?.blinkHint && mode === 'shooter' && !speech ? ['blink'] : []),
     ], hud.finalScore));
   // The final score arrives together with the end of the flight.
   }, [hud.chapterComplete, comparable]); // eslint-disable-line react-hooks/exhaustive-deps

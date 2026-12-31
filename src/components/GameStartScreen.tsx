@@ -290,6 +290,12 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
                   </button>)}
               </div>
             </div>
+            {gameMode === 'shooter' && mission !== 'listen' && <label className="launch-hint"
+              title="Zeigt vor jeder Runde kurz, was richtig und was falsch ist. Treffer zählen dann nicht für „sicher“.">
+              <input type="checkbox" checked={!!gameplay.blinkHint} onChange={e =>
+                handleSettingsChange(undefined, undefined, undefined, { ...gameplay, blinkHint: e.target.checked })} />
+              Vorher kurz einblinken
+            </label>}
             {!fixedOrder && <label className="launch-order">Reihenfolge
               <select id="order-select" value={itemOrder}
                 onChange={e => handleSettingsChange(undefined, undefined, e.target.value as typeof itemOrder)}>

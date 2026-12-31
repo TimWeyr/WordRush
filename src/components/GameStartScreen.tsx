@@ -27,6 +27,7 @@ import { speechLanguage, type Mission } from '@/logic/missions';
 import { FeedbackOptions } from './FeedbackOptions';
 import { GAMEPLAY_PRESETS, DEFAULT_GAMEPLAY_SETTINGS } from '@/config/gameplayPresets';
 import { useLocalToast } from './Toast/useLocalToast';
+import type { GameMode } from '@/types/game.types';
 import type { GameplayPreset, GameplaySettings } from '@/types/progress.types';
 import './GameStartScreen.css';
 
@@ -53,7 +54,7 @@ export interface GameStartScreenProps {
   colorAccent?: string;
 
   /** Callback when user confirms start (receives current game mode and settings) */
-  onConfirm: (gameMode: 'lernmodus' | 'shooter', itemOrder: 'default' | 'random' | 'worst-first-unplayed' | 'newest-first', preset: GameplayPreset) => void;
+  onConfirm: (gameMode: GameMode, itemOrder: 'default' | 'random' | 'worst-first-unplayed' | 'newest-first', preset: GameplayPreset) => void;
 
   /** Callback when user cancels */
   onCancel: () => void;
@@ -66,6 +67,9 @@ export interface GameStartScreenProps {
     value: number | string;
     label: string;
   }>;
+
+  /** The boss is only fought in the other modes. */
+  noDuel?: boolean;
 
   /** Optional: Number of FreeTier items (for auth hint) */
   freeTierItemCount?: number;
@@ -90,6 +94,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   onCancel,
   details,
   fixedOrder,
+  noDuel,
   universeId,
   additionalStats = [],
   freeTierItemCount,
@@ -104,7 +109,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   // QUICK SETTINGS STATE
   // ============================================================================
 
-  const [gameMode, setGameMode] = useState<'lernmodus' | 'shooter'>('shooter');
+  const [gameMode, setGameMode] = useState<GameMode>('shooter');
   const [gameplay, setGameplay] = useState(DEFAULT_GAMEPLAY_SETTINGS);
   const preset = gameplay.preset;
   const [mission, setMission] = useState<Mission>('standard');
@@ -115,13 +120,14 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
   const loadSettings = useCallback(async () => {
     try {
       const settings = await localProgressProvider.getUISettings();
-      setGameMode(settings.gameMode || 'shooter');
+      const saved = settings.gameMode || 'shooter';
+      setGameMode(noDuel && saved === 'duell' ? 'shooter' : saved);
       setGameplay(settings.gameplaySettings);
       setItemOrder(settings.itemOrder || 'default');
     } catch (error) {
       console.error('Failed to load settings:', error);
     }
-  }, []);
+  }, [noDuel]);
 
   useEffect(() => {
     loadSettings();
@@ -129,7 +135,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
 
   // Save settings when changed
   const handleSettingsChange = async (
-    newGameMode?: 'lernmodus' | 'shooter',
+    newGameMode?: GameMode,
     newPreset?: GameplayPreset,
     newItemOrder?: 'default' | 'random' | 'worst-first-unplayed' | 'newest-first',
     feedback?: GameplaySettings
@@ -151,12 +157,16 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
       // Update local state immediately so UI reflects the change
       if (newGameMode) {
         setGameMode(newGameMode);
+        // A duel is about reading fast, not about listening.
+        if (newGameMode === 'duell' && mission === 'listen') setMission('standard');
 
         // Show toast notification for game mode change
         if (newGameMode === 'lernmodus') {
           showToast('Lösungen sind grün markiert.', 'success');
         } else if (newGameMode === 'shooter') {
           showToast('Zeig, was du gelernt hast!', 'success');
+        } else {
+          showToast('Schieß die falschen Begriffe ab.', 'success');
         }
       }
       if (newPreset) {
@@ -259,16 +269,30 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
         {!needsLogin && itemCount > 0 && <div className="launch-quick-settings">
           <div className="quick-settings-grid">
             <div className="mode-toggle" role="group" aria-label="Spielmodus">
-              {(['lernmodus', 'shooter'] as const).map(mode =>
+              {(noDuel ? ['lernmodus', 'shooter'] as const : ['lernmodus', 'shooter', 'duell'] as const).map(mode =>
                 <button key={mode} className={'mode-toggle-btn ' + (gameMode === mode ? 'active' : '')}
                   aria-pressed={gameMode === mode} onClick={() => handleSettingsChange(mode)}>
-                  {mode === 'lernmodus' ? 'Lernmodus' : 'Shooter'}
+                  {{ lernmodus: 'Lernmodus', shooter: 'Shooter', duell: 'Duell' }[mode]}
                 </button>)}
             </div>
+            {gameMode === 'duell' && <div>
+              <div className="launch-field">Begriffe pro Runde</div>
+              <div className="preset-buttons" role="group" aria-label="Begriffe pro Runde">
+                {([2, 4] as const).map(count =>
+                  <button key={count} className={'preset-button' + (count === (gameplay.duelWords ?? 2) ? ' active' : '')}
+                    aria-pressed={count === (gameplay.duelWords ?? 2)} onClick={() =>
+                      handleSettingsChange(undefined, undefined, undefined, { ...gameplay, duelWords: count })}>
+                    {count}
+                  </button>)}
+              </div>
+              <p className="mission-hint">{gameplay.duelWords === 4
+                ? 'Bis zu vier Begriffe um die Basis. Schieß alle falschen ab.'
+                : 'Ein Begriff passt, einer nicht. Schieß den falschen ab.'}</p>
+            </div>}
             {hasMissions && <div>
               <div className="launch-field">Mission</div>
               <div className="preset-buttons missions" role="group" aria-label="Mission">
-                {(['standard', 'reverse', 'listen'] as const).map(key =>
+                {(gameMode === 'duell' ? ['standard', 'reverse'] as const : ['standard', 'reverse', 'listen'] as const).map(key =>
                   <button key={key} className={'preset-button' + (key === mission ? ' active' : '')}
                     aria-pressed={key === mission} onClick={() => setMission(key)}>
                     {{ standard: 'Normal', reverse: 'Umkehr', listen: 'Funkstörung' }[key]}

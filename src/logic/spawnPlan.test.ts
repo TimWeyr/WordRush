@@ -83,6 +83,11 @@ describe('spawn plan', () => {
     expect(plan.filter(item => item.entry.hp === 2)).toHaveLength(1);
     expect(input.distractors.map(entry => entry.hp)).toEqual([2, 2, undefined]);
 
+    const duel = planSpawns({ ...input, mode: 'duell' });
+    expect(duel.some(item => item.tough)).toBe(false);
+    const single = [...input.correct, ...input.distractors].map(entry => entry.points);
+    expect(duel.map(item => item.entry.points).sort()).toEqual(single.sort());
+
     const won = (word: string, count: number) => Array.from({ length: count }, (_, day) => ({
       round_uuid: 'r', item_uuid: null, object_type: 'distractor', word, event_type: 'distractor_shot',
       game_mode: 'shooter', timestamp: `2026-12-0${day + 1}T10:00:00Z`,

@@ -255,7 +255,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
     setShowLaunchScreen(true);
   };
   
-  const handleLaunchConfirm = (gameMode: 'lernmodus' | 'shooter') => {
+  const handleLaunchConfirm = (gameMode: GameMode) => {
     if (!launchScreenData || !camera) return;
     
     saveCameraStateHelper(universe.id, camera);

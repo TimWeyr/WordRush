@@ -18,7 +18,10 @@ import { seriesText } from '@/logic/dailyMission';
 import { saveBossWin } from '@/infra/providers/bossWins';
 import { reverseItem, speechLanguage, type Mission } from '@/logic/missions';
 import { repeatRounds } from '@/logic/trainingMission';
+import { canDuel } from '@/logic/duel';
+import { DuelSession } from '@/logic/DuelSession';
 import { sortItems } from '@/utils/ItemSorter';
+import { DuelButtons } from './DuelButtons';
 import { FlightOptions } from './FlightOptions';
 import { FeedbackOptions } from './FeedbackOptions';
 import { ContextPauseOverlay } from './ContextPauseOverlay';
@@ -83,7 +86,7 @@ export const Game: React.FC<GameProps> = ({
   theme,
   chapterId,
   chapterIds,
-  mode,
+  mode: chosenMode,
   startItemId,
   single,
   training,
@@ -95,9 +98,11 @@ export const Game: React.FC<GameProps> = ({
   totalChapters = 1,
   loadAllItems = false,
 }) => {
+  const mode = kind === 'boss' && chosenMode === 'duell' ? 'shooter' : chosenMode;
+  const duel = mode === 'duell';
   const { user, loading: checkingAccount } = useAuth();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const sessionRef = useRef<GameSession | null>(null);
+  const sessionRef = useRef<GameSession | DuelSession | null>(null);
   const universeRef = useRef(universe);
   const themeRef = useRef(theme);
   const userId = user?.id;
@@ -142,7 +147,7 @@ export const Game: React.FC<GameProps> = ({
 
   useEffect(() => {
     loadChapter();
-  }, [chapterId, single, startItemId, levelFilter, trainingKey]);
+  }, [chapterId, single, startItemId, levelFilter, trainingKey, duel]);
 
   const loadItems = async (): Promise<Item[]> => {
     if (!loadAllItems || !chapterIds?.length) return jsonLoader.loadChapter(universe.id, theme.id, chapterId);
@@ -192,6 +197,8 @@ export const Game: React.FC<GameProps> = ({
       loadedItems = loadedItems.filter(item => item.level === levelFilter);
     }
 
+    if (duel) loadedItems = loadedItems.filter(canDuel);
+
     const settings = await localProgressProvider.getUISettings();
     const itemOrder = settings.itemOrder || 'default';
     const learningState = await localProgressProvider.getLearningState();
@@ -202,8 +209,9 @@ export const Game: React.FC<GameProps> = ({
       loadedItems = sortItems(loadedItems, itemOrder, learningState);
     }
 
-    const chosen = speechLanguage(universe.id) ? settings.mission ?? 'standard' : 'standard';
-    const reversed = chosen === 'reverse' ? loadedItems.flatMap(item => reverseItem(item) ?? []) : [];
+    const wanted = speechLanguage(universe.id) ? settings.mission ?? 'standard' : 'standard';
+    const chosen = duel && wanted === 'listen' ? 'standard' : wanted;
+    const reversed = chosen === 'reverse' ? loadedItems.flatMap(item => reverseItem(item) ?? []).filter(item => !duel || canDuel(item)) : [];
     if (reversed.length) loadedItems = reversed;
     setMission(chosen === 'reverse' && !reversed.length ? 'standard' : chosen);
 
@@ -214,7 +222,7 @@ export const Game: React.FC<GameProps> = ({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (loading || !canvas || items.length === 0) return;
-    const session = new GameSession({
+    const session = new (duel ? DuelSession : GameSession)({
       universe: universeRef.current,
       theme: themeRef.current,
       chapterId,
@@ -238,7 +246,7 @@ export const Game: React.FC<GameProps> = ({
       session.stop();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [loading, items, chapterId, mode, startItemId, learningManager, currentChapterIndex, totalChapters, userId, loadAllItems, repeat, trainingKey, flight, bossFight, speech]);
+  }, [loading, items, chapterId, mode, duel, startItemId, learningManager, currentChapterIndex, totalChapters, userId, loadAllItems, repeat, trainingKey, flight, bossFight, speech]);
 
   // A daily mission counts on arrival, whatever the score. One with many mistakes was the most useful one.
   const won = bossFight ? !!hud.bossDefeated : dailyFlight && hud.chapterComplete;
@@ -267,6 +275,7 @@ export const Game: React.FC<GameProps> = ({
       single ? startItemId : undefined, levelFilter, mode, setup?.preset, setup?.maxCorrect, setup?.maxDistractors,
       ...(mission === 'standard' ? [] : [mission]),
       ...(setup?.blinkHint && mode === 'shooter' && !speech ? ['blink'] : []),
+      ...(duel ? ['words' + (setup?.duelWords ?? 2)] : []),
     ], hud.finalScore));
   // The final score arrives together with the end of the flight.
   }, [hud.chapterComplete, comparable]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -345,7 +354,8 @@ export const Game: React.FC<GameProps> = ({
       <div className="game-over-overlay"><div className="game-over-content">
         <h1>{loadFailed ? 'Die Runden konnten nicht geladen werden' : rounds.length ? 'Anmeldung erforderlich' : 'Keine spielbare Runde verfügbar'}</h1>
         <div className="pause-info">
-          {rounds.length > 0 && 'Diese Auswahl enthält keine frei spielbaren Runden.'}
+          {rounds.length > 0 ? 'Diese Auswahl enthält keine frei spielbaren Runden.'
+            : duel && !loadFailed && 'Ein Duell braucht Runden mit richtigen und falschen Begriffen.'}
         </div>
         <div className="pause-buttons">
           {loadFailed && <button className="restart-button"
@@ -529,7 +539,11 @@ export const Game: React.FC<GameProps> = ({
         </button>
       )}
 
-      {!finished && isTouchDevice && (
+      {!finished && duel && isTouchDevice && hud.gameplay?.duelWords !== 4 && <DuelButtons onAim={side => {
+        if (sessionRef.current instanceof DuelSession) sessionRef.current.choose(side);
+      }} />}
+
+      {!finished && isTouchDevice && !duel && (
         <button
           className="fire-button" aria-label="Feuern"
           onTouchCancel={() => sessionRef.current?.setFireHeld(false)}

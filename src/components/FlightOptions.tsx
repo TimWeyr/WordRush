@@ -10,7 +10,7 @@ interface Props {
 }
 
 export function FlightOptions({ settings, mode, onChange }: Props) {
-  const modes: GameMode[] = mode ? [mode] : ['lernmodus', 'shooter'];
+  const modes: GameMode[] = mode ? [mode] : ['lernmodus', 'shooter', 'duell'];
   const zen = settings.preset === 'zen';
   function change(key: GameMode, value?: number) {
     const flightIntensity = { ...settings.flightIntensity };
@@ -32,7 +32,7 @@ export function FlightOptions({ settings, mode, onChange }: Props) {
       {!mode && <small>Sternenstaub, Parallaxe und Triebwerk pro Modus einstellen.</small>}
       {modes.map(key => {
         const value = flightLevel(settings, key);
-        const label = key === 'lernmodus' ? 'Lernmodus' : 'Shooter';
+        const label = { lernmodus: 'Lernmodus', shooter: 'Shooter', duell: 'Duell' }[key];
         return <div key={key} className="flight-level">
           <span>{label}</span>
           <input type="range" min="0" max="10" value={value}

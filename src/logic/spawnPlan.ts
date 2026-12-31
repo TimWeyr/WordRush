@@ -1,4 +1,5 @@
 import { chooseAnswers, hasSequence, wordKnowledge, type AnswerEvent } from '@/logic/answerSelection';
+import type { PlayMode } from '@/logic/learningRules';
 import type { CorrectEntry, DistractorEntry } from '@/types/content.types';
 
 export interface SpawnPlanInput {
@@ -13,7 +14,7 @@ export interface SpawnPlanInput {
   /** Prefer answers with open mistakes over new ones. */
   training?: boolean;
   universeId?: string;
-  mode?: 'lernmodus' | 'shooter';
+  mode?: PlayMode;
   roundIndex?: number;
   /** Deal new start positions, so that neither the hint nor the content gives an answer away. */
   shuffleLanes?: boolean;
@@ -65,7 +66,8 @@ export function planSpawns(input: SpawnPlanInput): PlannedSpawn[] {
   const known = wordKnowledge(correct, 'correct', history);
   const knownDistractors = wordKnowledge(distractors, 'distractor', history);
   const comebacks = new Set<CorrectEntry | DistractorEntry>([...known.open, ...knownDistractors.open]);
-  const tough = toughPair(correct, distractors, knownDistractors.mastered, random);
+  // A duel is settled by a single shot and draws no rim.
+  const tough = input.mode === 'duell' ? new Set() : toughPair(correct, distractors, knownDistractors.mastered, random);
   const mixed: PlannedItem[] = [
     ...correct.map((entry): PlannedItem => ({ type: 'correct', entry })),
     ...distractors.map((entry): PlannedItem => ({ type: 'distractor', entry })),

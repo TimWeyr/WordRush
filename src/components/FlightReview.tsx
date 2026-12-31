@@ -17,6 +17,9 @@ const labels = {
   order: 'Bonus',
 };
 
+/** In the quiz a wrong word is tapped. It never flies into the ship. */
+const label = (action: FlightAction) => action.tapped ? 'Falsch angetippt' : labels[action.event];
+
 const signed = new Intl.NumberFormat('de-DE', { signDisplay: 'exceptZero' });
 const sum = (list: readonly FlightAction[]) => list.reduce((n, a) => n + a.points, 0);
 
@@ -124,7 +127,7 @@ export function FlightReview({ actions, score, track, finished = true, record, h
         <span>R{leg.index + 1}</span>
         <div className="fr-marks" key={leg.index}>
           {leg.marks.map((mark, i) => <button key={i} className={mark}
-            aria-label={first.list[i].word + ' · ' + labels[first.list[i].event]}
+            aria-label={first.list[i].word + ' · ' + label(first.list[i])}
             title={first.list[i].word} onClick={() => select(leg.index, i)}>
             {mark === 'ok' ? '◆' : mark === 'error' ? '×' : '○'}
           </button>)}
@@ -163,7 +166,7 @@ export function FlightReview({ actions, score, track, finished = true, record, h
           </summary>
           {list.map((a, i) => <div className="fr-action" data-step={i} key={i}>
             <span>{a.word}{a.redirect && <em> → {plainContext(a.redirect)}</em>}</span>
-            <small className={status(a.event)}>{labels[a.event]}</small>
+            <small className={status(a.event)}>{label(a)}</small>
             <b>{signed.format(a.points)}</b>
             {a.context && <p>{plainContext(a.context)}</p>}
           </div>)}

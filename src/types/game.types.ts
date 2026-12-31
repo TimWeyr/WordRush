@@ -33,6 +33,7 @@ export interface GameConfig {
   };
 }
 
+/** 'duell' is shown as Quiz. The stored name stays, saved results and settings use it. */
 export type GameMode = 'lernmodus' | 'shooter' | 'duell';
 
 export interface ContextEventData {

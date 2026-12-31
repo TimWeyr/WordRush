@@ -157,7 +157,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
       // Update local state immediately so UI reflects the change
       if (newGameMode) {
         setGameMode(newGameMode);
-        // A duel is about reading fast, not about listening.
+        // The quiz is about reading fast, not about listening.
         if (newGameMode === 'duell' && mission === 'listen') setMission('standard');
 
         // Show toast notification for game mode change
@@ -165,8 +165,6 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
           showToast('Lösungen sind grün markiert.', 'success');
         } else if (newGameMode === 'shooter') {
           showToast('Zeig, was du gelernt hast!', 'success');
-        } else {
-          showToast('Schieß die falschen Begriffe ab.', 'success');
         }
       }
       if (newPreset) {
@@ -272,7 +270,7 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
               {(noDuel ? ['lernmodus', 'shooter'] as const : ['lernmodus', 'shooter', 'duell'] as const).map(mode =>
                 <button key={mode} className={'mode-toggle-btn ' + (gameMode === mode ? 'active' : '')}
                   aria-pressed={gameMode === mode} onClick={() => handleSettingsChange(mode)}>
-                  {{ lernmodus: 'Lernmodus', shooter: 'Shooter', duell: 'Duell' }[mode]}
+                  {{ lernmodus: 'Lernmodus', shooter: 'Shooter', duell: 'Quiz' }[mode]}
                 </button>)}
             </div>
             {gameMode === 'duell' && <div>
@@ -285,9 +283,18 @@ export const GameStartScreen: React.FC<GameStartScreenProps> = ({
                     {count}
                   </button>)}
               </div>
-              <p className="mission-hint">{gameplay.duelWords === 4
-                ? 'Bis zu vier Begriffe um die Basis. Schieß alle falschen ab.'
-                : 'Ein Begriff passt, einer nicht. Schieß den falschen ab.'}</p>
+              <div className="launch-field quiz-target">Was triffst du?</div>
+              <div className="preset-buttons" role="group" aria-label="Was triffst du?">
+                {(['right', 'wrong'] as const).map(target =>
+                  <button key={target} className={'preset-button' + (target === (gameplay.duelTarget ?? 'right') ? ' active' : '')}
+                    aria-pressed={target === (gameplay.duelTarget ?? 'right')} onClick={() =>
+                      handleSettingsChange(undefined, undefined, undefined, { ...gameplay, duelTarget: target })}>
+                    {target === 'right' ? 'Die richtigen' : 'Die falschen'}
+                  </button>)}
+              </div>
+              <p className="mission-hint">{gameplay.duelTarget === 'wrong'
+                ? 'Tippe an, was nicht passt. Dein Schiff schießt es ab.'
+                : 'Tippe an, was passt. Der Greifstrahl zieht es zur Basis.'}</p>
             </div>}
             {hasMissions && <div>
               <div className="launch-field">Mission</div>

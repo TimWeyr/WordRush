@@ -84,8 +84,10 @@ export interface GameplaySettings {
   /** Show the right and wrong words of a shooter round before they fly. */
   blinkHint?: boolean;
 
-  /** Words per round in duel mode. Two when missing. */
+  /** Words per round in quiz mode. Two when missing. */
   duelWords?: 2 | 4;
+  /** What to tap in quiz mode. The right words when missing. */
+  duelTarget?: 'right' | 'wrong';
 
   // Context message settings (Master + Sub-toggles)
   feedbackMode?: 'flow' | 'slow' | 'pause';

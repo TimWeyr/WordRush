@@ -29,7 +29,8 @@ const items: Item[] = ['a', 'b'].map(id => ({
 const look = { name: '', description: '', colorPrimary: '#112233', colorAccent: '#445566', backgroundGradient: ['#112233'],
   icon: '', available: true, language: 'de', meta: { author: '', version: '', created: '' } };
 
-async function open() {
+async function open(duelTarget?: 'wrong') {
+  if (duelTarget) localStorage.setItem('wf_ui_settings', JSON.stringify({ gameplaySettings: { preset: 'medium', duelTarget } }));
   const canvas = document.createElement('canvas');
   canvas.getBoundingClientRect = () => ({ width: 390, height: 844, left: 0, top: 0, right: 390, bottom: 844, x: 0, y: 0, toJSON: () => ({}) });
   vi.spyOn(canvas, 'getContext').mockReturnValue(new Proxy({}, { get: () => () => undefined, set: () => true }) as unknown as CanvasRenderingContext2D);
@@ -56,8 +57,14 @@ describe('DuelSession', () => {
     vi.spyOn(Math, 'random').mockImplementation(() => 0.99);
   });
 
-  it('plays to the end by keyboard and stores hits as played, mistakes in full', async () => {
-    const game = await open();
+  it.each([
+    [undefined, [['correct_collected', 'duell'], ['distractor_hit_ship', 'shooter']]],
+    ['wrong' as const, [['correct_shot', 'shooter'], ['distractor_shot', 'duell']]],
+  ])('plays to the end and stores hits as played, mistakes in full (%s)', async (target, expected) => {
+    const game = await open(target);
+    // The first key only closes the announcement.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    expect(game.hud().track?.legs[0].marks).toEqual([]);
     // The order of the two words is the same for every round here. Find the wrong one by its result.
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
     game.run(2);
@@ -67,9 +74,16 @@ describe('DuelSession', () => {
     game.session.stop();
     const stored = () => insert.mock.calls.flatMap(([batch]) => batch as Record<string, unknown>[]);
     await vi.waitFor(() => expect(stored()).toHaveLength(2));
-    expect(stored().map(row => [row.event_type, row.game_mode]).sort()).toEqual([
-      ['correct_shot', 'shooter'], ['distractor_shot', 'duell'],
-    ]);
+    expect(stored().map(row => [row.event_type, row.game_mode]).sort()).toEqual(expected);
+  });
+
+  it('waits for the announcement before the first round falls', async () => {
+    const game = await open();
+    game.run(1.5);
+    expect(game.hud().health).toBe(10);
+    game.run(9);
+    expect(game.hud().health).toBeLessThan(10);
+    game.session.stop();
   });
 
   it('ignores decisions while paused', async () => {

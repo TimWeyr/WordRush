@@ -56,6 +56,8 @@ export interface FlightAction {
   level?: number;
   /** Visible time in this flight only. Never inferred as reading or sent to game_events. */
   feedbackDurationMs?: number;
+  /** A wrong word chosen in the quiz. */
+  tapped?: boolean;
 }
 
 // Game Event Type for batch logging

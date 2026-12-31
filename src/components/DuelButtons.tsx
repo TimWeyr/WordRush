@@ -1,9 +1,9 @@
-/** One button for each thumb. The ship never moves in a duel. */
+/** One button for each thumb. The ship never moves in the quiz. */
 export function DuelButtons({ onAim }: { onAim: (side: 0 | 1) => void }) {
   return <>
     {([0, 1] as const).map(side => <button key={side} type="button"
       className={'fire-button duel-button' + (side ? '' : ' left')}
-      aria-label={side ? 'Rechts schießen' : 'Links schießen'}
+      aria-label={side ? 'Rechten Begriff wählen' : 'Linken Begriff wählen'}
       onPointerDown={event => {
         event.preventDefault();
         onAim(side);

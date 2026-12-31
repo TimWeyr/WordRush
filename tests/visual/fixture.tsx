@@ -105,7 +105,7 @@ if (scene.startsWith('hint')) localStorage.setItem('wf_ui_settings', JSON.string
   gameplaySettings: { preset: 'hard', maxCorrect: 10, maxDistractors: 10, objectSpeed: 75, spawnRate: 75, blinkHint: true },
 }));
 if (scene.startsWith('duel')) localStorage.setItem('wf_ui_settings', JSON.stringify({
-  gameplaySettings: { preset: 'medium', duelWords: scene === 'duel4' ? 4 : 2 },
+  gameplaySettings: { preset: 'medium', duelWords: scene.startsWith('duel4') ? 4 : 2, duelTarget: scene.endsWith('wrong') ? 'wrong' : 'right' },
 }));
 if (scene === 'review') setTimeout(() => { document.body.dataset.ready = 'yes'; }, 400);
 const view = scene === 'review' ? <div className="game-container">

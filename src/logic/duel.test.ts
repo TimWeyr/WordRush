@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { duelMetrics, wordAt, wordCentre } from '@/effects/DuelView';
-import { canDuel, DuelEngine, duelMix, HOLD, planDuel, type DuelDecision, type DuelWords } from './duel';
+import { canDuel, DuelEngine, duelMix, HOLD, planDuel, PULL, type DuelDecision, type DuelTarget, type DuelWords } from './duel';
 import type { CorrectEntry, DistractorEntry, Item } from '@/types/content.types';
 
 const entry = (word: string) => ({
@@ -15,11 +15,11 @@ const round = (id: string, right: number, wrong: number): Item => ({
   meta: { difficultyScaling: { speedMultiplierPerReplay: 1, colorContrastFade: false } },
 });
 
-function flight(words: DuelWords, items: Item[], speed = 1, health = 10) {
+function flight(words: DuelWords, items: Item[], speed = 1, health = 10, target: DuelTarget = 'wrong') {
   const decisions: DuelDecision[] = [];
   const onEnd = vi.fn();
   const engine = new DuelEngine({
-    items, startIndex: 0, words, speed, health, field: duelMetrics(390, 844, words).field,
+    items, startIndex: 0, words, target, speed, health, field: duelMetrics(390, 844, words).field,
     plan: item => planDuel(item, words), onDecision: decision => decisions.push(decision), onEnd,
   });
   engine.begin();
@@ -78,6 +78,23 @@ describe('duel rules', () => {
     expect(shoot('distractor')).toBeTruthy();
   });
 
+  it('collects the right words when asked to, and counts a wrong one as a mistake', () => {
+    const { engine, decisions, shoot, run } = flight(4, three(), 1, 10, 'right');
+    shoot('correct');
+    expect(engine.current?.index).toBe(0);
+    shoot('correct');
+    expect(engine).toMatchObject({ score: 200, streak: 2, health: 10 });
+    // The solved round waits for its last word, but the next one can already be answered.
+    const y = engine.rounds[0].y;
+    run(PULL / 2);
+    expect(engine.rounds[0].y).toBe(y);
+    shoot('distractor');
+    expect(engine).toMatchObject({ score: 100, streak: 0, health: 9 });
+    expect(decisions.map(d => d.event)).toEqual(['correct_collected', 'correct_collected', 'distractor_hit_ship']);
+    run(HOLD.error + 12);
+    expect(decisions[3]).toMatchObject({ event: 'correct_reached_base', points: 0 });
+  });
+
   it('asks for every wrong word of four', () => {
     const { engine, shoot } = flight(4, three());
     shoot('distractor');
@@ -117,7 +134,7 @@ describe('duel rules', () => {
 });
 
 describe('duel layout', () => {
-  it.each([[320, 568], [390, 844], [740, 360], [1440, 900]])('keeps rounds apart and above the ship at %i × %i', (width, height) => {
+  it.each([[320, 568], [390, 844], [740, 360], [1024, 768], [1440, 900]])('keeps rounds apart and above the ship at %i × %i', (width, height) => {
     for (const words of [2, 4] as const) {
       const m = duelMetrics(width, height, words);
       expect(m.field.spacing).toBeGreaterThan(m.group);

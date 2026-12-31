@@ -275,7 +275,7 @@ export const Game: React.FC<GameProps> = ({
       single ? startItemId : undefined, levelFilter, mode, setup?.preset, setup?.maxCorrect, setup?.maxDistractors,
       ...(mission === 'standard' ? [] : [mission]),
       ...(setup?.blinkHint && mode === 'shooter' && !speech ? ['blink'] : []),
-      ...(duel ? ['words' + (setup?.duelWords ?? 2)] : []),
+      ...(duel ? ['words' + (setup?.duelWords ?? 2), ...(setup?.duelTarget === 'wrong' ? [] : ['right'])] : []),
     ], hud.finalScore));
   // The final score arrives together with the end of the flight.
   }, [hud.chapterComplete, comparable]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -355,7 +355,7 @@ export const Game: React.FC<GameProps> = ({
         <h1>{loadFailed ? 'Die Runden konnten nicht geladen werden' : rounds.length ? 'Anmeldung erforderlich' : 'Keine spielbare Runde verfügbar'}</h1>
         <div className="pause-info">
           {rounds.length > 0 ? 'Diese Auswahl enthält keine frei spielbaren Runden.'
-            : duel && !loadFailed && 'Ein Duell braucht Runden mit richtigen und falschen Begriffen.'}
+            : duel && !loadFailed && 'Das Quiz braucht Runden mit richtigen und falschen Begriffen.'}
         </div>
         <div className="pause-buttons">
           {loadFailed && <button className="restart-button"

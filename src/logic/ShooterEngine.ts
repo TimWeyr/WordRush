@@ -35,7 +35,12 @@ import {
   type RoundResult,
 } from '@/logic/learningRules';
 import { RoundHint } from '@/effects/RoundHint';
-import { planSpawns } from '@/logic/spawnPlan';
+import { hasSequence } from '@/logic/answerSelection';
+import { placeStill, planFlight } from '@/logic/flightPlan';
+import { planSpawns, type PlannedSpawn } from '@/logic/spawnPlan';
+import { focusedWord } from '@/core/wordFocus';
+import { labelSize, type Rim } from '@/core/WordLayer';
+import { createPraise, createRimShards } from '@/effects/Praise';
 import { applyLaserCredit, applyLaserError, firstLaserTarget, initialLaserUpgrade, LASER_THRESHOLD } from './instantLaser';
 
 export interface FlightAction {
@@ -144,6 +149,8 @@ export interface SpawnEntry {
   entry: any;
   spawnTime: number;
   spawned: boolean;
+  /** Start lane in pixels. Zen words look for their own spot. */
+  x?: number;
 }
 
 export interface RoundDecisionView {
@@ -204,6 +211,7 @@ export class ShooterEngine {
   private roundIndex = 0;
   private hint?: RoundHint;
   private hinted = false;
+  private readonly comebacks = new WeakSet<CorrectObject | DistractorObject>();
 
   // Config
   private config: ShooterConfig;
@@ -267,6 +275,13 @@ export class ShooterEngine {
     this.ship.targetPosition.y += dy;
     this.base.position.x += dx;
     this.base.position.y += dy;
+    for (const obj of this.objects) {
+      obj.position.x *= width / (width - 2 * dx);
+      obj.fitHitBox(width);
+    }
+    for (const entry of this.spawnQueue) {
+      if (entry.x !== undefined) entry.x *= width / (width - 2 * dx);
+    }
   }
 
   // Load a new round
@@ -367,19 +382,46 @@ export class ShooterEngine {
       correct: planned.filter(p => p.type === 'correct').map(p => p.entry as CorrectEntry),
       distractors: planned.filter(p => p.type === 'distractor').map(p => p.entry as DistractorEntry),
     }, this.gameMode);
-    for (const spawn of planned) {
+    const flight = zenMovement ? [] : this.planLanes(planned, objectSpeedMultiplier, hasSequence(item.correct));
+    for (const [index, spawn] of planned.entries()) {
+      const slot = flight[index];
       this.spawnQueue.push({
         type: spawn.type,
         entry: {
           ...spawn.entry,
+          speed: slot?.speed ?? spawn.entry.speed,
+          rim: spawn.tough ? 'double' : undefined,
+          comeback: spawn.comeback,
           colorCoded,
           speedMultiplier: objectSpeedMultiplier,
           isZenMode: zenMovement,
         },
-        spawnTime: spawn.spawnTime,
+        spawnTime: slot?.spawnTime ?? spawn.spawnTime,
+        x: slot?.x,
         spawned: false,
       });
     }
+  }
+
+  /** Words enter from behind the HUD after the first round. */
+  private spawnTop(): number {
+    return this.roundIndex > 0 ? 54 : -50;
+  }
+
+  private planLanes(planned: readonly PlannedSpawn[], speedMultiplier: number, ordered: boolean): ReturnType<typeof planFlight> {
+    return planFlight(planned.map(({ type, entry, spawnTime, tough }) => {
+      const raw = entry.entry.word ?? '';
+      const text = focusedWord(raw, entry.visual.appearance)?.text ?? raw;
+      const order = type === 'correct' && this.gameMode === 'lernmodus' && (entry as CorrectEntry).collectionOrder;
+      const { width, height } = labelSize(order ? `${order}. ${text}` : text, entry.visual.fontSize || 1,
+        this.config.screenWidth, tough ? 'double' : undefined);
+      return { text, level: entry.level, width, height, spawnTime };
+    }), {
+      width: this.config.screenWidth,
+      distance: this.config.screenHeight + 40 - this.spawnTop(),
+      pixelsPerSecond: this.config.baseSpeed * speedMultiplier,
+      ordered,
+    });
   }
 
   update(deltaTime: number, mousePos: Vector2 | null, wordSpeed = 1): void {
@@ -435,6 +477,7 @@ export class ShooterEngine {
     
     // Update objects
     for (const obj of this.objects) {
+      obj.age += deltaTime;
       obj.update(obj instanceof DistractorObject && obj.isRedirected ? deltaTime : wordDelta);
       
       // Remove if off-screen (below base)
@@ -570,68 +613,36 @@ export class ShooterEngine {
     const isLernmodus = this.gameMode === 'lernmodus';
     const isZenMode = data.isZenMode ?? false;
     
-    let spawnX: number;
-    let spawnY: number;
-    
-    if (isZenMode) {
-      // ZEN MODE: Random position in upper 2/3 of screen
-      // X: Use spawnPosition as base, with spread (clamped to screen bounds)
-      const objectRadius = 30; // Approximate object radius for safety margin
-      const minX = objectRadius;
-      const maxX = this.config.screenWidth - objectRadius;
-      
-      spawnX = this.config.screenWidth * data.spawnPosition +
-        (Math.random() - 0.5) * this.config.screenWidth * data.spawnSpread;
-      
-      // Clamp X to screen bounds
-      spawnX = Math.max(minX, Math.min(maxX, spawnX));
-      
-      // Y: Random in upper 2/3 (between 50px and 2/3 * screenHeight)
-      const upperBound = 50 + objectRadius; // Top padding + safety margin
-      const lowerBound = this.config.screenHeight * (2/3) - objectRadius;
-      spawnY = upperBound + Math.random() * (lowerBound - upperBound);
-      
-      // Ensure even distribution (optional grid-like adjustment)
-      // This prevents clustering - objects spread out nicely
-      const gridCols = 5;
-      const gridRows = 4;
-      const objectIndex = this.objects.length;
-      const col = objectIndex % gridCols;
-      const row = Math.floor(objectIndex / gridCols) % gridRows;
-      
-      // Add grid bias while keeping randomness
-      const gridX = (col / gridCols) * this.config.screenWidth;
-      const gridY = upperBound + (row / gridRows) * (lowerBound - upperBound);
-      
-      // Blend grid position (40%) with random position (60%)
-      spawnX = spawnX * 0.6 + gridX * 0.4;
-      spawnY = spawnY * 0.6 + gridY * 0.4;
-      
-      // Final clamp to ensure nothing spawns off-screen
-      spawnX = Math.max(minX, Math.min(maxX, spawnX));
-      spawnY = Math.max(upperBound, Math.min(lowerBound, spawnY));
-      
-      console.log('🧘 Zen spawn:', type, 'at', { x: Math.round(spawnX), y: Math.round(spawnY) });
-    } else {
-      // NORMAL MODE: Top of screen, random X within spread
-      spawnX = this.config.screenWidth * data.spawnPosition +
-        (Math.random() - 0.5) * this.config.screenWidth * data.spawnSpread;
-      spawnY = this.roundIndex > 0 ? 54 : -50; // Enter from behind the HUD on subsequent rounds.
-    }
-    
-    const position: Vector2 = { x: spawnX, y: spawnY };
-    
+    const rim: Rim | undefined = data.rim;
+    const position: Vector2 = { x: entry.x ?? this.config.screenWidth / 2, y: this.spawnTop() };
     if (type === 'correct') {
-      const obj = new CorrectObject(position, data, colorCoded, speedMultiplier, this.config.baseSpeed, isLernmodus, isZenMode);
-      this.objects.push(obj);
-      this.trackPlayed(obj);
+      const obj = new CorrectObject(position, data, colorCoded, speedMultiplier, this.config.baseSpeed, isLernmodus, isZenMode, rim);
+      this.enter(obj, data.comeback === true, isZenMode);
       console.log('✅ Spawned CORRECT:', data.entry.word, 'at', position, '| Zen:', isZenMode);
     } else {
-      const obj = new DistractorObject(position, data, colorCoded, speedMultiplier, this.config.baseSpeed, isLernmodus, isZenMode);
-      this.objects.push(obj);
-      this.trackPlayed(obj);
+      const obj = new DistractorObject(position, data, colorCoded, speedMultiplier, this.config.baseSpeed, isLernmodus, isZenMode, rim);
+      this.enter(obj, data.comeback === true, isZenMode);
       console.log('❌ Spawned DISTRACTOR:', data.entry.word, 'at', position, '| Zen:', isZenMode);
     }
+  }
+
+  private enter(obj: CorrectObject | DistractorObject, comeback: boolean, still: boolean): void {
+    obj.fitHitBox(this.config.screenWidth);
+    if (still && obj.hitBox) {
+      const taken = this.objects.flatMap(other => other.hitBox ? [{ ...other.position, ...other.hitBox }] : []);
+      obj.position = placeStill(obj.hitBox, taken, {
+        width: this.config.screenWidth, top: 80, bottom: this.config.screenHeight * (2 / 3) - 30,
+      });
+    }
+    if (comeback && this.gameMode === 'shooter' && !this.hinted) this.comebacks.add(obj);
+    this.objects.push(obj);
+    this.trackPlayed(obj);
+  }
+
+  /** The player had this word wrong last time and has just got it right. */
+  private praise(obj: CorrectObject | DistractorObject, offset: number): void {
+    if (!this.comebacks.has(obj)) return;
+    this.particles.push(...createPraise({ x: obj.position.x, y: obj.position.y + offset }));
   }
 
   private trackPlayed(object: CorrectObject | DistractorObject): void {
@@ -680,7 +691,7 @@ export class ShooterEngine {
   }
 
   private handleCollisions(): void {
-    const allObjects: GameObject[] = [this.ship, this.base, ...this.objects, ...this.lasers.filter(laser => !laser.beam)];
+    const allObjects: GameObject[] = [this.ship, this.base, ...this.objects];
     const pairs = this.collisionSystem.checkCollisions(allObjects);
     
     // Track which distractors have already hit base to avoid double-processing
@@ -704,26 +715,16 @@ export class ShooterEngine {
           this.handleDistractorHitShip(distractor);
         }
       }
-      
-      // Laser + Correct
-      if ((objA instanceof Laser && objB instanceof CorrectObject) ||
-          (objB instanceof Laser && objA instanceof CorrectObject)) {
-        const laser = (objA instanceof Laser ? objA : objB) as Laser;
-        const correct = (objA instanceof CorrectObject ? objA : objB) as CorrectObject;
-        this.handleCorrectShot(correct);
-        laser.destroy();
-      }
-      
-      // Laser + Distractor (only if not redirected)
-      if ((objA instanceof Laser && objB instanceof DistractorObject) ||
-          (objB instanceof Laser && objA instanceof DistractorObject)) {
-        const laser = (objA instanceof Laser ? objA : objB) as Laser;
-        const distractor = (objA instanceof DistractorObject ? objA : objB) as DistractorObject;
-        if (!distractor.isRedirected) {
-          this.handleDistractorShot(distractor);
-          laser.destroy();
-        }
-      }
+    }
+
+    // Every shot takes the lowest word in its way, which is the one the player sees first.
+    for (const laser of this.lasers) {
+      if (laser.beam || !laser.active) continue;
+      const target = this.collisionSystem.firstShot(laser, this.shotTargets());
+      if (!target) continue;
+      if (target instanceof CorrectObject) this.handleCorrectShot(target);
+      else this.handleDistractorShot(target);
+      laser.destroy();
     }
     
     // Check all distractors for base platform collision (separate from radius-based collision)
@@ -752,6 +753,7 @@ export class ShooterEngine {
     this.logGameEvent('correct_collected', correct, finalPoints);
     
     this.particles.push(createFloatingText(correct.position, `+${finalPoints}`, '#00ff88', 24));
+    this.praise(correct, -45);
 
     const streakStep = streakAfterCorrect(this.streak, this.ship.isShielded);
     this.streak = streakStep.streak;
@@ -838,6 +840,9 @@ export class ShooterEngine {
   private handleDistractorShot(distractor: DistractorObject): void {
     if (this.isSettled(distractor)) return;
     const wasRedirected = distractor.isRedirected;
+    if (distractor.rim === 'double' && distractor.hitBox) {
+      this.particles.push(...createRimShards(distractor.position, distractor.hitBox));
+    }
     distractor.takeDamage(1);
     const isNowRedirected = distractor.isRedirected;
     const wasDestroyed = !distractor.active;
@@ -858,6 +863,7 @@ export class ShooterEngine {
       if (this.scene) this.particles.push(new AccentBurst(distractor.position, this.scene));
       
       this.particles.push(createFloatingText(distractor.position, `+${finalPoints}`, '#00ff88', 24));
+      this.praise(distractor, 50);
       
       // Show feedback for distractor shot (success) if enabled
       if (this.showFeedback && this.showDistractorShot) {
@@ -1347,8 +1353,7 @@ export class ShooterEngine {
     if (this.hint?.active || !this.ship.canShoot() || this.roundCompleted || this.gameOverTriggered || this.levelEndFlying) return;
     if (this.laserUpgrade.active) {
       const origin = { ...this.ship.position };
-      const target = firstLaserTarget(origin, this.objects.filter(obj =>
-        obj.active && !this.isSettled(obj) && (!(obj instanceof DistractorObject) || !obj.isRedirected)));
+      const target = firstLaserTarget(origin, this.shotTargets());
       const strength = this.laserUpgrade.charge / LASER_THRESHOLD;
       this.lasers.push(new Laser(origin, { x: 0, y: -1 }, 0, this.config.laserChoice ?? beamColor(this.scene) ?? this.config.laserColor,
         { endX: target && origin.x, endY: target?.y ?? 0, strength }));
@@ -1373,6 +1378,11 @@ export class ShooterEngine {
     
     this.lasers.push(laser);
     this.ship.shoot();
+  }
+
+  private shotTargets(): (CorrectObject | DistractorObject)[] {
+    return this.objects.filter(obj =>
+      obj.active && !this.isSettled(obj) && (!(obj instanceof DistractorObject) || !obj.isRedirected));
   }
 
   // Getters

@@ -9,7 +9,8 @@ export class Laser extends GameObject {
   direction: Vector2;
   speed: number;
   lifetime: number;
-  age: number;
+  /** Height before the last step, so that a fast shot never jumps over a word. */
+  previousY: number;
   color: string;
 
   constructor(position: Vector2, direction: Vector2, speed: number, color: string = '#4a90e2', readonly beam?: { endX?: number; endY: number; strength: number }) {
@@ -18,7 +19,7 @@ export class Laser extends GameObject {
     this.direction = { ...direction };
     this.speed = speed;
     this.lifetime = beam ? 0.16 : 3; // 3 seconds max lifetime
-    this.age = 0;
+    this.previousY = position.y;
     this.color = color;
     
     // Normalize direction and set velocity
@@ -38,6 +39,7 @@ export class Laser extends GameObject {
 
   update(deltaTime: number): void {
     // Move laser
+    this.previousY = this.position.y;
     if (!this.beam) {
       this.position.x += this.velocity.x * deltaTime;
       this.position.y += this.velocity.y * deltaTime;

@@ -70,6 +70,35 @@ describe('spawn plan', () => {
     });
   });
 
+  it('gives the double rim to one decoy and one solution, and drops it once the decoy is mastered', () => {
+    const input = {
+      correct: [solution('A'), solution('B', { level: 5 })],
+      distractors: [noise('X', { hp: 2 }), noise('Y', { hp: 2 }), noise('Z')],
+      maxCorrect: 5, maxDistractors: 5, objectsPerSecond: 2, isZenMode: false,
+    };
+    const plan = planSpawns(input);
+    const tough = plan.filter(item => item.tough);
+    expect(tough.map(item => item.type).sort()).toEqual(['correct', 'distractor']);
+    expect(tough.find(item => item.type === 'correct')?.entry.entry.word).toBe('B');
+    expect(plan.filter(item => item.entry.hp === 2)).toHaveLength(1);
+    expect(input.distractors.map(entry => entry.hp)).toEqual([2, 2, undefined]);
+
+    const won = (word: string, count: number) => Array.from({ length: count }, (_, day) => ({
+      round_uuid: 'r', item_uuid: null, object_type: 'distractor', word, event_type: 'distractor_shot',
+      game_mode: 'shooter', timestamp: `2026-12-0${day + 1}T10:00:00Z`,
+    }));
+    expect(planSpawns({ ...input, history: [...won('X', 3), ...won('Y', 2)] }).find(item => item.tough && item.type === 'distractor')?.entry.entry.word).toBe('Y');
+    expect(planSpawns({ ...input, history: [...won('X', 3), ...won('Y', 3)] }).some(item => item.tough)).toBe(false);
+  });
+
+  it('picks new words with a low level first', () => {
+    const pool = [5, 1, 3, 1, 2].map((level, i) => noise('w' + i, { level }));
+    const plan = planSpawns({
+      correct: [], distractors: pool, maxCorrect: 5, maxDistractors: 3, objectsPerSecond: 2, isZenMode: false,
+    });
+    expect(plan.map(item => item.entry.level).sort()).toEqual([1, 1, 2]);
+  });
+
   it('can place the single solution first or last with a fixed random source', () => {
     const first = planSpawns({
       correct: [correct],

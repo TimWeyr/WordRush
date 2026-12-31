@@ -10,6 +10,10 @@ export abstract class GameObject implements IGameObject {
   radius: number;
   active: boolean;
   spawnTime: number;
+  /** Seconds in flight. Stands still during a pause. */
+  age = 0;
+  /** Words are hit where their label is drawn. Everything else is a circle. */
+  hitBox?: { width: number; height: number };
 
   constructor(position: Vector2, radius: number) {
     this.id = `obj_${Math.random().toString(36).substr(2, 9)}`;
@@ -24,7 +28,7 @@ export abstract class GameObject implements IGameObject {
   abstract render(renderer: Renderer): void;
 
   getReactionTime(): number {
-    return (performance.now() - this.spawnTime) / 1000;
+    return this.age;
   }
 
   destroy(): void {

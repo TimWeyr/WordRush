@@ -20,10 +20,12 @@ This document provides guidance for AI development assistants, automated scripts
 **Core Game Engine:**
 - `src/core/GameLoop.ts` - Main game loop (requestAnimationFrame, delta cap 100ms)
 - `src/core/Renderer.ts` - Canvas rendering system
-- `src/core/CollisionSystem.ts` - Circle-based collision detection
+- `src/core/CollisionSystem.ts` - Collision detection: words are hit where their label is drawn, everything else is a circle
 
 **Game Logic:**
 - `src/logic/ShooterEngine.ts` - Main game orchestration (~1200 lines)
+- `src/logic/flightPlan.ts` - Lane, speed and start time per word, computed each round so that no word overtakes another. `items.speed`, `spawn_position`, `spawn_spread` and `behavior` no longer steer the flight
+- `src/logic/answerSelection.ts` - Which words of a large round appear: new words by `items.level`, plus places for earlier mistakes
 - `src/logic/LearningStateManager.ts` - Progress tracking
 - `src/logic/GalaxyLayout.ts` - Planet/moon positioning algorithms
 

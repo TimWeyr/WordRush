@@ -755,6 +755,8 @@ function dropWord(game: InstanceType<typeof ShooterEngine>, word: string) {
 }
 
 function shootWord(game: InstanceType<typeof ShooterEngine>, word: string) {
+  // Random start spots must not put another word into the line of fire.
+  for (const other of game.getObjects()) other.position = { x: 700, y: 80 };
   const obj = byWord(game, word);
   const instant = game.getLaserCharge().active;
   obj.position.x = instant ? game.getShip().position.x : 80;

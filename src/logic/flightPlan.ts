@@ -60,7 +60,7 @@ export function planFlight(words: readonly FlightWord[], field: FlightField): Fl
           spawnTime = Math.max(spawnTime, clearStart(ahead, speed, (ahead.word.height + word.height) / 2 + ROW_GAP, field));
         }
       }
-      if (!best || spawnTime < best.spawnTime - 0.02) best = { x, speed, spawnTime };
+      if (!best || spawnTime < best.spawnTime) best = { x, speed, spawnTime };
     }
     if (!best) continue;
     earliest = best.spawnTime;

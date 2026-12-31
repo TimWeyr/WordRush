@@ -371,7 +371,7 @@ export class ShooterEngine {
       roundIndex: this.roundIndex,
       shuffleLanes: blinkHint,
     });
-    this.hint = blinkHint ? new RoundHint(planned) : undefined;
+    this.hint = blinkHint ? new RoundHint(planned, item.base) : undefined;
     this.hinted = !!this.hint?.active;
 
     console.log('🎨 Color Coding:', colorCoded, '| Mode:', this.gameMode);
@@ -536,8 +536,9 @@ export class ShooterEngine {
 
   /** The round clock stands still, so no word flies before the hint is gone. */
   private updateHint(deltaTime: number, mousePos: Vector2 | null): void {
-    this.hint?.update(deltaTime);
     this.steerShip(deltaTime, mousePos);
+    this.hint?.touch(this.ship.position, this.ship.radius);
+    this.hint?.update(deltaTime);
     this.base.update(deltaTime);
     this.updateParticles(deltaTime);
     for (const trail of this.trails) trail.update(deltaTime);

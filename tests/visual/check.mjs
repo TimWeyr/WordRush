@@ -88,6 +88,7 @@ const cases = [
   ['launch',390,844], ['launch',320,640],
   // Last, because they switch the hint on in the shared profile.
   ['hint',390,844], ['hint',1100,700], ['hint',740,360], ['hintfull',320,640], ['hintfull',1100,700],
+  ['hintread',390,844], ['hintread',320,640], ['hintread',740,360], ['hintread',1100,700],
 ];
 try {
   await new Promise((ok, fail) => {
@@ -130,6 +131,17 @@ try {
     const { data } = await send('Page.captureScreenshot',{format:'jpeg',quality:81});
     await writeFile(join(dir,view+width+'.jpg'),data,'base64');
     const evaluate = async expression => (await send('Runtime.evaluate',{expression})).result.value;
+    if (view === 'hintread') {
+      // Fly from the base through both groups. Each stop reads what the ship touches.
+      const stops = [['base',width/2,height-75],['solution',width/2-40,height-255],['decoy',width/2-30,175]];
+      for (const [name,x,y] of stops) {
+        await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y:Math.max(100,y)});
+        await evaluate("window.dispatchEvent(new Event('advance-orbit'))");
+        const snap = await send('Page.captureScreenshot',{format:'jpeg',quality:85});
+        await writeFile(join(dir,'read-'+name+width+'.jpg'),snap.data,'base64');
+      }
+      if (exceptions.length) failures++;
+    }
     if (view === 'review') {
       await evaluate("document.querySelector('.fr-toggle').click()");
       await sleep(100);

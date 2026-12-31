@@ -669,6 +669,8 @@ Objects the player should **collect** (fly Ship into them):
 
 **Tip**: Use HP > 1 only for special,  objects. Most objects should be HP 1.
 
+**In the game**: A distractor with HP 2 wears a double rim. Each round shows at most one of them, together with one correct word that wears the same rim, so the rim never gives the answer away. Both count double. The rim goes away once the player got the distractor right three times in a row.
+
 ---
 
 #### `damage` (1 - 3)

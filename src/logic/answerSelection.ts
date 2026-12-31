@@ -93,13 +93,34 @@ function reviewAt(attempts: readonly Attempt[]): number {
   return last.at + SUCCESS_DAYS[successes - 1] * 24 * HOUR;
 }
 
+/** What earlier answers say about each word. Tries with help never count as knowing it. */
+export function wordKnowledge<T extends Answer>(answers: readonly T[], role: Role, events: readonly AnswerEvent[]): {
+  /** Last real decision was a mistake. */
+  open: Set<T>;
+  /** Right three times in a row. */
+  mastered: Set<T>;
+} {
+  const open = new Set<T>();
+  const mastered = new Set<T>();
+  for (const [answer, attempts] of attemptsFor(answers, role, events)) {
+    if (hasOpenMistake(attempts)) open.add(answer);
+    if (attempts.length === SUCCESS_DAYS.length && attempts.every(a => a.kind === 'success' && !a.assisted)) mastered.add(answer);
+  }
+  return { open, mastered };
+}
+
+/** A miss or a colour-aided try does not settle an earlier mistake. */
+function hasOpenMistake(attempts: readonly Attempt[]): boolean {
+  return attempts.find(a => a.kind !== 'miss' && !a.assisted)?.kind === 'mistake';
+}
+
 /** Input is shuffled before ranking so equal priorities have no database-order bias. */
 export function chooseAnswers<T extends Answer>(
   shuffled: readonly T[], role: Role, limit: number, events: readonly AnswerEvent[],
   training = false,
 ): T[] {
   if (limit <= 0) return [];
-  if (events.length === 0 || shuffled.length <= limit) return shuffled.slice(0, limit);
+  if (shuffled.length <= limit) return shuffled.slice();
   const history = attemptsFor(shuffled, role, events);
   const fresh: T[] = [];
   const known: { answer: T; last: Attempt; due: number; open: boolean }[] = [];
@@ -107,12 +128,13 @@ export function chooseAnswers<T extends Answer>(
     const attempts = history.get(answer);
     if (attempts) known.push({
       answer, last: attempts[0], due: reviewAt(attempts),
-      // A miss or a colour-aided try does not settle an earlier mistake.
-      open: attempts.find(a => a.kind !== 'miss' && !a.assisted)?.kind === 'mistake',
+      open: hasOpenMistake(attempts),
     });
     else fresh.push(answer);
   }
 
+  // Easy words come first. The sort is stable, so equal levels keep their random order.
+  fresh.sort((a, b) => (a.level ?? 1) - (b.level ?? 1));
   known.sort((a, b) => a.due - b.due);
   if (training) {
     // A training round is there for the open mistakes. New answers only fill what is left.

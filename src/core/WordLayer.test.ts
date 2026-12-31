@@ -30,29 +30,29 @@ describe('word hints', () => {
   const ctx = { save() {}, restore() {} };
   const renderer = { getContext: () => ctx } as unknown as Renderer;
 
-  it('hides order and remaining hits in shooter until an actual hit', () => {
+  it('hides the order in shooter and shows a rim that the first hit breaks', () => {
     const layer = new WordLayer();
     const draw = vi.spyOn(layer, 'draw').mockImplementation(() => {});
-    const solution = new CorrectObject(pos, entry, false, 1, 100);
-    const decoy = new DistractorObject(pos, entry, false, 1, 100);
+    const solution = new CorrectObject(pos, entry, false, 1, 100, false, false, 'double');
+    const decoy = new DistractorObject(pos, entry, false, 1, 100, false, false, 'double');
     solution.render(renderer, layer);
-    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'neutral', 0, null);
+    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'neutral', 'double', null);
     decoy.render(renderer, layer);
-    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'neutral', 0, null);
+    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'neutral', 'double', null);
     decoy.takeDamage(1);
     decoy.render(renderer, layer);
-    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'neutral', 2, null);
+    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'neutral', 'broken', null);
     decoy.takeDamage(2);
     decoy.render(renderer, layer);
-    expect(draw).toHaveBeenLastCalledWith(ctx, pos, '→ Korrektur', 1, 'redirect', 0, null);
+    expect(draw).toHaveBeenLastCalledWith(ctx, pos, '→ Korrektur', 1, 'redirect', undefined, null);
   });
 
   it('keeps order and color hints in learning mode', () => {
     const layer = new WordLayer();
     const draw = vi.spyOn(layer, 'draw').mockImplementation(() => {});
     new CorrectObject(pos, entry, true, 1, 100, true).render(renderer, layer);
-    expect(draw).toHaveBeenLastCalledWith(ctx, pos, '2. Begriff', 1, 'solution', 0, null);
+    expect(draw).toHaveBeenLastCalledWith(ctx, pos, '2. Begriff', 1, 'solution', undefined, null);
     new DistractorObject(pos, entry, true, 1, 100, true).render(renderer, layer);
-    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'decoy', 3, null);
+    expect(draw).toHaveBeenLastCalledWith(ctx, pos, 'Begriff', 1, 'decoy', undefined, null);
   });
 });

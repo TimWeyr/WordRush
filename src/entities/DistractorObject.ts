@@ -1,7 +1,7 @@
 import { focusedWord, type Focus } from '@/core/wordFocus';
 // Distractor Object - should be shot, not collected
 
-import { WordLayer } from '@/core/WordLayer';
+import { labelSize, WordLayer, type Rim } from '@/core/WordLayer';
 import { GameObject } from './GameObject';
 import type { Vector2 } from '@/types/game.types';
 import type { DistractorEntry } from '@/types/content.types';
@@ -33,6 +33,7 @@ export class DistractorObject extends GameObject {
   shakeOffset: number = 0;
   glowIntensity: number = 0;
   hasLoggedVariant: boolean = false; // Debug flag to log variant once
+  rim?: Rim;
   private isZenMode: boolean = false;
 
   constructor(
@@ -42,7 +43,8 @@ export class DistractorObject extends GameObject {
     speedMultiplier: number,
     baseSpeed: number,
     isLernmodus: boolean = false,
-    isZenMode: boolean = false
+    isZenMode: boolean = false,
+    rim?: Rim
   ) {
     const radius = entry.visual.collisionRadius || 40;
     super(position, radius);
@@ -59,6 +61,7 @@ export class DistractorObject extends GameObject {
     this.speedMultiplier = speedMultiplier;
     this.redirect = entry.redirect;
     this.context = entry.context;
+    this.rim = rim;
     this.colorCoded = colorCoded;
     this.isLernmodus = isLernmodus;
     this.isRedirected = false;
@@ -81,35 +84,6 @@ export class DistractorObject extends GameObject {
   update(deltaTime: number): void {
     // ZEN MODE: No position changes, but still update timers/animations
     if (!this.isZenMode) {
-      // Apply behavior-based movement (only if not redirected)
-      if (!this.isRedirected) {
-        const behavior = this.entry.behavior || 'linear_inward';
-        
-        switch (behavior) {
-          case 'seek_center': {
-            // Move toward screen center
-            const targetX = 400; // Screen width / 2
-            const dx = targetX - this.position.x;
-            const attractForce = 0.3;
-            this.velocity.x = dx * attractForce;
-            break;
-          }
-          
-          case 'zigzag': {
-            // Sine wave horizontal movement
-            const amplitude = 80;
-            const frequency = 2;
-            this.velocity.x = Math.cos(this.spawnTime * frequency) * amplitude;
-            break;
-          }
-          
-          case 'linear_inward':
-          default:
-            // Standard straight down
-            break;
-        }
-      }
-      
       // Move based on current velocity (only in normal mode)
       this.position.x += this.velocity.x * deltaTime;
       this.position.y += this.velocity.y * deltaTime;
@@ -172,13 +146,18 @@ export class DistractorObject extends GameObject {
     layer.draw(ctx, this.position, correction ? '→ ' + this.redirect : this.word,
       this.entry.visual.fontSize || 1,
       correction ? 'redirect' : this.isLernmodus ? 'decoy' : 'neutral',
-      this.hp > 1 && !correction && (this.isLernmodus || this.currentHp < this.hp) ? this.currentHp : 0,
+      correction ? undefined : this.rim,
       correction ? null : this.focus);
     ctx.restore();
   }
 
+  fitHitBox(screenWidth: number): void {
+    this.hitBox = labelSize(this.word, this.entry.visual.fontSize || 1, screenWidth, this.rim);
+  }
+
   takeDamage(amount: number): void {
     this.currentHp -= amount;
+    if (this.rim) this.rim = 'broken';
     if (this.currentHp <= 0) {
       // If has redirect, transform instead of destroy
       if (this.redirect && !this.isRedirected) {

@@ -40,8 +40,7 @@ export class AnswerHistory {
     const ids = new Set<string>();
     for (const item of items) {
       if (!item.roundUuid) continue;
-      if ((item.correct.length > maxCorrect && !hasSequence(item.correct)) ||
-          item.distractors.length > maxDistractors) ids.add(item.roundUuid);
+      ids.add(item.roundUuid);
     }
     if (!ids.size) return;
     const rounds = [...ids];
@@ -50,7 +49,10 @@ export class AnswerHistory {
     if (rounds.length > BATCH_SIZE) {
       void this.loadRemaining(first, rounds, this.userId);
     }
-    if (items[0]?.roundUuid !== rounds[0]) return;
+    // Only a round that picks its words needs the history before it starts.
+    const opening = items[0];
+    if (!opening?.roundUuid || !((opening.correct.length > maxCorrect && !hasSequence(opening.correct)) ||
+        opening.distractors.length > maxDistractors || opening.distractors.some(entry => (entry.hp ?? 1) > 1))) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const budget = new Promise<void>(resolve => { timer = setTimeout(resolve, START_BUDGET_MS); });
     await Promise.race([first, budget]);

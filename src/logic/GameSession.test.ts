@@ -299,14 +299,13 @@ describe('GameSession', () => {
     };
     guest.record(seen);
     await guest.prepare([round], 1, 1);
+    expect(query.select).not.toHaveBeenCalled();
     expect(new AnswerHistory().forRound('source')).toEqual([seen]);
     expect(guest.forRound('other')).toEqual([]);
     const loggedIn = new AnswerHistory('p2');
     expect(loggedIn.forRound('source')).toEqual([]);
     loggedIn.record(seen);
     expect(new AnswerHistory('p3').forRound('source')).toEqual([]);
-    await loggedIn.prepare([round], 5, 5);
-    expect(query.select).not.toHaveBeenCalled();
   });
 
   it('starts on time with a stalled read and ignores responses after stop', async () => {

@@ -12,6 +12,7 @@ export interface GameObject {
   radius: number;
   active: boolean;
   spawnTime: number;
+  hitBox?: { width: number; height: number };
 }
 
 export interface GameConfig {

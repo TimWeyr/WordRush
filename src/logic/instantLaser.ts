@@ -1,3 +1,5 @@
+import { reach } from '@/core/CollisionSystem';
+
 /** Earn a hitscan laser with 100 standard-equivalent points. Two errors drain a full charge. */
 export const LASER_THRESHOLD = 100;
 export const LASER_ERROR_COST = 50;
@@ -15,16 +17,18 @@ export function applyLaserError(state: LaserUpgrade): LaserUpgrade {
   return { charge, active: state.active && charge > 0 };
 }
 
-type RayTarget = { position: { x: number; y: number }; radius: number };
+type RayTarget = { position: { x: number; y: number }; radius: number; hitBox?: { width: number; height: number } };
 
-/** First circle intersected by a vertical forward ray, never a target behind the ship. */
+/** First word intersected by a vertical forward ray, never a target behind the ship. */
 export function firstLaserTarget<T extends RayTarget>(origin: { x: number; y: number }, targets: readonly T[]): { target: T; y: number } | undefined {
   let nearest: { target: T; y: number } | undefined;
   for (const target of targets) {
-    if (target.position.y >= origin.y || target.position.y + target.radius < 0) continue;
+    if (target.position.y >= origin.y || target.position.y + reach(target).halfHeight < 0) continue;
     const dx = Math.abs(target.position.x - origin.x);
-    if (dx > target.radius) continue;
-    const y = Math.min(origin.y, target.position.y + Math.sqrt(target.radius ** 2 - dx ** 2));
+    const { halfWidth, halfHeight } = reach(target);
+    if (dx > halfWidth) continue;
+    const y = Math.min(origin.y, target.position.y
+      + (target.hitBox ? halfHeight : Math.sqrt(target.radius ** 2 - dx ** 2)));
     if (!nearest || y > nearest.y) nearest = { target, y };
   }
   return nearest;

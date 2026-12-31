@@ -14,6 +14,7 @@ import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
 import { Starfield } from '@/effects/Starfield';
 import { paintSpace } from '@/effects/DeepSpace';
 import { WordLayer } from '@/core/WordLayer';
+import { DistractorObject } from '@/entities/DistractorObject';
 import { Boss } from '@/effects/Boss';
 import { flightLook } from '@/infra/providers/hangar';
 import { Speaker } from '@/infra/speech';
@@ -504,8 +505,11 @@ export class GameSession {
     }
     this.boss?.paint(renderer.getContext(), renderer.getWidth(), renderer.getHeight(), strength === 0);
     const words = new WordLayer();
-    for (const trail of engine.getRedirectTrails()) trail.render(renderer, words);
-    for (const obj of engine.getObjects()) obj.render(renderer, words);
+    // Corrections fly up behind the words and never push them aside.
+    for (const trail of engine.getRedirectTrails()) trail.render(renderer);
+    const flying = engine.getObjects();
+    for (const obj of flying) if (obj instanceof DistractorObject && obj.isRedirected) obj.render(renderer);
+    for (const obj of flying) if (!(obj instanceof DistractorObject && obj.isRedirected)) obj.render(renderer, words);
     for (const laser of engine.getLasers()) laser.render(renderer);
     for (const particle of engine.getParticles()) {
       if (strength > 0 || particle.text) particle.render(renderer);

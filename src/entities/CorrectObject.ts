@@ -1,7 +1,7 @@
 import { focusedWord, type Focus } from '@/core/wordFocus';
 // Correct Object - should be collected by ship
 
-import { WordLayer } from '@/core/WordLayer';
+import { labelSize, WordLayer, type Rim } from '@/core/WordLayer';
 import { GameObject } from './GameObject';
 import type { Vector2 } from '@/types/game.types';
 import type { CorrectEntry } from '@/types/content.types';
@@ -26,6 +26,7 @@ export class CorrectObject extends GameObject {
   glowIntensity: number = 0;
   hasLoggedVariant: boolean = false; // Debug flag to log variant once
 
+  rim?: Rim;
   private isZenMode: boolean = false;
 
   constructor(
@@ -35,7 +36,8 @@ export class CorrectObject extends GameObject {
     speedMultiplier: number,
     baseSpeed: number,
     isLernmodus: boolean = false,
-    isZenMode: boolean = false
+    isZenMode: boolean = false,
+    rim?: Rim
   ) {
     const radius = entry.visual.collisionRadius || 40;
     super(position, radius);
@@ -49,6 +51,7 @@ export class CorrectObject extends GameObject {
     this.speedMultiplier = speedMultiplier;
     this.collectionOrder = entry.collectionOrder;
     this.context = entry.context;
+    this.rim = rim;
     this.colorCoded = colorCoded;
     this.isLernmodus = isLernmodus;
     this.isZenMode = isZenMode;
@@ -67,33 +70,6 @@ export class CorrectObject extends GameObject {
   update(deltaTime: number): void {
     // ZEN MODE: No position changes, but still update animations
     if (!this.isZenMode) {
-      // Apply behavior-based movement
-      const behavior = this.entry.behavior || 'linear_inward';
-      
-      switch (behavior) {
-        case 'seek_center': {
-          // Move toward screen center
-          const targetX = 400; // Screen width / 2 (from config)
-          const dx = targetX - this.position.x;
-          const attractForce = 0.3;
-          this.velocity.x = dx * attractForce;
-          break;
-        }
-        
-        case 'zigzag': {
-          // Sine wave horizontal movement
-          const amplitude = 80;
-          const frequency = 2;
-          this.velocity.x = Math.cos(this.spawnTime * frequency) * amplitude;
-          break;
-        }
-        
-        case 'linear_inward':
-        default:
-          // Standard straight down (velocity already set in constructor)
-          break;
-      }
-      
       // Move downward (only in normal mode)
       this.position.x += this.velocity.x * deltaTime;
       this.position.y += this.velocity.y * deltaTime;
@@ -118,11 +94,16 @@ export class CorrectObject extends GameObject {
   }
 
   render(renderer: Renderer, layer = new WordLayer()): void {
-    const text = this.isLernmodus && this.collectionOrder
-      ? `${this.collectionOrder}. ${this.word}`
-      : this.word;
-    layer.draw(renderer.getContext(), this.position, text, this.entry.visual.fontSize || 1,
-      this.isLernmodus ? 'solution' : 'neutral', 0, this.focus);
+    layer.draw(renderer.getContext(), this.position, this.labelText(), this.entry.visual.fontSize || 1,
+      this.isLernmodus ? 'solution' : 'neutral', this.rim, this.focus);
+  }
+
+  private labelText(): string {
+    return this.isLernmodus && this.collectionOrder ? `${this.collectionOrder}. ${this.word}` : this.word;
+  }
+
+  fitHitBox(screenWidth: number): void {
+    this.hitBox = labelSize(this.labelText(), this.entry.visual.fontSize || 1, screenWidth, this.rim);
   }
 
   getDisplayColor(): string {

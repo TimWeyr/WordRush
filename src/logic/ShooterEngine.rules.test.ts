@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { Laser } from '@/entities/Laser';
+import { wordSpeed } from '@/logic/flightPlan';
+import { PRAISE } from '@/effects/Praise';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Item, CorrectEntry, DistractorEntry } from '@/types/content.types';
 import type { ItemLearningState } from '@/types/progress.types';
@@ -121,7 +123,7 @@ function collectAll(game: InstanceType<typeof ShooterEngine>, reaction: 'none' |
     }
     const ship = game.getShip();
     for (const obj of pending) {
-      obj.spawnTime = reaction === 'none' ? performance.now() - 5000 : performance.now();
+      obj.age = reaction === 'none' ? 5 : 0;
       obj.position.x = ship.position.x;
       obj.position.y = ship.position.y;
     }
@@ -140,7 +142,7 @@ describe('ShooterEngine rules', () => {
     });
   });
 
-  it.each(['shooter', 'lernmodus'] as const)('uses equal Spanish flight velocities in %s', mode => {
+  it.each(['shooter', 'lernmodus'] as const)('never derives the pace from the answer or its stored profile in %s', mode => {
     const game = new ShooterEngine({
       ...config(), universeId: 'spanisch', objectsPerSecond: 4, isZenMode: false,
       objectSpeedMultiplier: 1.5,
@@ -151,7 +153,10 @@ describe('ShooterEngine rules', () => {
     ), learning());
     for (let frame = 0; frame < 60; frame++) game.update(1 / 60, null);
     expect(game.getObjects()).toHaveLength(2);
-    for (const obj of game.getObjects()) expect(obj.velocity).toMatchObject({ x: 0, y: 150 });
+    for (const obj of game.getObjects()) {
+      expect(obj.velocity.x).toBe(0);
+      expect(obj.velocity.y).toBeCloseTo(150 * wordSpeed(obj.word), 5);
+    }
   });
 
   it('logs the answer level and keeps new decisions during a pending event upload', async () => {
@@ -442,6 +447,58 @@ describe('ShooterEngine rules', () => {
     expect(game.getRoundDecisions().filter(decision => decision.result === 'distractor_shot')).toHaveLength(1);
   });
 
+  describe('words with a double rim', () => {
+    const tough = (): DistractorEntry => ({ ...distractor('falsch'), hp: 2, redirect: '' });
+
+    it('takes two shots for the decoy, one for the solution, and both count double', () => {
+      const game = engine('shooter', 0);
+      game.loadRound(roundItem('rim', [correct('A', 10)], [tough(), distractor('X')]), learning());
+      spawn(game);
+      const decoy = byWord(game, 'falsch');
+      expect([decoy.rim, byWord(game, 'A').rim, byWord(game, 'X').rim]).toEqual(['double', 'double', undefined]);
+      shootWord(game, 'falsch');
+      expect(decoy.rim).toBe('broken');
+      expect(game.getRoundScore()).toBe(0);
+      shootWord(game, 'falsch');
+      expect(game.getRoundScore()).toBe(100);
+      shootWord(game, 'A');
+      expect(game.getRoundDecisions().find(d => d.word === 'A')?.result).toBe('correct_shot');
+      expect(game.getRoundScore()).toBe(80);
+    });
+  });
+
+  it('praises a word only when the last real try went wrong', () => {
+    const event = (word: string, type: string, event_type: string) => ({
+      round_uuid: 'r', item_uuid: null, object_type: type, word, event_type,
+      game_mode: 'shooter', timestamp: '2026-12-01T10:00:00Z',
+    });
+    const history = { record: vi.fn(), forRound: () => [
+      event('A', 'correct', 'correct_shot'), event('B', 'correct', 'correct_collected'),
+    ] };
+    const praised = (mode: 'shooter' | 'lernmodus', word: string): boolean => {
+      const game = new ShooterEngine({ ...config(), history }, mode);
+      game.loadRound({ ...roundItem('p', [correct('A'), correct('B'), correct('C')]), roundUuid: 'r' }, learning());
+      spawn(game);
+      collectWord(game, word);
+      return game.getParticles().some(particle => PRAISE.includes(particle.text ?? ''));
+    };
+    expect([praised('shooter', 'A'), praised('shooter', 'B'), praised('shooter', 'C'), praised('lernmodus', 'A')])
+      .toEqual([true, false, false, false]);
+  });
+
+  it('hits the lowest label in the way, also at its far end and in a long step', () => {
+    const game = engine('shooter', 0);
+    game.loadRound(roundItem('zone', [], [distractor('ein sehr langer Ablenker'), distractor('X')]), learning());
+    spawn(game);
+    const long = byWord(game, 'ein sehr langer Ablenker');
+    const x = game.getShip().position.x;
+    long.position = { x: x + long.hitBox!.width / 2 - 4, y: 200 };
+    byWord(game, 'X').position = { x, y: 150 };
+    game.shoot();
+    game.update(1, null);
+    expect(game.getRoundDecisions().filter(d => d.result).map(d => d.word)).toEqual(['ein sehr langer Ablenker']);
+  });
+
   it('does not double the score when only the first ordered solution is collected', () => {
     const game = engine();
     const first = correct('A', 100);
@@ -684,7 +741,7 @@ function byWord(game: InstanceType<typeof ShooterEngine>, word: string) {
 function collectWord(game: InstanceType<typeof ShooterEngine>, word: string) {
   const obj = byWord(game, word);
   const ship = game.getShip();
-  obj.spawnTime = performance.now() - 5000;
+  obj.age = 5;
   obj.position.x = ship.position.x;
   obj.position.y = ship.position.y;
   game.update(0.016, null);
@@ -698,6 +755,8 @@ function dropWord(game: InstanceType<typeof ShooterEngine>, word: string) {
 }
 
 function shootWord(game: InstanceType<typeof ShooterEngine>, word: string) {
+  // Random start spots must not put another word into the line of fire.
+  for (const other of game.getObjects()) other.position = { x: 700, y: 80 };
   const obj = byWord(game, word);
   const instant = game.getLaserCharge().active;
   obj.position.x = instant ? game.getShip().position.x : 80;

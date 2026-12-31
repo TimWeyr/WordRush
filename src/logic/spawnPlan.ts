@@ -1,4 +1,4 @@
-import { chooseAnswers, hasSequence, type AnswerEvent } from '@/logic/answerSelection';
+import { chooseAnswers, hasSequence, wordKnowledge, type AnswerEvent } from '@/logic/answerSelection';
 import type { CorrectEntry, DistractorEntry } from '@/types/content.types';
 
 export interface SpawnPlanInput {
@@ -35,6 +35,10 @@ export interface PlannedSpawn {
   type: 'correct' | 'distractor';
   entry: CorrectEntry | DistractorEntry;
   spawnTime: number;
+  /** Wears the double rim. */
+  tough: boolean;
+  /** The player had this word wrong last time. */
+  comeback: boolean;
 }
 
 const ZEN_START = 1;
@@ -58,6 +62,10 @@ export function planSpawns(input: SpawnPlanInput): PlannedSpawn[] {
     ? input.distractors
     : chooseAnswers(fisherYates(input.distractors, random), 'distractor', input.maxDistractors, history, input.training)
   ).map(copyDistractor);
+  const known = wordKnowledge(correct, 'correct', history);
+  const knownDistractors = wordKnowledge(distractors, 'distractor', history);
+  const comebacks = new Set<CorrectEntry | DistractorEntry>([...known.open, ...knownDistractors.open]);
+  const tough = toughPair(correct, distractors, knownDistractors.mastered, random);
   const mixed: PlannedItem[] = [
     ...correct.map((entry): PlannedItem => ({ type: 'correct', entry })),
     ...distractors.map((entry): PlannedItem => ({ type: 'distractor', entry })),
@@ -91,6 +99,8 @@ export function planSpawns(input: SpawnPlanInput): PlannedSpawn[] {
     .map((item, index) => ({
       type: item.type,
       entry: item.entry,
+      tough: tough.has(item.entry),
+      comeback: comebacks.has(item.entry),
       spawnTime: wave
         ? waveTimes[index]
         : !zenClock && item.entry.spawnDelay !== undefined
@@ -98,6 +108,29 @@ export function planSpawns(input: SpawnPlanInput): PlannedSpawn[] {
           : start + index * spacing,
     }))
     .sort((a, b) => a.spawnTime - b.spawnTime);
+}
+
+/**
+ * One distractor with several hit points and one solution share the double rim, so it never tells them apart.
+ * Every other word of the round takes a single shot. Both words of the pair count double.
+ */
+function toughPair(
+  correct: readonly CorrectEntry[],
+  distractors: readonly DistractorEntry[],
+  mastered: ReadonlySet<DistractorEntry>,
+  random: () => number,
+): Set<CorrectEntry | DistractorEntry> {
+  const candidates = distractors.filter(entry => (entry.hp ?? 1) > 1 && !mastered.has(entry));
+  const chosen = candidates.length ? candidates[Math.floor(random() * candidates.length)] : undefined;
+  for (const entry of distractors) if (entry !== chosen) entry.hp = 1;
+  if (!chosen) return new Set();
+  if (!correct.length) return new Set([chosen]);
+  const top = Math.max(...correct.map(entry => entry.level ?? 1));
+  const partners = correct.filter(entry => (entry.level ?? 1) === top);
+  const partner = partners[Math.floor(random() * partners.length)];
+  const pair = new Set<CorrectEntry | DistractorEntry>([chosen, partner]);
+  for (const entry of pair) entry.points *= 2;
+  return pair;
 }
 
 function doubleWaveActive(input: SpawnPlanInput, sequence: readonly PlannedItem[]): boolean {

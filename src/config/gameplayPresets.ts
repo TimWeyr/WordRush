@@ -5,7 +5,7 @@ import type { GameMode } from '@/types/game.types';
 import type { GameplaySettings, GameplayPreset } from '@/types/progress.types';
 
 // Preset configurations (UI values 0-100)
-export const GAMEPLAY_PRESETS: Record<GameplayPreset, Omit<GameplaySettings, 'flightIntensity' | 'feedbackMode' | 'showFeedback' | 'showCorrectShot' | 'showDistractorCollision' | 'showCorrectCollect' | 'showDistractorShot' | 'pauseOnContextMessages'>> = {
+export const GAMEPLAY_PRESETS: Record<GameplayPreset, Omit<GameplaySettings, 'blinkHint' | 'flightIntensity' | 'feedbackMode' | 'showFeedback' | 'showCorrectShot' | 'showDistractorCollision' | 'showCorrectCollect' | 'showDistractorShot' | 'pauseOnContextMessages'>> = {
   zen: {
     preset: 'zen',
     objectSpeed: 0,        // No movement
@@ -51,6 +51,7 @@ export const GAMEPLAY_PRESETS: Record<GameplayPreset, Omit<GameplaySettings, 'fl
 // Default settings
 export const DEFAULT_GAMEPLAY_SETTINGS: GameplaySettings = {
   ...GAMEPLAY_PRESETS.medium,
+  blinkHint: false,
   feedbackMode: 'slow',
   showFeedback: true,
   showCorrectShot: true,
@@ -71,7 +72,7 @@ export function resolveGameplaySettings(saved?: Partial<GameplaySettings> | null
     return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
       ? value : defaults[key];
   };
-  const toggle = (key: Exclude<keyof GameplaySettings, keyof typeof defaults | 'flightIntensity' | 'feedbackMode'>) =>
+  const toggle = (key: Exclude<keyof GameplaySettings, keyof typeof defaults | 'blinkHint' | 'flightIntensity' | 'feedbackMode'>) =>
     typeof saved?.[key] === 'boolean' ? saved[key] : DEFAULT_GAMEPLAY_SETTINGS[key];
   const flightIntensity: GameplaySettings['flightIntensity'] = {};
   for (const mode of ['lernmodus', 'shooter'] as const) {
@@ -89,6 +90,7 @@ export function resolveGameplaySettings(saved?: Partial<GameplaySettings> | null
     maxDistractors: slider('maxDistractors', 1, 10),
     animationIntensity: slider('animationIntensity', 0, 10),
     feedbackMode: saved?.feedbackMode === 'flow' || saved?.feedbackMode === 'pause' ? saved.feedbackMode : 'slow',
+    blinkHint: saved?.blinkHint === true,
     showFeedback: toggle('showFeedback'),
     showCorrectShot: toggle('showCorrectShot'),
     showDistractorCollision: toggle('showDistractorCollision'),

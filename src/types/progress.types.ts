@@ -79,6 +79,9 @@ export interface GameplaySettings {
   animationIntensity: number; // Preset or legacy slider, 0-10
   flightIntensity?: Partial<Record<'lernmodus' | 'shooter', number>>;
   
+  /** Show the right and wrong words of a shooter round before they fly. */
+  blinkHint?: boolean;
+
   // Context message settings (Master + Sub-toggles)
   feedbackMode?: 'flow' | 'slow' | 'pause';
   showFeedback: boolean;                     // Master toggle

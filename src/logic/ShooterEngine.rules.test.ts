@@ -712,3 +712,30 @@ function shootWord(game: InstanceType<typeof ShooterEngine>, word: string) {
   }
   game.update(0, null);
 }
+
+describe('hint before the round', () => {
+  it('holds the round until the hint is over, then stores hits as aided and mistakes as real', () => {
+    const record = vi.fn();
+    const game = new ShooterEngine({ ...config(), blinkHint: true, history: { forRound: () => [], record } }, 'shooter');
+    game.loadRound({ ...roundItem('r', [correct('a'), correct('b')], [distractor('x')]), roundUuid: 'uuid' }, learning(), false);
+    expect(game.getHint()?.solutions).toEqual(['✓ a', '✓ b']);
+    game.update(2, null);
+    game.shoot();
+    expect(game.getObjects()).toHaveLength(0);
+    expect(game.getLasers()).toHaveLength(0);
+    game.update(3, null);
+    expect(game.getHint()).toBeUndefined();
+    collectAll(game, 'full');
+    const modes = Object.fromEntries(record.mock.calls.map(([event]) => [event.word, event.game_mode]));
+    expect(modes).toEqual({ a: 'lernmodus', b: 'lernmodus', x: 'shooter' });
+    expect(game.getSessionScore()).toBeGreaterThan(50);
+  });
+
+  it('shows no hint in learning mode or when it is switched off', () => {
+    for (const [blinkHint, mode] of [[true, 'lernmodus'], [false, 'shooter']] as const) {
+      const game = new ShooterEngine({ ...config(), blinkHint }, mode);
+      game.loadRound(roundItem('r', [correct('a')]), learning(), false);
+      expect(game.getHint()).toBeUndefined();
+    }
+  });
+});

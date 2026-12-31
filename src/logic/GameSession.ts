@@ -209,7 +209,10 @@ export class GameSession {
   }
 
   shoot(): void {
-    if (!this.hud.paused && !this.hud.pausedByContext) this.engine?.shoot();
+    if (this.hud.paused || this.hud.pausedByContext) return;
+    const hint = this.engine?.getHint();
+    if (hint) hint.skip();
+    else this.engine?.shoot();
   }
 
   setFireHeld(held: boolean): void {
@@ -229,7 +232,7 @@ export class GameSession {
       this.primaryTouchId = first.id;
       this.touch = { x: first.x + this.touchOffset.x, y: first.y + this.touchOffset.y };
     }
-    if (points.length > 1) this.engine.shoot();
+    if (points.length > 1) this.shoot();
   }
 
   touchMove(points: TouchPoint[]): void {
@@ -369,6 +372,8 @@ export class GameSession {
       userId: this.options.userId,
       history: this.history,
       training: this.options.training,
+      // A listening round must not show the answers to a word nobody has heard yet.
+      blinkHint: gameplay.blinkHint && !this.options.speech,
       chapterId: this.options.chapterId,
       themeId: theme.id,
       universeId: universe.id,
@@ -506,6 +511,8 @@ export class GameSession {
       if (strength > 0 || particle.text) particle.render(renderer);
     }
     ship.render(renderer, this.motion);
+    engine.getHint()?.render(renderer.getContext(), engine.getBase().position.y, !!this.motionPreference?.matches,
+      () => coveredByControls(renderer.getContext().canvas));
     const laser = engine.getLaserCharge();
     const ctx = renderer.getContext();
     const x = ship.position.x;
@@ -694,6 +701,15 @@ export class GameSession {
     this.healthTimer = null;
     this.roundTimer = null;
   }
+}
+
+/** The instruments grow with the notch and the fire button exists on touch only, so ask the page. */
+function coveredByControls(canvas: HTMLCanvasElement): { top: number; inset: number } {
+  const view = canvas.getBoundingClientRect();
+  const box = (selector: string) => canvas.closest('.game-container')?.querySelector(selector)?.getBoundingClientRect();
+  const hud = Math.max(0, ...['.flight-hud', '.live-track'].map(selector => (box(selector)?.bottom ?? 0) - view.top));
+  const fire = box('.fire-button');
+  return { top: Math.min(hud || 100, view.height / 3) + 12, inset: fire?.width ? Math.max(0, view.right - fire.left) : 0 };
 }
 
 function startIndex(items: Item[], startItemId?: string): number {

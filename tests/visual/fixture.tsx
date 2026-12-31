@@ -36,12 +36,13 @@ const word = (text: string, x: number, speed: number) => ({
   entry: { word:text, type:'text' }, spawnPosition:x, spawnSpread:0, speed, points:100, pattern:'linear_inward',
   damage:1, redirect:'', context:'', visual:{},
 });
+const many = (text: string) => Array.from({length: 10}, (_, i) => word(text + ' ' + i, 0.5, 1));
 const rounds = (theme: string, chapter: string): Item[] => Array.from({length: 12}, (_, i) => ({
   id:chapter + '-' + i, chapter, theme, freeTier:true,
   level: dense ? 1 + i % [8,10,1,3,1,1,5,4,2,1][Number(chapter.slice(1))] : 1,
   base:{word:'Störungen der Wahrnehmung',type:'text',visual:{}},
-  correct:[word('Illusion',0.79,0.9),word('Halluzination',0.23,1.05)],
-  distractors:[word('Gedankenlautwerden',0.5,1.05),word('Antriebshemmung',0.09,0.85),
+  correct:scene === 'hintfull' ? many('Verminderte Wahrnehmung') : [word('Illusion',0.79,0.9),word('Halluzination',0.23,1.05)],
+  distractors:scene === 'hintfull' ? many('Generalisierte Angststörung') : [word('Gedankenlautwerden',0.5,1.05),word('Antriebshemmung',0.09,0.85),
     word('Amnesie',0.74,1), word('Orientierungsstörung',0.93,0.97)],
   meta:{difficultyScaling:{speedMultiplierPerReplay:1.1,colorContrastFade:false}},
 }));
@@ -82,7 +83,7 @@ const tick = window.setInterval(() => {
   if (frames === 20 && ['sliders','export'].includes(scene)) {
     document.querySelectorAll<HTMLButtonElement>('.settings-tab')[scene === 'sliders' ? 1 : 2]?.click();
   }
-  if (frames >= (scene === 'pause' ? 22 : innerHeight < 500 ? 47 : scene === 'learn' ? 60 : 82)) {
+  if (frames >= (scene === 'pause' ? 22 : scene.startsWith('hint') ? 30 : innerHeight < 500 ? 47 : scene === 'learn' ? 60 : 82)) {
     window.clearInterval(tick);
     if (scene === 'pause') document.querySelector<HTMLButtonElement>('.pause-button')?.click();
     setTimeout(() => { document.body.dataset.ready = 'yes'; }, 140);
@@ -98,6 +99,9 @@ export function ToastExamples() {
   return null;
 }
 const noAction = () => {};
+if (scene.startsWith('hint')) localStorage.setItem('wf_ui_settings', JSON.stringify({
+  gameplaySettings: { preset: 'hard', maxCorrect: 10, maxDistractors: 10, objectSpeed: 75, spawnRate: 75, blinkHint: true },
+}));
 if (scene === 'review') setTimeout(() => { document.body.dataset.ready = 'yes'; }, 400);
 const view = scene === 'review' ? <div className="game-container">
   <div className="game-over-overlay chapter-complete"><div className="game-over-content flight-results">

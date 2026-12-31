@@ -15,6 +15,8 @@ export interface SpawnPlanInput {
   universeId?: string;
   mode?: 'lernmodus' | 'shooter';
   roundIndex?: number;
+  /** Deal new start positions, so that neither the hint nor the content gives an answer away. */
+  shuffleLanes?: boolean;
 }
 
 /**
@@ -64,14 +66,17 @@ export function planSpawns(input: SpawnPlanInput): PlannedSpawn[] {
 
   // Spanish imports used distinct flight profiles for translations and decoys.
   // Assign lanes after mixing, independently of the answer and its authored position.
-  if (input.universeId === 'spanisch' && sequence.length) {
+  const spanish = input.universeId === 'spanisch';
+  if ((spanish || input.shuffleLanes) && sequence.length) {
     const width = 0.64 / sequence.length;
     const lanes = fisherYates(sequence.map((_, i) => 0.18 + (i + 0.5) * width), random);
     sequence.forEach(({ entry }, index) => {
       entry.spawnPosition = lanes[index];
       entry.spawnSpread = width * 0.5;
-      entry.speed = 1;
-      entry.behavior = 'linear_inward';
+      if (spanish) {
+        entry.speed = 1;
+        entry.behavior = 'linear_inward';
+      }
       delete entry.spawnDelay;
     });
   }

@@ -226,6 +226,8 @@ export function createExplosion(
   if (isRedOrangeColor(resolved) && type !== 'collection') {
     // Red-orange fiery colors palette
     colors.push('#ff2200', '#ff4400', '#ff6600', '#ff3300', '#ff8800', '#ff5500');
+  } else if (type === 'collection' && typeof color !== 'string' && color.mode === 'shooter') {
+    colors.push(resolved, resolved, '#ffffff');
   } else if (type === 'collection') {
     colors.push('#ffffff', '#9cfff1', '#52f0da', '#9dd7ff'); 
   } else {

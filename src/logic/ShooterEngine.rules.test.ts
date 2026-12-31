@@ -154,6 +154,24 @@ describe('ShooterEngine rules', () => {
     for (const obj of game.getObjects()) expect(obj.velocity).toMatchObject({ x: 0, y: 150 });
   });
 
+  it('gives a collected word its color only in the shooter and only after the hit', () => {
+    for (const mode of ['shooter', 'lernmodus'] as const) {
+      const game = engine(mode);
+      const own = { ...correct('Sonne'), visual: { collisionRadius: 10, color: '#ffee00' } };
+      const round = roundItem('farbe', [own]);
+      round.meta.tags = ['eigenfarbe'];
+      game.loadRound(round, learning(), false, 0, undefined, '#40c0ff');
+      expect(game.getParticles()).toHaveLength(0);
+      collectAll(game, 'none');
+      const star = game.flightActions.find(a => a.event === 'correct_collected')?.star;
+      expect(star).toEqual(mode === 'shooter' ? { theme: 'theme', chapter: 'chapter', color: '#ffee00' } : undefined);
+      const plain = engine(mode);
+      plain.loadRound(roundItem('mond', [own]), learning(), false, 0, undefined, '#40c0ff');
+      collectAll(plain, 'none');
+      expect(plain.flightActions[0].star?.color).toBe(mode === 'shooter' ? '#40c0ff' : undefined);
+    }
+  });
+
   it('logs the answer level and keeps new decisions during a pending event upload', async () => {
     vi.stubEnv('VITE_SUPABASE_URL', 'https://test.invalid');
     insert.mockClear();

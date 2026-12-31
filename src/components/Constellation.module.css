@@ -1,0 +1,19 @@
+.sky {margin:10px 0;padding:8px 10px;border-radius:14px;background:#050b1c8f;border:1px solid #a9d4ff1f}
+.sky p {margin:0;font-size:12px;color:#b5cbe8}
+.sky strong {color:#e6f2ff;margin-right:4px}
+.sky b {color:#ffe3a6}
+.moons {display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:2px 8px}
+.moons figure {margin:0;min-width:0}
+.moons svg {display:block;width:100%;max-height:clamp(56px,13vh,120px);overflow:visible}
+.moons line {stroke-width:.7;opacity:.38}
+.moons figcaption {font-size:11px;color:#a9c2de;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.short {display:none}
+@media (max-height:700px) {
+  .tall {display:none}
+  .short {display:block}
+}
+.known {opacity:.62}
+@media (prefers-reduced-motion:no-preference) {
+  .fresh {animation:ignite .5s .35s cubic-bezier(.2,1.6,.4,1) backwards}
+  @keyframes ignite {from {opacity:0;transform:scale(0)}}
+}

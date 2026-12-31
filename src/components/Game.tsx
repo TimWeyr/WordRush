@@ -125,6 +125,7 @@ export const Game: React.FC<GameProps> = ({
   const [record, setRecord] = useState<FlightRecord>();
   const trainingKey = training?.join('\n');
   const [themeNamesCache, setThemeNamesCache] = useState<Map<string, string>>(new Map());
+  const planetsRef = useRef(new Map<string, Theme>());
   const [chapterTitlesCache, setChapterTitlesCache] = useState<Map<string, string>>(new Map());
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
@@ -159,6 +160,7 @@ export const Game: React.FC<GameProps> = ({
       const themeObj = await jsonLoader.loadTheme(universe.id, ref.themeId);
       if (!themeObj) continue;
       names.set(ref.themeId, themeObj.name);
+      planetsRef.current.set(ref.themeId, themeObj);
       const title = themeObj.chapters[ref.chapterId]?.title;
       if (title) titles.set(ref.chapterId, title);
     }
@@ -226,6 +228,7 @@ export const Game: React.FC<GameProps> = ({
       currentChapterIndex,
       totalChapters,
       wholePlanet: loadAllItems,
+      planets: planetsRef.current,
       training: !!repeat || !!trainingKey,
       boss: bossFight,
       speech,
@@ -399,7 +402,7 @@ export const Game: React.FC<GameProps> = ({
         <div className="game-over-overlay results-overlay">
           <div className="game-over-content flight-results">
             <h1>Flug beendet</h1>
-            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} finished={false} />
+            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} sky={hud.sky} finished={false} />
             <div className="chapter-complete-buttons">
               {repeatButton}
               {againButton}
@@ -423,7 +426,7 @@ export const Game: React.FC<GameProps> = ({
                 Kapitel {currentChapterIndex + 1} / {totalChapters}
               </div>
             )}
-            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} record={record} reward={reward}
+            <FlightReview actions={hud.review ?? []} score={hud.finalScore} track={hud.track} sky={hud.sky} record={record} reward={reward}
               headline={bossFight ? (hud.bossDefeated ? 'Endgegner besiegt!' : 'Der Endgegner ist entkommen.') : undefined} />
             <div className="chapter-complete-buttons">
               {onNextChapter && !loadAllItems && (

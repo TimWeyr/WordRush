@@ -17,6 +17,7 @@ import { progressText, takeFlight } from '@/logic/orbitProgress';
 import { paintReturn, planReturn, type Arrival } from './progress/paintReturn';
 import { GameLoop } from '@/core/GameLoop';
 import { paintWorld } from '@/effects/Worlds';
+import { moonColors } from '@/logic/wordColor';
 import { paintSpace, reducedMotion } from '@/effects/DeepSpace';
 import { Renderer } from '@/core/Renderer';
 import { clientToCanvas, watchCanvasCssSize, syncCanvasCssSize, surfaceSize } from '@/core/canvasSurface';
@@ -532,7 +533,7 @@ export const GalaxyPlanetView: React.FC<GalaxyPlanetViewProps> = ({
       
       // Then render moon (on top of rings)
       renderMoon({ ...moon, radius: moonSize(moon,camera.zoom) }, renderContext,
-        progress?.moons.get(theme.id+'/'+moon.chapterId));
+        progress?.moons.get(theme.id+'/'+moon.chapterId), moonColors(theme.chapters).get(moon.chapterId));
 
       // Update and render moon particle effect
       const effect = moonParticleEffectsRef.current.get(moon.id);

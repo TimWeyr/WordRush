@@ -14,7 +14,7 @@ import { GalaxyUniverseView } from '@/components/GalaxyUniverseView';
 import type { Item, Theme, Universe } from '@/types/content.types';
 import { randomSource } from '@/effects/DeepSpace';
 
-const scene = location.search.slice(1);
+const scene = location.search.slice(1).split('&')[0];
 const mobile = innerWidth < 500;
 if (mobile) Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 });
 Math.random = randomSource(923);
@@ -98,11 +98,17 @@ export function ToastExamples() {
   return null;
 }
 const noAction = () => {};
+const skyWords = 'Trauer Antrieb Schlaf Interesse Freude Schuld Appetit Unruhe Energie Hoffnung Konzentration Grübeln Morgentief Wahn Stupor'.split(' ');
+const sky = [['Symptome','#b388ff',15,3],['Verlauf','#7fd68a',7,1],['Behandlung','#ffb74d',10,0]].map(([name,color,n,fresh]) => ({
+  id:String(name), name:String(name),
+  stars:skyWords.slice(0,Number(n)).map((w,i): [string,string] => [w, i === 4 ? '#ffe04a' : String(color)]),
+  fresh:skyWords.slice(Number(n)-Number(fresh),Number(n)),
+})).slice(0, location.search.includes('one') ? 1 : 3);
 if (scene === 'review') setTimeout(() => { document.body.dataset.ready = 'yes'; }, 400);
 const view = scene === 'review' ? <div className="game-container">
   <div className="game-over-overlay chapter-complete"><div className="game-over-content flight-results">
     <h1>Level abgeschlossen</h1>
-    <FlightReview score={1060} record={{ best:1060, previous:940, beaten:true }} actions={[
+    <FlightReview score={1060} sky={sky} record={{ best:1060, previous:940, beaten:true }} actions={[
       { round:0, base:'burro', word:'Esel', event:'correct_shot', points:-200, context:'El burro no cabe en la nevera. – Der Esel passt nicht in den Kühlschrank.' },
       { round:0, base:'burro', word:'Butter', redirect:'mantequilla', event:'distractor_shot', points:100 },
       { round:0, base:'burro', word:'Pferd', redirect:'caballo', event:'distractor_hit_shield', points:0 },

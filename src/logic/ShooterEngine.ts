@@ -5,6 +5,8 @@ import { progressWrites } from './orbitProgress';
 import type { AnswerHistory } from '@/infra/providers/AnswerHistory';
 import type { AnswerEventType } from '@/logic/answerSelection';
 import { Capture } from '@/effects/Capture';
+import { WordBurst } from '@/effects/WordBurst';
+import { wordColor } from '@/logic/wordColor';
 import { Ship } from '@/entities/Ship';
 import { BaseEntity } from '@/entities/BaseEntity';
 import { CorrectObject } from '@/entities/CorrectObject';
@@ -45,6 +47,8 @@ export interface FlightAction {
   redirect?: string;
   context?: string;
   event: AnswerEventType | 'order';
+  /** Only for solutions collected without the help of green and red. */
+  star?: { theme: string; chapter: string; color: string };
   points: number;
   speedBonus?: number;
   level?: number;
@@ -203,6 +207,7 @@ export class ShooterEngine {
   // Config
   private config: ShooterConfig;
   private scene?: Scene;
+  private moonColor?: string;
   private userId?: string; // User UUID from Supabase
   
   // Context message settings
@@ -265,8 +270,9 @@ export class ShooterEngine {
   }
 
   // Load a new round
-  loadRound(item: Item, learningState: ItemLearningState, isLastRound: boolean = false, roundIndex = 0, scene?: Scene): void {
+  loadRound(item: Item, learningState: ItemLearningState, isLastRound: boolean = false, roundIndex = 0, scene?: Scene, moonColor?: string): void {
     this.scene = scene;
+    this.moonColor = moonColor;
     console.log('🎮 LOADING ROUND:', item.id, '| Last Round:', isLastRound);
     console.log('📊 Item Data:', item);
     console.log('🧠 Learning State:', learningState);
@@ -737,12 +743,14 @@ export class ShooterEngine {
     }
     
     if (this.scene) this.particles.push(new AccentBurst(correct.position, this.scene));
-    this.particles.push(new Capture(correct.position, this.ship.position, correct.word));
+    const color = this.starColor(correct);
+    if (color) this.particles.push(new WordBurst(correct.position, correct.word, color));
+    this.particles.push(new Capture(correct.position, this.ship.position, color ? '' : correct.word, color));
     const explosion = createExplosion(correct.position, {
       result: 'correct',
       surface: 'burst',
       mode: this.gameMode,
-      contentColor: correct.entry.visual.color,
+      contentColor: color,
     }, 25, 'collection', correct.points, 1);
     this.particles.push(...explosion);
     
@@ -1036,12 +1044,20 @@ export class ShooterEngine {
     this.onAction?.(action);
   }
 
+  /** The learning mode keeps green and red, so its words have no color of their own. */
+  private starColor(correct: CorrectObject): string | undefined {
+    if (this.gameMode !== 'shooter' || correct.colorCoded || !this.currentItem) return undefined;
+    return wordColor(this.currentItem, correct.entry.visual, this.moonColor);
+  }
+
   private logGameEvent(
     eventType: AnswerEventType,
     obj: CorrectObject | DistractorObject,
     scoreChange: number
   ): void {
+    const color = eventType === 'correct_collected' && obj instanceof CorrectObject ? this.starColor(obj) : undefined;
     this.recordAction({
+      star: color && this.currentItem ? { theme: this.currentItem.theme, chapter: this.currentItem.chapter, color } : undefined,
       round: this.roundIndex, base: this.currentItem?.base.word ?? '',
       word: obj.word, context: obj.context, event: eventType, points: scoreChange,
       film: this.currentItem?.meta.tags?.includes("filmquote") ? obj.entry.source : undefined,

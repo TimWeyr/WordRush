@@ -22,11 +22,11 @@ export function makeNotice(data: ContextEventData, action?: FlightAction): Fligh
   const title: Partial<Record<ContextEventData['type'], string>> = {
     correct_shot: 'gehört dazu', correct_collected: 'eingesammelt',
     distractor_shot: 'abgewehrt', distractor_collision: 'getroffen',
-    distractor_reached_base: 'durchgekommen',
+    distractor_reached_base: 'durchgekommen', correct_reached_base: 'verpasst',
   };
-  const headline = word + ' · ' + (title[type] ?? 'Hinweis');
+  const headline = word + ' · ' + (action?.tapped ? 'gehört nicht dazu' : title[type] ?? 'Hinweis');
   const context = plainContext(data.context);
-  const pairing = base && (type === 'correct_shot' || type === 'correct_collected')
+  const pairing = base && (type === 'correct_shot' || type === 'correct_collected' || type === 'correct_reached_base')
     ? base + ' → ' + word : '';
   const fallback = base ? word + ' passt hier nicht zu „' + base + '“.' : 'Ablenker abschießen';
   // Keep the full explanation in the reader. A short correction takes priority over a paragraph.

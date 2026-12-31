@@ -32,7 +32,7 @@ export function FlightOptions({ settings, mode, onChange }: Props) {
       {!mode && <small>Sternenstaub, Parallaxe und Triebwerk pro Modus einstellen.</small>}
       {modes.map(key => {
         const value = flightLevel(settings, key);
-        const label = { lernmodus: 'Lernmodus', shooter: 'Shooter', duell: 'Duell' }[key];
+        const label = { lernmodus: 'Lernmodus', shooter: 'Shooter', duell: 'Quiz' }[key];
         return <div key={key} className="flight-level">
           <span>{label}</span>
           <input type="range" min="0" max="10" value={value}

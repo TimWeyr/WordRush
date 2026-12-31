@@ -16,7 +16,7 @@ import { AnswerHistory } from '@/infra/providers/AnswerHistory';
 import { DuelEventLog, duelSessionId } from '@/infra/providers/duelEvents';
 import { flightLook } from '@/infra/providers/hangar';
 import { localProgressProvider } from '@/infra/providers/LocalProgressProvider';
-import { DuelEngine, openWrong, planDuel, type DuelDecision, type DuelRound, type DuelWords } from './duel';
+import { DuelEngine, openWords, planDuel, wantedRole, type DuelDecision, type DuelRound, type DuelTarget, type DuelWords } from './duel';
 import { makeNotice } from './flightFeedback';
 import { advance, startLeg } from './flightTrack';
 import type { GameSessionOptions, HudSnapshot, TouchPoint } from './GameSession';
@@ -24,11 +24,13 @@ import { recordsForRound } from './learningRules';
 import { rememberFlight } from './orbitProgress';
 import type { FlightAction } from './ShooterEngine';
 import type { GameplaySettings } from '@/types/progress.types';
-import type { Vector2 } from '@/types/game.types';
+import type { ContextEventData, Vector2 } from '@/types/game.types';
 
 const KEYS: Record<string, number> = { ArrowLeft: 0, ArrowRight: 1, 1: 0, 2: 1, 3: 2, 4: 3 };
 
-/** One flight in duel mode: the ship stays put, every tap is a decision. */
+const ANNOUNCE = 1.6;
+
+/** One flight in quiz mode: the ship stays put, every tap is a decision. */
 export class DuelSession {
   returnOrigin?: { left: number; width: number; y: number };
   private readonly history: AnswerHistory;
@@ -46,6 +48,9 @@ export class DuelSession {
   private loop?: GameLoop;
   private metrics?: DuelMetrics;
   private words: DuelWords = 2;
+  private target: DuelTarget = 'right';
+  /** Seconds the task is still announced. The rounds wait for it. */
+  private announcing = ANNOUNCE;
   private scene?: Scene;
   private starting?: Promise<void>;
   private stopped = false;
@@ -111,7 +116,7 @@ export class DuelSession {
     this.pointer = { x, y };
   }
 
-  /** A click shoots at the word under the pointer, or at its half of the screen. */
+  /** A click picks the word under the pointer, or at its half of the screen. */
   shoot(): void {
     const round = this.engine?.current;
     if (!this.pointer || !this.metrics || !round) return;
@@ -129,17 +134,23 @@ export class DuelSession {
     const { engine, metrics, ship } = this;
     if (!engine || !metrics || !ship || index < 0) return;
     if (this.hud.paused || this.hud.pausedByContext || this.hud.gameOver || this.hud.chapterComplete) return;
+    if (this.announcing > 0) {
+      // Whoever knows the task can tap it away.
+      this.announcing = 0;
+      return;
+    }
     const round = engine.current;
     if (!round) return;
     const target = wordCentre(metrics, round, index);
     const choice = engine.shoot(index);
     if (!choice) return;
-    this.lasers.push(new Laser(ship.position, { x: 0, y: -1 }, 0, this.laserColor,
+    // Right words are pulled in by the beam of the view, only wrong ones are shot.
+    if (this.target === 'wrong') this.lasers.push(new Laser(ship.position, { x: 0, y: -1 }, 0, this.laserColor,
       { endX: target.x, endY: target.y, strength: 0.6 }));
     this.tilt = Math.atan2(target.x - ship.position.x, ship.position.y - target.y);
-    if (choice.role === 'distractor') {
-      this.motion.hit();
-      if (!this.motionPreference?.matches) {
+    if (choice.role === wantedRole(this.target)) {
+      if (this.target === 'wrong') this.motion.hit();
+      if (this.target === 'wrong' && !this.motionPreference?.matches) {
         this.particles.push(...createExplosion(target, '#ff9a55', 16, 'correct', Math.abs(choice.entry.points)));
       }
       this.particles.push(createFloatingText(target, '+' + Math.abs(choice.entry.points), '#a9ffec', 20));
@@ -202,6 +213,7 @@ export class DuelSession {
     if (this.stopped || !items.length) return;
     const gameplay = (await localProgressProvider.getUISettings()).gameplaySettings;
     this.words = gameplay.duelWords ?? 2;
+    this.target = gameplay.duelTarget ?? 'right';
     await this.history.prepare(items.slice(this.startIndex), this.words / 2, this.words / 2);
     if (this.stopped) return;
 
@@ -227,7 +239,7 @@ export class DuelSession {
     this.refreshMotion();
 
     this.engine = new DuelEngine({
-      items, startIndex: this.startIndex, words: this.words, health, field: metrics.field,
+      items, startIndex: this.startIndex, words: this.words, target: this.target, health, field: metrics.field,
       speed: gameplay.preset === 'zen' ? 0 : mapObjectSpeed(gameplay.objectSpeed),
       plan: item => planDuel(item, this.words, {
         history: this.history.forRound(item.roundUuid), training: this.options.training }),
@@ -264,7 +276,8 @@ export class DuelSession {
         this.emit();
       }
     }
-    engine.update(dt);
+    if (this.announcing > 0) this.announcing -= dt;
+    else engine.update(dt);
     ship.update(dt);
     for (const laser of this.lasers) laser.update(dt);
     for (const particle of this.particles) particle.update(dt);
@@ -287,7 +300,11 @@ export class DuelSession {
     if (this.scene) paintAtmosphere(ctx, this.scene, this.motion.time, this.motion.pan);
     renderer.setBackgroundColor('#070d20');
     this.starfield?.render(renderer, this.motion, accent);
-    this.view.paint(ctx, metrics, engine.rounds, engine.current);
+    if (this.announcing > 0) this.view.announce(ctx, metrics, this.target, Math.min(1, this.announcing / 0.2));
+    else {
+      this.view.paint(ctx, metrics, engine.rounds, engine.current, this.target, this.motionPreference?.matches);
+      this.view.remind(ctx, metrics, this.target);
+    }
     for (const laser of this.lasers) laser.render(renderer);
     for (const particle of this.particles) particle.render(renderer);
     ctx.save();
@@ -304,9 +321,9 @@ export class DuelSession {
   private onRoundStart(round: DuelRound): void {
     const { items, theme } = this.options;
     this.scene = sceneFor(round.item, theme.chapters?.[round.item.chapter], theme.particleEffect);
-    const wrong = openWrong(round);
-    const goal = wrong.reduce((sum, choice) => sum + Math.abs(choice.entry.points), 0);
-    if (this.hud.track) this.hud.track = startLeg(this.hud.track, round.index, wrong.length, goal);
+    const open = openWords(round, this.target);
+    const goal = open.reduce((sum, choice) => sum + Math.abs(choice.entry.points), 0);
+    if (this.hud.track) this.hud.track = startLeg(this.hud.track, round.index, open.length, goal);
     this.hud.currentItemIndex = round.index;
     const intro = items[round.index].introText;
     if (intro) {
@@ -327,6 +344,7 @@ export class DuelSession {
       round: round.index, base: focusedWord(base, round.item.base.visual?.appearance)?.text ?? base,
       word, redirect, context: entry.context, event, points, level: entry.level ?? round.item.level,
       film: round.item.meta.tags?.includes('filmquote') ? entry.source : undefined, feedbackDurationMs: 0, speedBonus: 0,
+      tapped: event === 'distractor_hit_ship',
     };
     this.actions.push(action);
     if (this.hud.track) this.hud.track = advance(this.hud.track, action);
@@ -376,12 +394,15 @@ export class DuelSession {
   private notify(action: FlightAction): void {
     const { gameplay } = this.hud;
     if (!gameplay?.showFeedback || !this.metrics) return;
-    const wanted = action.event === 'correct_shot' ? gameplay.showCorrectShot
-      : action.event === 'distractor_shot' ? gameplay.showDistractorShot : gameplay.showDistractorCollision;
+    const { event } = action;
+    const missed = event === 'distractor_reached_base' || event === 'correct_reached_base';
+    const wanted = event === 'correct_shot' ? gameplay.showCorrectShot
+      : event === 'distractor_shot' ? gameplay.showDistractorShot
+      : event === 'correct_collected' ? gameplay.showCorrectCollect : gameplay.showDistractorCollision;
     // Of several missed words the first one explains enough.
-    if (!wanted || (action.event === 'distractor_reached_base' && this.hud.contextEvent?.action?.round === action.round)) return;
+    if (!wanted || (missed && this.hud.contextEvent?.action?.round === action.round)) return;
     const notice = makeNotice({
-      type: action.event as 'correct_shot' | 'distractor_shot' | 'distractor_reached_base',
+      type: event === 'distractor_hit_ship' ? 'distractor_collision' : event as ContextEventData['type'],
       word: action.word, context: action.context ?? '', pointsChange: action.points, position: { ...this.metrics.ship },
     }, action);
     this.hud.contextEvent = notice;
@@ -396,7 +417,7 @@ export class DuelSession {
     const timestamp = new Date().toISOString();
     // One of two is easily guessed. A hit counts as played, never as secure. The statistics only
     // read mistakes from "shooter", and a mistake here is as real as one there.
-    const mode = event === 'correct_shot' ? 'shooter' : 'duell';
+    const mode = event === 'correct_shot' || event === 'distractor_hit_ship' ? 'shooter' : 'duell';
     const seconds = Math.round(round.age * 1000) / 1000;
     const gameplay = this.hud.gameplay;
     this.events.push({

@@ -5,11 +5,15 @@ import type { CorrectEntry, DistractorEntry, Item } from '@/types/content.types'
 
 /** Words around the base: one of each kind, or up to four. */
 export type DuelWords = 2 | 4;
+/** What the player taps: right words are pulled into the base, wrong ones are shot. */
+export type DuelTarget = 'right' | 'wrong';
 
 export interface DuelChoice {
   role: 'correct' | 'distractor';
   entry: CorrectEntry | DistractorEntry;
+  /** Tapped, and how many seconds ago. */
   shot?: boolean;
+  since?: number;
 }
 
 export interface DuelRound {
@@ -36,7 +40,8 @@ export interface DuelField {
 export interface DuelDecision {
   round: DuelRound;
   choice: DuelChoice;
-  event: Extract<AnswerEventType, 'distractor_shot' | 'correct_shot' | 'distractor_reached_base'>;
+  event: Extract<AnswerEventType, 'distractor_shot' | 'correct_shot' | 'distractor_reached_base'
+    | 'correct_collected' | 'distractor_hit_ship' | 'correct_reached_base'>;
   points: number;
 }
 
@@ -62,7 +67,7 @@ export function planDuel(item: Item, words: DuelWords, options: {
   const distractors = item.distractors.filter(hasWord);
   const mix = duelMix(correct.length, distractors.length, words);
   const choices = planSpawns({
-    // Nothing is collected here, so an authored order must not pin the duel to the first solution.
+    // Only a few words appear, so an authored order must not pin the round to the first solution.
     correct: correct.map(entry => ({ ...entry, collectionOrder: undefined })),
     distractors, maxCorrect: mix.correct, maxDistractors: mix.distractors,
     objectsPerSecond: 1, mode: 'duell', isZenMode: false, history: options.history, training: options.training, random,
@@ -78,11 +83,23 @@ export function planDuel(item: Item, words: DuelWords, options: {
 const CATCH_UP = 900;
 const DECISION_SECONDS = 5;
 export const HOLD = { ok: 0.35, error: 1.2, miss: 1.2 };
+/** Seconds the beam needs to bring a right word to the base. */
+export const PULL = 0.36;
+
+/** A tap on the wrong kind is a mistake. The last one of the wanted kind solves the round. */
+const EVENTS = {
+  right: { hit: 'correct_collected', mistake: 'distractor_hit_ship', miss: 'correct_reached_base' },
+  wrong: { hit: 'distractor_shot', mistake: 'correct_shot', miss: 'distractor_reached_base' },
+} as const;
+export const wantedRole = (target: DuelTarget): DuelChoice['role'] => target === 'right' ? 'correct' : 'distractor';
+/** How long a solved round waits for its last word before it drops away. */
+export const pullTime = (target: DuelTarget): number => target === 'right' ? PULL : 0;
 
 export interface DuelOptions {
   items: readonly Item[];
   startIndex: number;
   words: DuelWords;
+  target: DuelTarget;
   /** 1 is medium. 0 keeps the words still. */
   speed: number;
   health: number;
@@ -94,7 +111,7 @@ export interface DuelOptions {
   onEnd?: (alive: boolean) => void;
 }
 
-/** Rules of the duel. Knows no canvas, no storage and no clock. */
+/** Rules of the quiz. Knows no canvas, no storage and no clock. */
 export class DuelEngine {
   health: number;
   score = 0;
@@ -119,7 +136,7 @@ export class DuelEngine {
     return this.rounds.find(round => !round.result);
   }
 
-  /** A mistake stays on screen for a moment. Nothing else can be shot meanwhile. */
+  /** A mistake stays on screen for a moment. Nothing else can be tapped meanwhile. */
   get holding(): boolean {
     return this.rounds.some(round => round.result && round.result !== 'ok' && round.settledFor < HOLD[round.result]);
   }
@@ -136,13 +153,15 @@ export class DuelEngine {
   update(dt: number): void {
     if (this.ended) return;
     const held = this.holding;
+    const pull = pullTime(this.options.target);
     for (const round of this.rounds) {
+      for (const choice of round.choices) if (choice.shot) choice.since = (choice.since ?? 0) + dt;
       if (!round.result) continue;
       round.settledFor += dt;
       // A solved round drops away at the pace at which the next one arrives, so they never overlap.
-      if (round.result === 'ok') round.y += CATCH_UP * dt;
+      if (round.result === 'ok' && round.settledFor > pull) round.y += CATCH_UP * dt;
     }
-    this.rounds = this.rounds.filter(round => !round.result || round.settledFor < HOLD[round.result]);
+    this.rounds = this.rounds.filter(round => !round.result || round.settledFor < HOLD[round.result] + (round.result === 'ok' ? pull : 0));
     if (held) return;
     const current = this.current;
     if (!current || this.health <= 0) {
@@ -151,6 +170,8 @@ export class DuelEngine {
       this.options.onEnd?.(this.health > 0);
       return;
     }
+    // The next round follows once the word has arrived. It can be answered before that.
+    if (this.rounds.some(round => round.result === 'ok' && round.settledFor <= pull)) return;
     const { field, words, speed } = this.options;
     current.age += dt;
     if (current.y < field.read) {
@@ -166,10 +187,12 @@ export class DuelEngine {
     const round = this.current;
     const choice = round?.choices[index];
     if (!round || !choice || choice.shot || this.ended || this.holding || this.health <= 0) return undefined;
+    const { target } = this.options;
     choice.shot = true;
-    if (choice.role === 'correct') {
+    choice.since = 0;
+    if (choice.role !== wantedRole(target)) {
       this.streak = streakAfterMistake(this.streak).streak;
-      this.decide(round, choice, 'correct_shot', scoreCorrectShot(Math.abs(choice.entry.points)).points);
+      this.decide(round, choice, EVENTS[target].mistake, scoreCorrectShot(Math.abs(choice.entry.points)).points);
       this.hurt();
       this.settle(round, 'error');
       return choice;
@@ -177,15 +200,16 @@ export class DuelEngine {
     const step = streakAfterCorrect(this.streak, this.shielded);
     this.streak = step.streak;
     this.shielded ||= step.activateShield;
-    this.decide(round, choice, 'distractor_shot',
+    this.decide(round, choice, EVENTS[target].hit,
       scoreDistractorShot({ mode: 'duell', colorCoded: false, basePoints: Math.abs(choice.entry.points) }).points);
-    if (!openWrong(round).length) this.settle(round, 'ok');
+    if (!openWords(round, target).length) this.settle(round, 'ok');
     return choice;
   }
 
   private pass(round: DuelRound): void {
     this.streak = 0;
-    for (const choice of openWrong(round)) this.decide(round, choice, 'distractor_reached_base', 0);
+    const { target } = this.options;
+    for (const choice of openWords(round, target)) this.decide(round, choice, EVENTS[target].miss, 0);
     this.hurt();
     this.settle(round, 'miss');
   }
@@ -231,5 +255,6 @@ export class DuelEngine {
   }
 }
 
-export const openWrong = (round: DuelRound): DuelChoice[] =>
-  round.choices.filter(choice => choice.role === 'distractor' && !choice.shot);
+/** Words of the wanted kind that are still to be tapped. */
+export const openWords = (round: DuelRound, target: DuelTarget): DuelChoice[] =>
+  round.choices.filter(choice => choice.role === wantedRole(target) && !choice.shot);

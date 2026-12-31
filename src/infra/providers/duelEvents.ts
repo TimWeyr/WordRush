@@ -12,7 +12,7 @@ export function duelSessionId(): string {
   }
 }
 
-/** Collects the decisions of a duel and writes them to game_events in batches. */
+/** Collects the decisions of a quiz and writes them to game_events in batches. */
 export class DuelEventLog {
   private rows: DuelEventRow[] = [];
   private busy = false;
@@ -33,10 +33,10 @@ export class DuelEventLog {
     let saved = false;
     try {
       const { error } = await supabase.from('game_events').insert(this.rows.slice(0, count));
-      if (error) console.warn('Duell-Ergebnisse konnten nicht gespeichert werden.', error.message);
+      if (error) console.warn('Quiz-Ergebnisse konnten nicht gespeichert werden.', error.message);
       else saved = true;
     } catch (error) {
-      console.warn('Duell-Ergebnisse konnten nicht gespeichert werden.', error);
+      console.warn('Quiz-Ergebnisse konnten nicht gespeichert werden.', error);
     }
     this.busy = false;
     // Unsaved rows stay for the next attempt.

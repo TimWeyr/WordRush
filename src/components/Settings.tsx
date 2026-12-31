@@ -311,14 +311,14 @@ export const Settings: React.FC<SettingsProps> = ({ isOpen, onProgress, onClose:
                   <div className="mode-options" role="group" aria-label="Spielmodus">
                     {(['lernmodus', 'shooter', 'duell'] as const).map(mode => (
                       <button key={mode} type="button" onClick={() => setGameMode(mode)} aria-pressed={gameMode === mode}>
-                        {{ lernmodus: 'Lernmodus', shooter: 'Shooter', duell: 'Duell' }[mode]}
+                        {{ lernmodus: 'Lernmodus', shooter: 'Shooter', duell: 'Quiz' }[mode]}
                       </button>
                     ))}
                   </div>
                   <small>{gameMode === 'lernmodus'
                     ? 'Farben helfen dir beim Zuordnen. Du erhältst 10 % der Punkte.'
                     : gameMode === 'duell'
-                    ? 'Wenige Wörter pro Runde. Schieß die falschen ab.'
+                    ? 'Wenige Wörter pro Runde. Du tippst die richtigen oder die falschen an.'
                     : 'Alle Wörter sehen gleich aus. Du erhältst die volle Punktzahl.'}</small>
                 </div>
               </div>

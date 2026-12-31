@@ -33,7 +33,7 @@ export interface GameConfig {
   };
 }
 
-export type GameMode = 'lernmodus' | 'shooter';
+export type GameMode = 'lernmodus' | 'shooter' | 'duell';
 
 export interface ContextEventData {
   type: 'correct_collected' | 'correct_shot' | 'distractor_shot' | 

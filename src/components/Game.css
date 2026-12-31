@@ -116,6 +116,8 @@ canvas.game-canvas {
   background:radial-gradient(#294876bf,#13213eca);
   box-shadow:inset 0 0 16px #75d6fe35,0 0 0 4px #75d6fe12;
 }
+.game-container .duel-button { bottom:max(26px, calc(env(safe-area-inset-bottom) + 14px)) }
+.game-container .duel-button.left { right:auto; left:var(--gutter) }
 .game-container .fire-button:active { background:#32738b; transform:scale(.94) }
 
 .game-container .game-over-overlay {

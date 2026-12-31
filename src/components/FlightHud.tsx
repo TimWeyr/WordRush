@@ -41,7 +41,7 @@ export function FlightHud({ hud, mode, location }: FlightProps) {
         <strong><small>Runde </small>{round}<em> / {hud.itemCount}</em></strong>
       </div>
       <div className="flight-score">
-        <span className="mode-label">{mode === 'lernmodus' ? 'Lernen' : 'Shooter'}</span>
+        <span className="mode-label">{{ lernmodus: 'Lernen', shooter: 'Shooter', duell: 'Duell' }[mode]}</span>
         <strong aria-label={`${hud.score} Punkte`} className={hud.scoreAnimation}><Counter value={hud.score} /></strong>
         {goal !== undefined && <small className="flight-target" title="Punkte ohne Tempozuschlag">{hud.track?.points.toLocaleString('de-DE')} / {goal.toLocaleString('de-DE')}</small>}
       </div>

@@ -37,7 +37,7 @@ export function BossButton({ universe, theme, items, counts, hidden, settingsVer
       </button>
     </div>
     {fight && <GameStartScreen key={settingsVersion} name={'Endgegner: ' + theme.name} itemCount={fight.length}
-      colorPrimary={theme.colorPrimary} colorAccent={theme.colorAccent} fixedOrder
+      colorPrimary={theme.colorPrimary} colorAccent={theme.colorAccent} fixedOrder noDuel
       details={<ul className={css.reasons}>
         <li>Runden aus allen Monden dieses Planeten</li>
         <li>Jede richtige Entscheidung trifft den Endgegner</li>

@@ -74,7 +74,8 @@ function attemptsFor<T extends Answer>(
     list.push({
       at,
       kind: decisionClass(results[event.event_type as AnswerEventType]),
-      assisted: event.game_mode === 'lernmodus',
+      // A duel offers one of two, so a hit there may be a guess.
+      assisted: event.game_mode === 'lernmodus' || event.game_mode === 'duell',
     });
     list.sort((a, b) => b.at - a.at);
     attempts.set(answer, list.slice(0, SUCCESS_DAYS.length));
